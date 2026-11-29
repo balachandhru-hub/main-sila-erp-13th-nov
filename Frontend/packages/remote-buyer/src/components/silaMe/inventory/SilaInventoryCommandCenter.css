@@ -2840,3 +2840,269 @@ button.lic-kpi {
 .lic-lm .lic-ledger tr.is-open td {
   background: var(--lic-blue-soft);
 }
+
+/* Location Master 2.1: origin badges, user lookup, assistant, organization hierarchy. */
+.lic-lm-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 999px;
+  background: var(--lic-blue-soft);
+  color: var(--lic-blue);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+
+.lic-lm-origin--MANUAL {
+  background: #fff7e6;
+  color: #a15c00;
+  border-color: #f3d9a4;
+}
+
+.lic-lm-origin--INHERITED {
+  background: #eaf7ee;
+  color: #1c7a3d;
+  border-color: #bfe3c9;
+}
+
+.lic-lm-origin button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lic-lm-inline {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.lic-lm-inline > :first-child {
+  flex: 1 1 auto;
+}
+
+.lic-lm-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--lic-blue);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lic-lm-link:disabled {
+  color: var(--lic-muted);
+  cursor: default;
+}
+
+.lic-lm-userpick {
+  position: relative;
+}
+
+.lic-lm-userpick__list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.2rem);
+  left: 0;
+  right: 0;
+  max-height: 15rem;
+  margin: 0;
+  padding: 0.25rem;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.7rem;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(0, 60, 110, 0.14);
+}
+
+.lic-lm-userpick__list button {
+  display: grid;
+  width: 100%;
+  gap: 0.05rem;
+  padding: 0.45rem 0.6rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.lic-lm-userpick__list button:hover {
+  background: var(--lic-blue-soft);
+}
+
+.lic-lm-userpick__list small {
+  color: var(--lic-muted);
+  font-size: 0.7rem;
+}
+
+.lic-lm-derived {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.6rem 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.8rem;
+  background: var(--lic-blue-soft);
+}
+
+.lic-lm-derived span {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+  color: var(--lic-ink);
+}
+
+.lic-lm-derived em {
+  font-style: normal;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+.lic-lm-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #f3d9a4;
+  border-radius: 0.7rem;
+  background: #fff7e6;
+  color: #7a4a00;
+  font-size: 0.78rem;
+}
+
+.lic-lm-assist {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.lic-lm-assist ul {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lic-lm-assist li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.7rem;
+  font-size: 0.8rem;
+}
+
+.lic-lm-assist li small {
+  display: block;
+  color: var(--lic-muted);
+}
+
+.lic-lm-tree {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.6rem;
+}
+
+.lic-lm-tree details {
+  margin-left: 1rem;
+}
+
+.lic-lm-tree > details {
+  margin-left: 0;
+}
+
+.lic-lm-tree summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.6rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.lic-lm-tree summary:hover {
+  background: var(--lic-blue-soft);
+}
+
+.lic-lm-tree__kind {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lic-blue);
+}
+
+.lic-lm-tree__leaf {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: 1rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.82rem;
+}
+
+.lic-lm-facets-wide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lic-lm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 30, 50, 0.35);
+}
+
+.lic-lm-modal__box {
+  display: grid;
+  gap: 0.75rem;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
+  padding: 1.1rem;
+  overflow: auto;
+  border: 1px solid var(--lic-line);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 20px 60px rgba(0, 40, 80, 0.25);
+}
+
+.lic-lm-modal__box h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.lic-lm-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
