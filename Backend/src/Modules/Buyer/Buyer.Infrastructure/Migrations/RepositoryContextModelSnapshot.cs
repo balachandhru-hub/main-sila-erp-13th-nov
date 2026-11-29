@@ -3571,6 +3571,10 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("order_unit_of_measure");
 
+                    b.Property<string>("ProductCategory")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_category");
+
                     b.Property<string>("ProductType")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")

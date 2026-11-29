@@ -22,7 +22,7 @@ namespace Buyer.Application.Features.Shared
         {
             "MaterialCode", "Description", "BaseUom", "Barcode", "InventoryItem", "InventoryType", "BatchManaged", "ExpiryManaged",
             "ShelfLifeDays", "SerialManaged", "StandardPrice", "MovingAveragePrice", "ApprovedUnitPrice", "NewUnitPrice", "Currency",
-            "PriceUom", "EffectiveFrom", "PriceReason", "Plant", "StorageLocation"
+            "PriceUom", "EffectiveFrom", "PriceReason", "Plant", "StorageLocation", "ProductCategory", "ProductType"
         };
 
         public static readonly string[] ConversionColumns = { "MaterialCode", "FromUom", "Factor", "ToUom" };
@@ -53,6 +53,8 @@ namespace Buyer.Application.Features.Shared
                 SetNumber(sheet.Cell(row, 12), material.MovingAveragePrice);
                 SetNumber(sheet.Cell(row, 13), material.UnitCost);
                 sheet.Cell(row, 15).Value = material.Currency ?? string.Empty;
+                sheet.Cell(row, 21).Value = material.ProductCategory ?? string.Empty;
+                sheet.Cell(row, 22).Value = material.ProductType ?? string.Empty;
                 if (stocking != null && stocking.TryGetValue(material.Id, out List<SilaMaterialLocationDto>? locations))
                 {
                     sheet.Cell(row, 19).Value = SilaMaterialStocking.JoinList(locations.Select(x => x.PlantCode));

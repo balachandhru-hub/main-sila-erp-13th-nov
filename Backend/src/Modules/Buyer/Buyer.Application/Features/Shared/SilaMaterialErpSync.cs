@@ -35,8 +35,13 @@ namespace Buyer.Application.Features.Shared
             List<ApiFieldMapping> mappings,
             List<JsonElement> records,
             SilaMaterialErpPullResultDto result,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ICollection<string>? onlyCodes = null)
         {
+            HashSet<string>? only = onlyCodes == null || onlyCodes.Count == 0
+                ? null
+                : new HashSet<string>(onlyCodes.Select(x => x.Trim().ToUpperInvariant()), StringComparer.OrdinalIgnoreCase);
+            bool updatePrices = only == null;
             string? plantOrCompany = string.IsNullOrWhiteSpace(companyCode) || companyCode.Trim().ToUpperInvariant() == "ALL"
                 ? null
                 : companyCode.Trim();
@@ -47,6 +52,11 @@ namespace Buyer.Application.Features.Shared
             {
                 rawIndex++;
                 string code = ReadCode(mappings, record);
+                if (only != null && !only.Contains(code))
+                {
+                    continue;
+                }
+
                 if (code.Length == 0 || code.Length > MAX_CODE_LENGTH)
                 {
                     result.Read++;
@@ -98,7 +108,9 @@ namespace Buyer.Application.Features.Shared
                     ?? Clean(ReadString(record, "BaseUnit"), 20)?.ToUpperInvariant();
                 string? group = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialGroup", record), 100)
                     ?? Clean(ReadString(record, "ProductGroup"), 100);
-                string? productType = Clean(ReadString(record, "ProductType"), 40);
+                string? productType = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductType", record), 40)
+                    ?? Clean(ReadString(record, "ProductType"), 40);
+                string? productCategory = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductCategory", record), 100);
 
                 string? priceText = IntegrationRecordReader.Read(mappings, "Material.UnitPrice", record);
                 decimal? price = IntegrationRecordReader.ParseDecimal(priceText);
@@ -145,6 +157,8 @@ namespace Buyer.Application.Features.Shared
                     material = NewMaterial(buyerId, code, description, baseUom, group, currency);
                     material.CompanyCode = syncedCompanyCode;
                     material.ProductType = productType ?? string.Empty;
+                    material.ProductCategory = productCategory;
+                    PredictMissing(material);
                     material.ValuationClass = valuationClass ?? string.Empty;
                     material.StandardPrice = standardPrice;
                     material.MovingAveragePrice = movingAveragePrice;
@@ -172,6 +186,14 @@ namespace Buyer.Application.Features.Shared
                         material.ProductType = productType;
                         changed = true;
                     }
+
+                    if (productCategory != null && productCategory != material.ProductCategory)
+                    {
+                        material.ProductCategory = productCategory;
+                        changed = true;
+                    }
+
+                    changed = PredictMissing(material) || changed;
 
                     if (valuationClass != null && valuationClass != material.ValuationClass)
                     {
@@ -217,7 +239,11 @@ namespace Buyer.Application.Features.Shared
 
                 bool priceRequested = false;
                 // Zero / missing ERP prices are stored on StandardPrice / MovingAveragePrice only; UnitCost needs a positive amount.
-                if (price != null && price.Value > 0 && price.Value != material.UnitCost)
+                if (!updatePrices)
+                {
+                    // Category / type refresh for chosen materials never touches prices.
+                }
+                else if (price != null && price.Value > 0 && price.Value != material.UnitCost)
                 {
                     if (pending.ContainsKey(material.Id))
                     {
@@ -551,6 +577,30 @@ namespace Buyer.Application.Features.Shared
                 Source = SOURCE_ERP,
                 IsActive = true
             };
+        }
+
+        /// <summary>Fills a blank Product Category / Product Type from the material name; ERP values are never overwritten.</summary>
+        public static bool PredictMissing(ItemBuyerMaster material)
+        {
+            bool needCategory = string.IsNullOrWhiteSpace(material.ProductCategory);
+            bool needType = string.IsNullOrWhiteSpace(material.ProductType);
+            if (!needCategory && !needType)
+            {
+                return false;
+            }
+
+            (string category, string type) = SilaProductClassifier.Predict(material.Description, material.MaterialGroup);
+            if (needCategory)
+            {
+                material.ProductCategory = category;
+            }
+
+            if (needType)
+            {
+                material.ProductType = type;
+            }
+
+            return true;
         }
 
         private static bool Update(ItemBuyerMaster material, string? description, string? group)

@@ -34,6 +34,8 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
   const [serialManaged, setSerialManaged] = useState(!!material.serialManaged);
   const [standardPrice, setStandardPrice] = useState(numberText(material.standardPrice));
   const [movingAveragePrice, setMovingAveragePrice] = useState(numberText(material.movingAveragePrice));
+  const [productCategory, setProductCategory] = useState(material.productCategory ?? "");
+  const [productType, setProductType] = useState(material.productType ?? "");
   const [saving, setSaving] = useState(false);
 
   const [conversions, setConversions] = useState<SilaUomConversion[]>(material.conversions);
@@ -140,6 +142,8 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
         serialManaged,
         standardPrice: standard,
         movingAveragePrice: movingAverage,
+        productCategory: productCategory.trim() || null,
+        productType: productType.trim() || null,
       });
       toastService.success(`${material.materialCode} updated.`);
       onSaved();
@@ -169,6 +173,19 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
               <option value="">Not set</option>
               {SILA_INVENTORY_TYPES.map((type) => <option key={type} value={type}>{codeLabel(type)}</option>)}
             </select>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-category">Product category</label>
+            <input id="sinv-mat-category" className="sila-input" maxLength={100} list="sinv-mat-category-list" value={productCategory}
+              onChange={(event) => setProductCategory(event.target.value)} />
+            <datalist id="sinv-mat-category-list">
+              {["Beverage", "Food", "Minibar", "Tobacco", "General"].map((value) => <option key={value} value={value} />)}
+            </datalist>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-product-type">Product type</label>
+            <input id="sinv-mat-product-type" className="sila-input" maxLength={100} value={productType}
+              onChange={(event) => setProductType(event.target.value)} />
           </div>
           <div className="sila-field">
             <label className="sila-label" htmlFor="sinv-mat-barcode">Barcode</label>

@@ -69,6 +69,8 @@ namespace SharedKernel.Integration.Rules
             Field("Material.Description", "Material master", "string", false, "NONE", "TRIM"),
             Field("Material.BaseUom", "Material master", "string", false, "NONE", "TRIM", "UPPER"),
             Field("Material.MaterialGroup", "Material master", "string", false, "NONE", "TRIM"),
+            Field("Material.ProductType", "Material master", "string", false, "NONE", "TRIM", "UPPER"),
+            Field("Material.ProductCategory", "Material master", "string", false, "NONE", "TRIM"),
             Field("Material.UnitPrice", "Material master", "decimal", false, "NONE"),
             Field("Material.Currency", "Material master", "string", false, "NONE", "TRIM", "UPPER"),
             Field("Invoice.InvoiceNumber", "Invoice", "string", false, "NONE", "TRIM"),

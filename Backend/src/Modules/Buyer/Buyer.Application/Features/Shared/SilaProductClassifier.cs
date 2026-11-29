@@ -35,7 +35,7 @@ namespace Buyer.Application.Features.Shared
 
         public static string Infer(MaterialEntity material, string? storeCategory, string? locationName)
         {
-            string text = string.Join(' ', new[] { material.MaterialGroup, material.ProductType, material.Description, material.ValuationClass }
+            string text = string.Join(' ', new[] { material.ProductCategory, material.MaterialGroup, material.ProductType, material.Description, material.ValuationClass }
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
 
             if (TobaccoPattern.IsMatch(text)) return TOBACCO;
@@ -51,6 +51,68 @@ namespace Buyer.Application.Features.Shared
                 "TOBACCO" => TOBACCO,
                 _ => GENERAL
             };
+        }
+
+        private static readonly (string Category, string Type, Regex Pattern)[] PredictionRules =
+        {
+            ("Tobacco", "Cigars", Rx(@"\b(cigar|cigars|cohiba|montecristo|romeo)\b")),
+            ("Tobacco", "Shisha", Rx(@"\b(shisha|hookah|molasses|al fakher)\b")),
+            ("Tobacco", "Cigarettes", Rx(@"\b(cigarette|cigarettes|marlboro|tobacco|snus|vape)\b")),
+            ("Food", "Chocolate & Dessert", Rx(@"\b(cocoa butter|cocoa powder|cacao|cocoa mass)\b")),
+            ("Beverage", "Champagne & Sparkling", Rx(@"\b(champagne|prosecco|cava|sparkling|moet|veuve|dom perignon|krug|laurent perrier|bollinger)\b")),
+            ("Beverage", "Wine", Rx(@"\b(wine|merlot|cabernet|chardonnay|sauvignon|pinot|shiraz|syrah|riesling|malbec|rose|rosé|chianti|port)\b")),
+            ("Beverage", "Beer & Cider", Rx(@"\b(beer|lager|ale|stout|cider|pilsner|heineken|corona|budweiser|stella|guinness|peroni|carlsberg|amstel|becks|draught|draft)\b")),
+            ("Beverage", "Spirits", Rx(@"\b(gin|vodka|whisk(?:e)?y|rum|tequila|mezcal|brandy|cognac|bourbon|scotch|spirit|spirits|sake|grappa|ouzo|raki|arak|pisco|cachaca|schnapps|calvados|armagnac|anejo|reposado|blanco|single malt|bombay|sapphire|tanqueray|beefeater|hendrick|gordon|jack daniel|jim beam|jameson|glenfiddich|glenlivet|macallan|chivas|ballantine|johnnie walker|dewar|absolut|grey goose|smirnoff|belvedere|bacardi|havana|captain morgan|don julio|patron|cuervo|hennessy|remy martin|martell|courvoisier)\b")),
+            ("Beverage", "Liqueur & Aperitif", Rx(@"\b(liqueur|vermouth|aperitif|baileys|kahlua|cointreau|campari|aperol|jagermeister|amaretto|sambuca|triple sec|curacao|pernod|ricard|martini)\b")),
+            ("Beverage", "Coffee & Tea", Rx(@"\b(coffee|espresso|nespresso|tea|matcha|hot chocolate|barista)\b")),
+            ("Beverage", "Mixers & Syrups", Rx(@"\b(tonic|mixer|syrup|bitters|puree|purée|cordial|grenadine|ginger ale|ginger beer|schweppes|soda water)\b")),
+            ("Beverage", "Soft Drinks & Water", Rx(@"\b(soda|cola|coca|pepsi|sprite|fanta|juice|water|perrier|evian|pellegrino|red bull|redbull|energy drink|soft drink|lemonade|beverage|bev)\b")),
+            ("Food", "Meat & Poultry", Rx(@"\b(meat|guanciale|pancetta|salami|prosciutto|beef|lamb|mutton|veal|pork|bacon|ham|sausage|chicken|turkey|duck|poultry|steak)\b")),
+            ("Food", "Seafood", Rx(@"\b(fish|seafood|shrimp|prawn|salmon|tuna|crab|lobster|oyster|squid|calamari|pangasiusfilets|scallop|scallops|jakobsmuscheln|filet|filets|fillet|fillets|pangasius|yellowtail|suzuki|mussel|mussels|clam|clams|sea bass|seabass)\b")),
+            ("Food", "Dairy & Eggs", Rx(@"\b(dairy|milk|cheese|butter|cream|yogurt|yoghurt|egg|eggs|mozzarella|parmesan|feta|ghee|gruyere|gruyère|emmi|raclette|racclete|camembert|ricotta|provolone|emmental|edam|couverture)\b")),
+            ("Food", "Fruit & Vegetables", Rx(@"\b(vegetable|vegetables|fruit|fruits|tomato|onion|potato|garlic|lettuce|cucumber|carrot|lemon|lime|orange|apple|banana|coconut|mango|berry|herb|herbs|mint|basil|mushroom|mushrooms|ratatouille|clementine|clementines|truffle|kaki|persimmon|oregano|thyme|rosemary|dill|goji|raisin|spinach|cabbage|cauliflower|broccoli|zucchini|courgette|eggplant|aubergine|capsicum|celery|parsley|coriander|ginger|avocado|pineapple|melon|grape|grapes|pomegranate|strawberry|salad|rocket|beetroot|pumpkin|corn|peas)\b")),
+            ("Food", "Bakery & Dry Goods", Rx(@"\b(flour|rice|pasta|bread|bakery|sugar|noodle|cereal|bean|beans|lentil|oats|dough|biscuit|yeast|nuts|dates|seed|seeds|almond|almonds|peanut|peanuts|starch|gnocchi|panipuri|puri|walnut|cashew|pistachio|hazelnut|pine)\b")),
+            ("Food", "Oils, Sauces & Spices", Rx(@"\b(oil|sauce|spice|spices|salt|pepper|vinegar|paste|mayonnaise|ketchup|mustard|seasoning|masala)\b")),
+            ("Food", "Chocolate & Dessert", Rx(@"\b(chocolate|dessert|ice cream|jam|honey|caramel|vanilla|cake|mousse|flan|pudding|pastry|topping)\b")),
+            ("Food", "Frozen", Rx(@"\b(frozen|fries)\b")),
+            ("Food", "General Food", Rx(@"\b(food|grocery|fresh|dry|canned|tin)\b")),
+        };
+
+        private static readonly Regex ConsumablePattern = Rx(@"\b(glove|gloves|charger|detergent|cleaner|napkin|tissue|foil|wrap|container|packaging|bag|bags|straw|cup|lid|plate|cutlery|apron|sanitizer|soap|bin liner|fuel|chafing|lighter|battery|batteries|phone|slipper|slippers|disposable|sponge|mop|broom|candle|candles|towel|towels|glass(?!\s+bottle)|glasses|glassware|dispenser|envelope|duster|dust|iphone|ipad|laptop|bathrobe|robe|mold|mould|stand|chef hat|hat|caquelon|cleander)\b");
+
+        private static Regex Rx(string pattern) => new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// Predicts the hospitality Product Category and Product Type (e.g. Beverage / Spirits) from the material name and
+        /// group. Used when the ERP does not return the values; the first matching rule wins and brand names count.
+        /// </summary>
+        public static (string Category, string Type) Predict(string? description, string? group)
+        {
+            string text = string.Join(' ', new[] { description, group }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (text.Length == 0)
+            {
+                return ("General", "General");
+            }
+
+            if (ConsumablePattern.IsMatch(text))
+            {
+                return ("General", "Consumables & Supplies");
+            }
+
+            foreach ((string category, string type, Regex pattern) in PredictionRules)
+            {
+                if (pattern.IsMatch(text))
+                {
+                    if (category == "Beverage" && MinibarPattern.IsMatch(text))
+                    {
+                        return ("Minibar", type);
+                    }
+
+                    return (category, type);
+                }
+            }
+
+            return ("General", "General");
         }
 
         public static string? Normalize(string? value)

@@ -48,6 +48,8 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
                 query = query.Where(x =>
                     (x.MaterialCode != null && x.MaterialCode.Contains(term)) ||
                     (x.Description != null && x.Description.Contains(term)) ||
+                    (x.ProductCategory != null && x.ProductCategory.Contains(term)) ||
+                    (x.ProductType != null && x.ProductType.Contains(term)) ||
                     (x.Barcode != null && x.Barcode == term));
             }
 

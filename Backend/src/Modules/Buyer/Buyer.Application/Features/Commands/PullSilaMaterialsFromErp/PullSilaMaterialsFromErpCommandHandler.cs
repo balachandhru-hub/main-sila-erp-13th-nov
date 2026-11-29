@@ -86,7 +86,7 @@ namespace Buyer.Application.Features.Commands.PullSilaMaterialsFromErp
 
                 List<JsonElement> records = await _executor.PullRecordsAsync(configuration, true, cancellationToken);
                 await SilaMaterialErpSync.ApplyAsync(
-                    _repository, _logger, buyer.Id, request.UserId, companyCode, mappings, records, result, cancellationToken);
+                    _repository, _logger, buyer.Id, request.UserId, companyCode, mappings, records, result, cancellationToken, request.Request.MaterialCodes);
                 execution.RecordsRead = result.Read;
                 execution.RecordsCreated = result.New;
                 execution.RecordsUpdated = result.Changed;

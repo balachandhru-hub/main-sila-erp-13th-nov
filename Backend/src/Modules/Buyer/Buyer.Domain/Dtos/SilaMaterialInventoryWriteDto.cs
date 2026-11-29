@@ -18,5 +18,9 @@ namespace Buyer.Domain.Dtos
         public bool SerialManaged { get; set; }
         public decimal? StandardPrice { get; set; }
         public decimal? MovingAveragePrice { get; set; }
+        /// <summary>Hospitality Product Category (Beverage, Food ...). Empty keeps the current value.</summary>
+        public string? ProductCategory { get; set; }
+        /// <summary>Product Type (ERP code or a type such as Spirits). Empty keeps the current value.</summary>
+        public string? ProductType { get; set; }
     }
 }
