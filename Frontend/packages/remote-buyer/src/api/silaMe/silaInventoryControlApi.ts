@@ -113,8 +113,15 @@ export interface SilaLocationValue {
   locationType: string;
   value: number;
   sharePercent: number;
+  /** Share of the stocked materials at or above their par (else minimum) level; null when no levels are set. */
+  parPercent?: number | null;
+  openAlerts?: number;
+  /** Open critical or high alerts. */
+  severeAlerts?: number;
   /** The "Other locations" row. */
   aggregated?: boolean;
+  /** Locations summed up in the "Other locations" row. */
+  locationCount?: number;
 }
 
 export interface SilaConsumptionRow {

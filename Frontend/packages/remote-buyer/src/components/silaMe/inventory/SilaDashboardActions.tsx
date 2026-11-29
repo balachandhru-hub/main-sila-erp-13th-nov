@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { EmptyState, toastService } from "@vosox/shared-ui";
 import { silaLabel } from "../../../api/silaMe/silaInventoryApi";
 import { updateAlert } from "../../../api/silaMe/silaStockCountApi";
@@ -39,6 +40,7 @@ const RECOMMENDATION_TEXT: Record<string, string> = {
 const SilaDashboardActions: React.FC<SilaDashboardActionsProps> = ({ actions, canRequestPurchase, canTransfer = false, onChanged }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draft, setDraft] = useState<SilaPurchaseRequestDraft | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const run = async (alertId: string, work: () => Promise<unknown>, done: string) => {
     setBusyId(alertId);
@@ -68,10 +70,23 @@ const SilaDashboardActions: React.FC<SilaDashboardActionsProps> = ({ actions, ca
 
   return (
     <section className="sila-card" aria-labelledby="sinv-actions-title">
-      <div className="sila-card-header">
-        <h2 id="sinv-actions-title" className="sila-card-title">Action Center</h2>
+      <div className="sila-card-header sinv-actions-header">
+        <button
+          type="button"
+          className="sinv-actions-toggle"
+          aria-expanded={expanded}
+          aria-controls="sinv-actions-body"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          <h2 id="sinv-actions-title" className="sila-card-title">Action Center</h2>
+          <span className="sinv-actions-count">
+            {actions.length === 0 ? "No open alerts" : `${actions.length} open ${actions.length === 1 ? "alert" : "alerts"}`}
+          </span>
+          <span className="sinv-actions-hint">{expanded ? "Minimize" : "Expand"}</span>
+          <ChevronDown size={16} className={`sinv-actions-chevron${expanded ? " is-open" : ""}`} aria-hidden />
+        </button>
       </div>
-      <div className="sila-card-body">
+      <div className="sila-card-body" id="sinv-actions-body" hidden={!expanded}>
         {actions.length === 0 ? (
           <EmptyState title="No open alerts" description="No inventory exceptions need action for this context." />
         ) : (

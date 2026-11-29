@@ -9,7 +9,9 @@ import {
 } from "../../../api/silaMe/silaInventoryControlApi";
 import { silaLocationLabel } from "../SilaSearchableSelect";
 import SilaDashboardActions from "./SilaDashboardActions";
+import SilaClusterBenchmark from "./SilaClusterBenchmark";
 import SilaDashboardReplenishment from "./SilaDashboardReplenishment";
+import { compactMoney, exactMoney } from "./silaMoneyFormat";
 import SilaStockHealthCard from "./SilaStockHealthCard";
 import "../../purchasing/Purchasing.css";
 import "../silaMeTheme.css";
@@ -84,7 +86,6 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   const currency = dashboard?.currency;
   const note = (key: string) => dashboard?.kpis.notes?.find((item) => item.key === key);
-  const kpiValue = (key: string, value: string | number) => (note(key)?.configured === false ? "Not configured" : value);
   const statValue = (key: string, value: number) => (note(key)?.configured === false ? "N/A" : value);
   const trimmedQuery = query.trim();
   const health = dashboard?.health;
@@ -211,7 +212,18 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
             <span className="lic-kpi__label">Live outlet valuation &amp; sync</span>
             <span className="lic-kpi__stamp lic-mono">Synced {lastSync}</span>
           </div>
-          <strong className="lic-kpi__money">{dashboard ? kpiValue("STOCK_VALUE", money(dashboard.kpis.stockValue, currency)) : "—"}</strong>
+          <div className="lic-kpi__money-row">
+            <strong className="lic-kpi__money" data-testid="kpi-valuation-headline">
+              {dashboard
+                ? note("STOCK_VALUE")?.configured === false
+                  ? "Not configured"
+                  : compactMoney(dashboard.kpis.stockValue, currency)
+                : "—"}
+            </strong>
+            {dashboard && note("STOCK_VALUE")?.configured !== false && (
+              <span className="lic-kpi__exact" data-testid="kpi-valuation-exact">{exactMoney(dashboard.kpis.stockValue, currency)}</span>
+            )}
+          </div>
           <span className="lic-kpi__sub">
             {note("STOCK_VALUE")?.note ?? `On hand at Item Master cost${currentLocation ? ` · ${currentLocation.locationCode}` : ""}`}
           </span>
@@ -346,21 +358,12 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
                   }))}
                 />
               </ChartCard>
-              <ChartCard
-                title="Inventory by Location"
-                empty={dashboard.valueByLocation.length === 0}
-                emptyText="No inventory value for the selected context."
-              >
-                <BarList
-                  items={dashboard.valueByLocation.map((row) => ({
-                    key: row.aggregated ? "other-locations" : row.locationId,
-                    label: row.locationName,
-                    value: row.value,
-                    display: `${money(row.value, currency)} · ${row.sharePercent}%`,
-                    detail: row.aggregated ? "Aggregated" : `${row.locationCode} · ${silaLabel(row.locationType)}`,
-                  }))}
-                />
-              </ChartCard>
+              <SilaClusterBenchmark
+                rows={dashboard.valueByLocation}
+                currency={currency}
+                selectedLocationId={filter.locationId}
+                onSelect={(locationId) => setFilter((current) => ({ ...current, locationId }))}
+              />
           </div>
           <div className="pdash-panels">
               <ChartCard

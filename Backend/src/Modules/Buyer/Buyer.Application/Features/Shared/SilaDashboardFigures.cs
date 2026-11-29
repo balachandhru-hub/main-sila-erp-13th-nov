@@ -66,6 +66,7 @@ namespace Buyer.Application.Features.Shared
             result.Kpis.StockValue = values.Values.Sum();
             result.Kpis.NegativeStock = balances.Count(x => x.OnHandQty < 0);
             decimal total = result.Kpis.StockValue;
+            Dictionary<Guid, int> parPercents = await ParCoverageAsync(repository, buyerId, scopeIds, materialFilter, balances, cancellationToken);
             result.ValueByLocation = scope
                 .Where(x => values.ContainsKey(x.Id))
                 .Select(x => new SilaLocationValueDto
@@ -75,7 +76,8 @@ namespace Buyer.Application.Features.Shared
                     LocationName = x.LocationName,
                     LocationType = x.LocationType,
                     Value = values[x.Id],
-                    SharePercent = total == 0 ? 0 : Math.Round(values[x.Id] / total * 100m, 1)
+                    SharePercent = total == 0 ? 0 : Math.Round(values[x.Id] / total * 100m, 1),
+                    ParPercent = parPercents.TryGetValue(x.Id, out int par) ? par : null
                 })
                 .OrderByDescending(x => x.Value)
                 .ToList();
@@ -89,9 +91,33 @@ namespace Buyer.Application.Features.Shared
                     LocationName = $"Other locations ({rest.Count})",
                     Value = restValue,
                     SharePercent = total == 0 ? 0 : Math.Round(restValue / total * 100m, 1),
-                    Aggregated = true
+                    Aggregated = true,
+                    LocationCount = rest.Count
                 });
             }
+        }
+
+        /// <summary>Per location, the share of the stocked materials whose on-hand reaches the par (else minimum) level.</summary>
+        private static async Task<Dictionary<Guid, int>> ParCoverageAsync(
+            IRepositoryWrapper repository, Guid buyerId, List<Guid> scopeIds, HashSet<Guid>? materialFilter,
+            List<BalanceRow> balances, CancellationToken cancellationToken)
+        {
+            var levels = (await repository.InventoryLocationMaterial
+                    .FindByCondition(x => x.IsActive && scopeIds.Contains(x.LocationId))
+                    .Select(x => new { x.LocationId, x.MaterialId, x.ParLevel, x.MinimumStock })
+                    .ToListAsync(cancellationToken))
+                .Where(x => materialFilter == null || materialFilter.Contains(x.MaterialId))
+                .Select(x => new { x.LocationId, x.MaterialId, Level = x.ParLevel > 0 ? x.ParLevel : x.MinimumStock })
+                .Where(x => x.Level > 0)
+                .ToList();
+            Dictionary<(Guid, Guid), decimal> onHand = balances
+                .GroupBy(x => (x.LocationId, x.MaterialId))
+                .ToDictionary(x => x.Key, x => x.Sum(row => row.OnHandQty));
+            return levels
+                .GroupBy(x => x.LocationId)
+                .ToDictionary(
+                    x => x.Key,
+                    x => (int)Math.Round(x.Count(row => onHand.TryGetValue((row.LocationId, row.MaterialId), out decimal qty) && qty >= row.Level) * 100m / x.Count()));
         }
 
         /// <summary>Today's movements by kind, and the recipe consumption of the last 7 days.</summary>
@@ -199,6 +225,22 @@ namespace Buyer.Application.Features.Shared
                     && (x.Status == Common.SILA_ALERT_NEW || x.Status == Common.SILA_ALERT_ACKNOWLEDGED)
                     && ((x.LocationId != null && scopeIds.Contains(x.LocationId.Value)) || (includeUnlocated && x.LocationId == null)));
             result.Kpis.OpenAlerts = await alerts.CountAsync(cancellationToken);
+            var alertsByLocation = await alerts
+                .Where(x => x.LocationId != null)
+                .GroupBy(x => x.LocationId!.Value)
+                .Select(x => new
+                {
+                    LocationId = x.Key,
+                    Open = x.Count(),
+                    Severe = x.Count(row => row.Severity == Common.SILA_SEVERITY_CRITICAL || row.Severity == Common.SILA_SEVERITY_HIGH)
+                })
+                .ToListAsync(cancellationToken);
+            foreach (SilaLocationValueDto row in result.ValueByLocation.Where(x => !x.Aggregated))
+            {
+                var match = alertsByLocation.FirstOrDefault(x => x.LocationId == row.LocationId);
+                row.OpenAlerts = match?.Open ?? 0;
+                row.SevereAlerts = match?.Severe ?? 0;
+            }
             List<InventoryAlert> top = await alerts
                 .OrderBy(x => x.Severity == Common.SILA_SEVERITY_CRITICAL ? 0 : x.Severity == Common.SILA_SEVERITY_HIGH ? 1 : x.Severity == Common.SILA_SEVERITY_MEDIUM ? 2 : 3)
                 .ThenBy(x => x.Status == Common.SILA_ALERT_NEW ? 0 : 1)
