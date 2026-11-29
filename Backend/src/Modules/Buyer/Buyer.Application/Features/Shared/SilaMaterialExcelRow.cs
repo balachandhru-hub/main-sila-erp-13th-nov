@@ -13,6 +13,10 @@ namespace Buyer.Application.Features.Shared
         public string? PriceUom { get; set; }
         public string? PriceReason { get; set; }
         public DateTime? EffectiveFrom { get; set; }
+        /// <summary>The Plant / StorageLocation column exists in the file; without it nothing is assigned.</summary>
+        public bool HasLocationColumns { get; set; }
+        public List<string> Plants { get; set; } = new();
+        public List<string> StorageLocations { get; set; } = new();
         public List<string> Errors { get; set; } = new();
     }
 

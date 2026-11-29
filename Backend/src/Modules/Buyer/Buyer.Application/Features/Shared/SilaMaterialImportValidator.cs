@@ -53,9 +53,17 @@ namespace Buyer.Application.Features.Shared
                     .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && x.Barcode != null && barcodes.Contains(x.Barcode))
                     .ToListAsync(cancellationToken);
 
+            bool needsLocations = materialRows.Any(x => x.Plants.Count > 0 || x.StorageLocations.Count > 0);
+            List<SilaMaterialLocationDto> eligible = needsLocations
+                ? await SilaMaterialStocking.GetEligibleLocationsAsync(repository, buyerId, cancellationToken)
+                : new List<SilaMaterialLocationDto>();
+            Dictionary<Guid, HashSet<Guid>> assigned = needsLocations
+                ? await SilaMaterialStocking.GetAssignedAsync(repository, materialIds, cancellationToken)
+                : new Dictionary<Guid, HashSet<Guid>>();
+
             List<SilaMaterialImportRowDto> rows = new List<SilaMaterialImportRowDto>();
             ValidateConversions(conversionRows, existingConversions, plan, rows);
-            ValidateMaterials(logger, materialRows, barcodeOwners, pending, plan, rows);
+            ValidateMaterials(logger, materialRows, barcodeOwners, pending, eligible, assigned, plan, rows);
 
             if (plan.PriceRows.Count > 0)
             {
@@ -78,6 +86,7 @@ namespace Buyer.Application.Features.Shared
             result.ChangedRows = rows.Count(x => x.Action == ACTION_CHANGE);
             result.UnchangedRows = rows.Count(x => x.Action == ACTION_UNCHANGED);
             result.PriceChanges = plan.PriceRows.Count;
+            result.LocationAssignments = plan.LocationAssignments;
             result.Conversions = plan.NewConversions.Count + plan.UpdatedConversions.Count;
             result.Rows = rows
                 .OrderBy(x => x.Action == ACTION_INVALID ? 0 : 1)
@@ -189,6 +198,8 @@ namespace Buyer.Application.Features.Shared
             List<SilaMaterialExcelRow> materialRows,
             List<ItemBuyerMaster> barcodeOwners,
             Dictionary<Guid, MaterialPriceChange> pending,
+            List<SilaMaterialLocationDto> eligible,
+            Dictionary<Guid, HashSet<Guid>> assigned,
             SilaMaterialImportPlan plan,
             List<SilaMaterialImportRowDto> rows)
         {
@@ -200,6 +211,7 @@ namespace Buyer.Application.Features.Shared
                 ItemBuyerMaster? material = plan.Materials.TryGetValue(row.MaterialCode, out ItemBuyerMaster? found) ? found : null;
                 bool changed = false;
                 bool priceChange = false;
+                List<SilaMaterialLocationDto> newLocations = new List<SilaMaterialLocationDto>();
                 if (row.MaterialCode.Length > 0 && !seenCodes.Add(row.MaterialCode))
                 {
                     errors.Add("The material appears twice in the Materials sheet.");
@@ -230,6 +242,7 @@ namespace Buyer.Application.Features.Shared
                     errors.AddRange(SilaMaterialRules.Apply(material, row.Fields));
                     changed = errors.Count == 0 && Snapshot(material) != before;
                     priceChange = CheckPrice(logger, row, material, pending, plan, errors);
+                    newLocations = CheckLocations(row, material, eligible, assigned, errors);
                 }
 
                 if (errors.Count == 0)
@@ -243,6 +256,17 @@ namespace Buyer.Application.Features.Shared
                     {
                         plan.PriceRows.Add(row);
                     }
+
+                    foreach (SilaMaterialLocationDto location in newLocations)
+                    {
+                        if (!plan.StockingByLocation.TryGetValue(location.LocationId, out HashSet<Guid>? set))
+                        {
+                            set = new HashSet<Guid>();
+                            plan.StockingByLocation[location.LocationId] = set;
+                        }
+
+                        set.Add(material!.Id);
+                    }
                 }
 
                 rows.Add(new SilaMaterialImportRowDto
@@ -250,13 +274,58 @@ namespace Buyer.Application.Features.Shared
                     Sheet = SilaMaterialExcel.MATERIALS_SHEET,
                     RowNumber = row.RowNumber,
                     MaterialCode = row.MaterialCode,
-                    Action = errors.Count > 0 ? ACTION_INVALID : changed || priceChange ? ACTION_CHANGE : ACTION_UNCHANGED,
+                    Action = errors.Count > 0 ? ACTION_INVALID : changed || priceChange || newLocations.Count > 0 ? ACTION_CHANGE : ACTION_UNCHANGED,
                     PriceChange = errors.Count == 0 && priceChange,
-                    Messages = errors.Count > 0
-                        ? errors
-                        : priceChange ? new List<string> { $"New unit price {row.NewUnitPrice} {row.Currency ?? material!.Currency} goes to approval." } : new List<string>()
+                    Messages = errors.Count > 0 ? errors : SuccessMessages(row, material, priceChange, newLocations)
                 });
             }
+        }
+
+        private static List<string> SuccessMessages(
+            SilaMaterialExcelRow row, ItemBuyerMaster? material, bool priceChange, List<SilaMaterialLocationDto> newLocations)
+        {
+            List<string> messages = new List<string>();
+            if (priceChange)
+            {
+                messages.Add($"New unit price {row.NewUnitPrice} {row.Currency ?? material!.Currency} goes to approval.");
+            }
+
+            if (newLocations.Count > 0)
+            {
+                messages.Add($"Added to {newLocations.Count} storage location(s): {SilaMaterialStocking.JoinList(newLocations.Select(x => x.LocationCode))}.");
+            }
+
+            return messages;
+        }
+
+        /// <summary>The storage locations of the row the material is not stocked at yet; problems go to errors.</summary>
+        private static List<SilaMaterialLocationDto> CheckLocations(
+            SilaMaterialExcelRow row,
+            ItemBuyerMaster material,
+            List<SilaMaterialLocationDto> eligible,
+            Dictionary<Guid, HashSet<Guid>> assigned,
+            List<string> errors)
+        {
+            if (row.Plants.Count == 0 && row.StorageLocations.Count == 0)
+            {
+                return new List<SilaMaterialLocationDto>();
+            }
+
+            List<string> locationErrors = new List<string>();
+            List<SilaMaterialLocationDto> resolved = SilaMaterialStocking.Resolve(row.Plants, row.StorageLocations, eligible, locationErrors);
+            if (locationErrors.Count == 0 && !material.IsInventoryItem)
+            {
+                locationErrors.Add($"Only inventory items can be assigned to storage locations; set InventoryItem to Y for {material.MaterialCode}.");
+            }
+
+            errors.AddRange(locationErrors);
+            if (locationErrors.Count > 0)
+            {
+                return new List<SilaMaterialLocationDto>();
+            }
+
+            assigned.TryGetValue(material.Id, out HashSet<Guid>? current);
+            return resolved.Where(x => current == null || !current.Contains(x.LocationId)).ToList();
         }
 
         /// <summary>True when the row asks for a price different from the approved one; problems go to errors.</summary>

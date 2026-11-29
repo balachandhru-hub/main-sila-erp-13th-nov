@@ -74,7 +74,7 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
             }
 
             _logger.LogInfo(
-                $"Material import {(plan.Result.Applied ? "applied" : "previewed")}. Rows: {plan.Result.TotalRows}, Invalid: {plan.Result.InvalidRows}, Changed: {plan.Result.ChangedRows}, PriceChanges: {plan.Result.PriceChanges}, Conversions: {plan.Result.Conversions}, FileErrors: {plan.Result.FileErrors.Count}");
+                $"Material import {(plan.Result.Applied ? "applied" : "previewed")}. Rows: {plan.Result.TotalRows}, Invalid: {plan.Result.InvalidRows}, Changed: {plan.Result.ChangedRows}, PriceChanges: {plan.Result.PriceChanges}, LocationAssignments: {plan.Result.LocationAssignments}, Conversions: {plan.Result.Conversions}, FileErrors: {plan.Result.FileErrors.Count}");
             return plan.Result;
         }
 
@@ -105,6 +105,11 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
                         _repository, _logger, buyerId, material, plan.Conversions, row.NewUnitPrice!.Value, row.Currency, row.PriceUom,
                         row.EffectiveFrom, row.PriceReason ?? $"Excel import {fileName}", userId, scope, cancellationToken);
                 }
+            }
+
+            foreach (KeyValuePair<Guid, HashSet<Guid>> stocking in plan.StockingByLocation)
+            {
+                await SilaLocationStocking.EnsureStockedAsync(_repository, stocking.Key, stocking.Value, cancellationToken);
             }
 
             await _repository.SaveAsync();

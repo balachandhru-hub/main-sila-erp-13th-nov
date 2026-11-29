@@ -67,6 +67,15 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
                 conversions.TryGetValue(x.Id, out List<MaterialUomConversion>? list) ? list : null,
                 pending.TryGetValue(x.Id, out MaterialPriceChange? change) ? change : null)).ToList();
             await SilaMaterialRules.ApplyApprovedPricesAsync(_repository, buyer.Id, result, cancellationToken);
+            Dictionary<Guid, List<SilaMaterialLocationDto>> stocking = await SilaMaterialStocking.GetStockingAsync(_repository, buyer.Id, ids, cancellationToken);
+            foreach (SilaMaterialDto dto in result)
+            {
+                if (stocking.TryGetValue(dto.Id, out List<SilaMaterialLocationDto>? locations))
+                {
+                    dto.StorageLocations = locations;
+                    dto.Plants = locations.Select(x => x.PlantCode).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+                }
+            }
 
             _logger.LogInfo($"Inventory materials fetched. Count: {result.Count}, BuyerId: {buyer.Id}");
             return result;

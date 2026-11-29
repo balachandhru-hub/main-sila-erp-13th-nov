@@ -62,6 +62,9 @@ namespace Buyer.Application.Features.Shared
                 row.PriceUom = Text(cells, columns, "PRICEUOM")?.ToUpperInvariant();
                 row.PriceReason = Text(cells, columns, "PRICEREASON");
                 row.EffectiveFrom = Date(cells, columns, "EFFECTIVEFROM", row.Errors);
+                row.HasLocationColumns = columns.ContainsKey("PLANT") || columns.ContainsKey("STORAGELOCATION");
+                row.Plants = SilaMaterialStocking.SplitList(Cell(cells, columns, "PLANT"));
+                row.StorageLocations = SilaMaterialStocking.SplitList(Cell(cells, columns, "STORAGELOCATION"));
                 materials.Add(row);
             }
 
