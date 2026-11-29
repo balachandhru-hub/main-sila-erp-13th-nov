@@ -7,7 +7,7 @@ import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
 import SilaPriceStatusBadge from "../materials/SilaPriceStatusBadge";
-import { codeLabel, formatPrice, priceStatusLabel } from "../materials/materialFormat";
+import { codeLabel, formatPrice, priceStatusLabel, productTypeLabel } from "../materials/materialFormat";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -77,7 +77,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
       <PageHeader
         className="pud-page-header"
         title="Material Master"
-        description="Item Master materials with their inventory controls, approved unit price and UOM conversions. Price changes go through approval. In Excel, Plant and StorageLocation take semicolon separated codes (1050;1060, FJ01;FL01)."
+        description="Item Master materials with their inventory controls, approved unit price and UOM conversions. Price changes go through approval. In Excel, Plant and StorageLocation take semicolon separated codes (1050;1060, FJ01;FL01); ProductCategory and ProductType are filled from FIVE S4 or predicted from the name."
       />
 
       <section className="sila-card">
@@ -151,6 +151,8 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                 <tr>
                   <th scope="col">Material</th>
                   <th scope="col">Material group</th>
+                  <th scope="col">Product category</th>
+                  <th scope="col">Product type</th>
                   <th scope="col">Base UOM</th>
                   <th scope="col" className="sinv-num">Unit price</th>
                   <th scope="col">Price status</th>
@@ -171,6 +173,8 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                       <span className="sinv-sub">{material.description}</span>
                     </td>
                     <td>{material.materialGroup || "—"}</td>
+                    <td>{material.productCategory ? <span className="sila-badge sila-badge--info">{material.productCategory}</span> : "—"}</td>
+                    <td>{productTypeLabel(material.productType)}</td>
                     <td>{material.baseUom}</td>
                     <td className="sinv-num">
                       {material.unitCost === null || material.unitCost === undefined
@@ -225,9 +229,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                     </td>
                     <td>
                       {material.priceControl ? (material.priceControl === "S" ? "Standard price" : "Moving average") : "—"}
-                      {(material.valuationClass || material.materialType) && (
-                        <span className="sinv-sub">{[material.valuationClass, material.materialType].filter(Boolean).join(" · ")}</span>
-                      )}
+                      {material.valuationClass && <span className="sinv-sub">{material.valuationClass}</span>}
                       {material.companyCode && <span className="sinv-sub">Company {material.companyCode}</span>}
                     </td>
                     <td>

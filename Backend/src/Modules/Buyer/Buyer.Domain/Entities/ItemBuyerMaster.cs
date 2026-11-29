@@ -18,6 +18,9 @@ namespace Buyer.Domain.Entities
         public string MaterialCode { get; set; }
         public string MaterialGroup { get; set; }
         public string ProductType { get; set; }
+
+        /// <summary>Hospitality category (Beverage, Food, Tobacco ...): from the ERP product when mapped, else predicted from the name.</summary>
+        public string? ProductCategory { get; set; }
           public string BaseUnitOfMeasure { get; set; }
 
         

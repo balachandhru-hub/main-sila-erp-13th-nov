@@ -55,7 +55,9 @@ namespace Buyer.Application.Features.Shared
                     ShelfLifeDays = Whole(Number(cells, columns, "SHELFLIFEDAYS", row.Errors), "SHELFLIFEDAYS", row.Errors),
                     SerialManaged = Flag(cells, columns, "SERIALMANAGED", row.Errors),
                     StandardPrice = Number(cells, columns, "STANDARDPRICE", row.Errors),
-                    MovingAveragePrice = Number(cells, columns, "MOVINGAVERAGEPRICE", row.Errors)
+                    MovingAveragePrice = Number(cells, columns, "MOVINGAVERAGEPRICE", row.Errors),
+                    ProductCategory = Text(cells, columns, "PRODUCTCATEGORY"),
+                    ProductType = Text(cells, columns, "PRODUCTTYPE")
                 };
                 row.NewUnitPrice = Number(cells, columns, "NEWUNITPRICE", row.Errors);
                 row.Currency = Text(cells, columns, "CURRENCY")?.ToUpperInvariant();

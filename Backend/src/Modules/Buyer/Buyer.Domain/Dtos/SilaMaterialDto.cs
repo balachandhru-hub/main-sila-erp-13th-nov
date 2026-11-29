@@ -42,6 +42,12 @@ namespace Buyer.Domain.Dtos
         public string? PriceControl { get; set; }
         public string? ValuationClass { get; set; }
 
+        /// <summary>Hospitality Product Category (ERP value or predicted from the name).</summary>
+        public string? ProductCategory { get; set; }
+
+        /// <summary>Product Type (ERP value or predicted from the name); same as MaterialType.</summary>
+        public string? ProductType { get; set; }
+
         /// <summary>Item Master product type.</summary>
         public string? MaterialType { get; set; }
 

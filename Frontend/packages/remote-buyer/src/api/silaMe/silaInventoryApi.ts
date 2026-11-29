@@ -117,6 +117,10 @@ export interface SilaMaterial {
   priceControl?: string | null;
   valuationClass?: string | null;
   materialType?: string | null;
+  /** Hospitality category (Beverage, Food, Tobacco, Minibar, General) - from the ERP or predicted from the name. */
+  productCategory?: string | null;
+  /** ERP product type code (e.g. 0002) or the predicted type. */
+  productType?: string | null;
   category?: string | null;
   alternateUom?: string | null;
   orderUom?: string | null;
@@ -150,6 +154,9 @@ export interface SilaMaterialInventoryWrite {
   serialManaged: boolean;
   standardPrice: number | null;
   movingAveragePrice: number | null;
+  /** Blank keeps the current value. */
+  productCategory?: string | null;
+  productType?: string | null;
 }
 
 /** A stocking row of a location. */

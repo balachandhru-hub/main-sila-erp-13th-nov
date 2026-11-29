@@ -4,5 +4,8 @@ namespace Buyer.Domain.Dtos
     public class SilaMaterialErpPullWriteDto
     {
         public string CompanyCode { get; set; } = string.Empty;
+
+        /// <summary>When set, only these material codes are refreshed (category / type / master data; prices are not touched).</summary>
+        public List<string>? MaterialCodes { get; set; }
     }
 }

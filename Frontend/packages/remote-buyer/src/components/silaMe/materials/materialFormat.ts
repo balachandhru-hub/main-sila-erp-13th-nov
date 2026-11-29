@@ -41,3 +41,21 @@ export const codeLabel = (code: string | null | undefined): string => {
   const text = code.replace(/_/g, " ").toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
+
+const SAP_PRODUCT_TYPES: Record<string, string> = {
+  FERT: "Finished product",
+  HAWA: "Trading goods",
+  ROH: "Raw material",
+  HALB: "Semi-finished",
+  VERP: "Packaging",
+  NLAG: "Non-stock",
+  DIEN: "Service",
+};
+
+/** Product type as shown in the material master: standard SAP codes get a name, custom codes (0001, 0002) stay as the ERP sends them. */
+export const productTypeLabel = (type: string | null | undefined): string => {
+  const value = type?.trim();
+  if (!value) return "—";
+  const name = SAP_PRODUCT_TYPES[value.toUpperCase()];
+  return name ? `${name} (${value.toUpperCase()})` : value;
+};
