@@ -2216,6 +2216,31 @@ button.lic-kpi {
   }
 }
 
+.lic-mm-facets--locations {
+  grid-template-columns: repeat(4, minmax(9.5rem, 11rem));
+  align-items: end;
+}
+
+.lic-mm-filteractions {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+  min-height: 3.1rem;
+  padding-bottom: 0.1rem;
+}
+
+@media (max-width: 1280px) {
+  .lic-mm-facets--locations {
+    grid-template-columns: repeat(3, minmax(9.5rem, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .lic-mm-facets--locations {
+    grid-template-columns: 1fr;
+  }
+}
+
 .lic-mm-select {
   display: grid;
   gap: 0.2rem;

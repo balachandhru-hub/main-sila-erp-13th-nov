@@ -63,7 +63,6 @@ interface SilaLocationMasterProps {
 
 type LocationView = "table" | "hierarchy" | "org" | "cards";
 type StatusFilter = "ACTIVE" | "INACTIVE" | "ALL";
-type ReadinessFilter = "" | "READY" | "ATTENTION" | "NOT_READY";
 
 const PAGE_SIZES = [25, 50, 100, 200];
 const VIEW_IDS: readonly LocationView[] = ["table", "hierarchy", "org", "cards"];
@@ -75,13 +74,6 @@ const VIEWS: Array<{ id: LocationView; label: string; icon: React.ReactNode }> =
   { id: "hierarchy", label: "Hierarchy", icon: <Workflow size={15} aria-hidden /> },
   { id: "org", label: "Organization", icon: <Building2 size={15} aria-hidden /> },
   { id: "cards", label: "Cards", icon: <LayoutGrid size={15} aria-hidden /> },
-];
-
-const READINESS_CHIPS: Array<[ReadinessFilter, string]> = [
-  ["", "All"],
-  ["READY", "Ready"],
-  ["ATTENTION", "Needs attention"],
-  ["NOT_READY", "Not ready"],
 ];
 
 const readStored = <T extends string | number>(key: string, allowed: readonly T[], fallback: T): T => {
@@ -320,7 +312,6 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
   const [propertyFilter, setPropertyFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ACTIVE");
-  const [readinessFilter, setReadinessFilter] = useState<ReadinessFilter>("");
   const [search, setSearch] = useState("");
   const [view, setView] = useState<LocationView>(() => readStored<LocationView>(VIEW_KEY, VIEW_IDS, "table"));
   const [pageSize, setPageSize] = useState(() => readStored(SIZE_KEY, PAGE_SIZES, 50));
@@ -393,17 +384,17 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
   const visible = useMemo(() => {
     const filters = {
       companyCode: companyFilter, plantCode: plantFilter, propertyId: propertyFilter, typeCode: typeFilter, category: categoryFilter,
-      businessUnit: unitFilter, managerUserId: managerFilter, capability: capabilityFilter, term: search, readiness: readinessFilter,
+      businessUnit: unitFilter, managerUserId: managerFilter, capability: capabilityFilter, term: search,
     };
     const filtered = locations.filter((location) => {
       const configuration = configurations.get(location.id);
       const enabled = configuration ? new Set(configuration.capabilities.filter((row) => row.enabled).map((row) => row.key)) : undefined;
-      return matchesLocationFilters(location, filters, enabled, configuration?.readiness.status, managerName(location));
+      return matchesLocationFilters(location, filters, enabled, managerName(location));
     });
     return view === "hierarchy"
       ? orderLocationsByHierarchy(filtered)
       : [...filtered].sort((a, b) => a.locationName.localeCompare(b.locationName)).map((location) => ({ location, depth: 0 }));
-  }, [locations, propertyFilter, typeFilter, readinessFilter, search, configurations, view, companyFilter, plantFilter, categoryFilter, unitFilter, managerFilter, capabilityFilter, managerName]);
+  }, [locations, propertyFilter, typeFilter, search, configurations, view, companyFilter, plantFilter, categoryFilter, unitFilter, managerFilter, capabilityFilter, managerName]);
 
   const visibleIds = useMemo(() => new Set(visible.map((row) => row.location.id)), [visible]);
   const tree = useMemo(() => buildOrganizationTree(plants, properties, locations), [plants, properties, locations]);
@@ -422,7 +413,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
     return Array.from(labels.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [locations, typeName]);
 
-  const filtersKey = `${propertyFilter}|${typeFilter}|${readinessFilter}|${term}|${statusFilter}|${view}|${companyFilter}|${plantFilter}|${categoryFilter}|${unitFilter}|${managerFilter}|${capabilityFilter}`;
+  const filtersKey = `${propertyFilter}|${typeFilter}|${term}|${statusFilter}|${view}|${companyFilter}|${plantFilter}|${categoryFilter}|${unitFilter}|${managerFilter}|${capabilityFilter}`;
   useEffect(() => setPage(0), [filtersKey]);
 
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
@@ -431,7 +422,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
   useEffect(() => setPageDraft(String(safePage + 1)), [safePage]);
   const goToPage = (target: number) => setPage(Math.min(Math.max(0, target), pageCount - 1));
 
-  const hasFilters = !!(propertyFilter || typeFilter || readinessFilter || search || statusFilter !== "ACTIVE" || companyFilter || plantFilter || categoryFilter || unitFilter || managerFilter || capabilityFilter);
+  const hasFilters = !!(propertyFilter || typeFilter || search || statusFilter !== "ACTIVE" || companyFilter || plantFilter || categoryFilter || unitFilter || managerFilter || capabilityFilter);
 
   const open = useCallback((location: SilaLocation | null, tab: LocationTabId = "general", propertyId?: string) => setEditing({ location, tab, propertyId }), []);
 
@@ -565,7 +556,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
         </div>
 
         <div className="lic-mm-filterline">
-          <div className="lic-mm-facets">
+          <div className="lic-mm-facets lic-mm-facets--locations">
             <label className="lic-mm-select" htmlFor="sinv-loc-company">
               <span>Company code</span>
               <select id="sinv-loc-company" value={companyFilter} onChange={(event) => { setCompanyFilter(event.target.value); setPlantFilter(""); }}>
@@ -623,36 +614,27 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
               </select>
             </label>
           </div>
-          <div className="lic-mm-pricefilter">
-            <span className="lic-mm-pricefilter__label" id="sinv-loc-readiness-label">Readiness</span>
-            <div className="lic-chips" role="group" aria-labelledby="sinv-loc-readiness-label">
-              {READINESS_CHIPS.map(([value, label]) => (
-                <button key={value || "all"} type="button" className={`lic-chip${readinessFilter === value ? " is-on" : ""}`} aria-pressed={readinessFilter === value} onClick={() => setReadinessFilter(value)}>
-                  {label}
-                </button>
-              ))}
-              {hasFilters && (
-                <button
-                  type="button"
-                  className="lic-chip lic-chip--reset"
-                  onClick={() => {
-                    setPropertyFilter("");
-                    setCompanyFilter("");
-                    setPlantFilter("");
-                    setCategoryFilter("");
-                    setUnitFilter("");
-                    setManagerFilter("");
-                    setCapabilityFilter("");
-                    setTypeFilter("");
-                    setReadinessFilter("");
-                    setSearch("");
-                    setStatusFilter("ACTIVE");
-                  }}
-                >
-                  <X size={13} /> Reset
-                </button>
-              )}
-            </div>
+          <div className="lic-mm-filteractions">
+            {hasFilters && (
+              <button
+                type="button"
+                className="lic-chip lic-chip--reset"
+                onClick={() => {
+                  setPropertyFilter("");
+                  setCompanyFilter("");
+                  setPlantFilter("");
+                  setCategoryFilter("");
+                  setUnitFilter("");
+                  setManagerFilter("");
+                  setCapabilityFilter("");
+                  setTypeFilter("");
+                  setSearch("");
+                  setStatusFilter("ACTIVE");
+                }}
+              >
+                <X size={13} /> Reset
+              </button>
+            )}
           </div>
         </div>
       </section>

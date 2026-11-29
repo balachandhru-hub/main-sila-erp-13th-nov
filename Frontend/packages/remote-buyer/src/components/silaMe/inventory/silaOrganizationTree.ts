@@ -67,11 +67,10 @@ export interface LocationFilters {
   managerUserId: string;
   capability: string;
   term: string;
-  readiness: string;
 }
 
 export const emptyLocationFilters: LocationFilters = {
-  companyCode: "", plantCode: "", propertyId: "", typeCode: "", category: "", businessUnit: "", managerUserId: "", capability: "", term: "", readiness: "",
+  companyCode: "", plantCode: "", propertyId: "", typeCode: "", category: "", businessUnit: "", managerUserId: "", capability: "", term: "",
 };
 
 /** The type of a location for filtering: its template code, or its base type for a location saved before templates. */
@@ -81,7 +80,6 @@ export const matchesLocationFilters = (
   location: SilaLocation,
   filters: LocationFilters,
   enabledCapabilities: ReadonlySet<string> | undefined,
-  readinessStatus: string | undefined,
   managerName: string | undefined,
 ): boolean => {
   if (filters.companyCode && (location.companyCode ?? "") !== filters.companyCode) return false;
@@ -92,7 +90,6 @@ export const matchesLocationFilters = (
   if (filters.businessUnit && (location.businessUnit ?? "") !== filters.businessUnit) return false;
   if (filters.managerUserId && location.managerUserId !== filters.managerUserId) return false;
   if (filters.capability && !(enabledCapabilities?.has(filters.capability) ?? false)) return false;
-  if (filters.readiness && readinessStatus !== filters.readiness) return false;
   const term = filters.term.trim().toLowerCase();
   if (!term) return true;
   return [

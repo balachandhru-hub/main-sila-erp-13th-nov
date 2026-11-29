@@ -107,13 +107,13 @@ assert.equal(tree[0].plants[1].properties.length, 0);
 // List filters.
 const row = location("L1", { companyCode: "1050", plantCode: "1050", locationTypeCode: "KITCHEN", locationCategory: "Kitchen", businessUnit: "F&B", managerUserId: "u1" });
 const filters = (over: Partial<typeof emptyLocationFilters>) => ({ ...emptyLocationFilters, ...over });
-assert.equal(matchesLocationFilters(row, filters({}), undefined, undefined, undefined), true);
-assert.equal(matchesLocationFilters(row, filters({ companyCode: "1060" }), undefined, undefined, undefined), false);
-assert.equal(matchesLocationFilters(row, filters({ typeCode: "KITCHEN", category: "Kitchen", businessUnit: "F&B", managerUserId: "u1" }), undefined, undefined, undefined), true);
-assert.equal(matchesLocationFilters(row, filters({ capability: "RECEIVING" }), new Set(["INVENTORY"]), undefined, undefined), false);
-assert.equal(matchesLocationFilters(row, filters({ capability: "INVENTORY" }), new Set(["INVENTORY"]), undefined, undefined), true);
-assert.equal(matchesLocationFilters(row, filters({ term: "alice" }), undefined, undefined, "Alice Ng"), true);
-assert.equal(matchesLocationFilters(location("L9", { locationType: "STORE" }), filters({ typeCode: "STORE" }), undefined, undefined, undefined), true, "a legacy location filters by its base type");
+assert.equal(matchesLocationFilters(row, filters({}), undefined, undefined), true);
+assert.equal(matchesLocationFilters(row, filters({ companyCode: "1060" }), undefined, undefined), false);
+assert.equal(matchesLocationFilters(row, filters({ typeCode: "KITCHEN", category: "Kitchen", businessUnit: "F&B", managerUserId: "u1" }), undefined, undefined), true);
+assert.equal(matchesLocationFilters(row, filters({ capability: "RECEIVING" }), new Set(["INVENTORY"]), undefined), false);
+assert.equal(matchesLocationFilters(row, filters({ capability: "INVENTORY" }), new Set(["INVENTORY"]), undefined), true);
+assert.equal(matchesLocationFilters(row, filters({ term: "alice" }), undefined, "Alice Ng"), true);
+assert.equal(matchesLocationFilters(location("L9", { locationType: "STORE" }), filters({ typeCode: "STORE" }), undefined, undefined), true, "a legacy location filters by its base type");
 
 // The screens keep the Material Master look and the LM 2.0 tabs.
 const detail = read("SilaLocationDetail.tsx");
@@ -122,6 +122,8 @@ assert.ok(detail.includes("+ Add New Category") && detail.includes("Same as Loca
 assert.ok(!detail.includes("SILA_LOCATION_TYPES"), "location types come from the API templates, not a hardcoded list");
 const master = read("SilaLocationMaster.tsx");
 assert.ok(master.includes('"org"') && master.includes("New property"));
+assert.ok(!master.includes("READINESS_CHIPS") && !master.includes("sinv-loc-readiness-label"), "readiness is shown as a column, not a filter");
+assert.ok(master.includes("lic-mm-filteractions") && master.includes("lic-mm-facets"));
 const css = read("SilaInventoryCommandCenter.css");
 assert.ok(!/\.lic-lm[\w-]*-filters\b/.test(css), "class names ending in -filters are forced to flex by SilaProtoSkin.css");
 assert.ok(read("../receiving/SilaCompanyCodeForm.tsx").includes("SilaPlantsPanel"));
