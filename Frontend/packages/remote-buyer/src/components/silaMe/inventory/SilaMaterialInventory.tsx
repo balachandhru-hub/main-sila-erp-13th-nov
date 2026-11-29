@@ -251,7 +251,8 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
           ))}
         </div>
 
-        <div className="lic-mm-filters">
+        <div className="lic-mm-filterline">
+          <div className="lic-mm-facets">
           <FacetSelect
             id="sinv-mat-f-category"
             label="Product category"
@@ -273,9 +274,11 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
             facets={facets?.groups ?? []}
             onChange={(value) => patch({ materialGroup: value })}
           />
-        </div>
+          </div>
 
-        <div className="lic-chips" role="group" aria-label="Price status">
+          <div className="lic-mm-pricefilter">
+          <span className="lic-mm-pricefilter__label" id="sinv-mat-price-label">Price status</span>
+          <div className="lic-chips" role="group" aria-labelledby="sinv-mat-price-label">
           {[["", "All prices"], ...SILA_PRICE_STATUSES.map((status) => [status, priceStatusLabel(status)])].map(([value, label]) => (
             <button
               key={value || "all"}
@@ -299,6 +302,8 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
               <X size={13} /> Reset
             </button>
           )}
+          </div>
+          </div>
         </div>
       </section>
 
