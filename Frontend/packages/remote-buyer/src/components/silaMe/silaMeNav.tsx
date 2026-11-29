@@ -1,6 +1,7 @@
 import { FileCheckIcon, HomeIcon, LayoutGridIcon } from "@vosox/shared-ui";
 import { silaMePermissions } from "./silaMePermissions";
 import { silaHomeCapabilities, type SilaHomeCapabilities } from "./silaHomeCapabilities";
+import { isMasterDataSetupVisible, MASTER_DATA_STUDIO_NAV_KEY } from "./masterData/silaMasterDataStudioModel";
 
 /** Who is using the SILA ME add-on; decides the menu and which actions the screens offer. */
 export type SilaMeRole = "admin" | "store-manager" | "outlet-manager" | "buyer-user" | "cost-controller" | "fnb-director" | "finance-manager" | "ap-processor";
@@ -53,6 +54,7 @@ export const SILA_ME_NAV_PATHS = {
   silaUserPoDefaults: "sila-user-po-defaults",
   silaOcrSettings: "sila-ocr-settings",
   silaApprovalFlows: "sila-approval-flows",
+  silaMasterDataStudio: "sila-master-data-studio",
   silaMenuStudio: "sila-menu-studio",
   silaMenuDashboard: "sila-menu-dashboard",
   silaMenuItems: "sila-menu-items",
@@ -101,7 +103,7 @@ const leaf = (show: boolean, key: SilaMeNavKey, label: string): NavLeaf[] => (sh
 export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabilities) => {
   const can = silaMePermissions(role);
   const home = access ?? silaHomeCapabilities(true, can);
-  const setup = home.admin || can.manageLocation || can.manageMasterData;
+  const setup = isMasterDataSetupVisible(home.admin, can);
   const entries: NavEntry[] = [
     { key: "silaDashboard", label: "SILA ME" },
     {
@@ -163,18 +165,7 @@ export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabiliti
       label: "Setup",
       items: [
         ...(setup
-          ? [
-              { key: "silaLocations" as const, label: "Location Master" },
-              { key: "silaMaterials" as const, label: "Material Inventory" },
-              { key: "silaRecipeMasterData" as const, label: "Recipe Master Data" },
-              { key: "silaSuppliers" as const, label: "Suppliers" },
-              { key: "silaCompanyCodes" as const, label: "Company Codes" },
-              ...leaf(can.manageMasterData, "silaPoImport", "Purchase Order Import"),
-              ...leaf(can.manageMasterData, "silaQuickTransferPolicy", "Quick Transfer Policy"),
-              ...leaf(can.manageMasterData, "silaUserPoDefaults", "PO Defaults & Account Assignment"),
-              ...leaf(can.manageMasterData, "silaOcrSettings", "Invoice OCR Settings"),
-              { key: "silaApprovalFlows" as const, label: "Approval flow" },
-            ]
+          ? [{ key: MASTER_DATA_STUDIO_NAV_KEY, label: "Master Data Studio" }]
           : []),
         // SILA ME Transactions live under Setup as Transaction Tracker (no Integration menu).
         ...leaf(can.manageErpPosting, "silaMeTracker", "Transaction Tracker"),
