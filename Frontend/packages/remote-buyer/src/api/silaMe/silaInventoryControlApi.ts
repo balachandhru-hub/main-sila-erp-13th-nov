@@ -153,6 +153,10 @@ export interface SilaDashboardFilter {
   propertyId?: string;
   /** A store or outlet, or a venue (its stores and outlets). */
   locationId?: string;
+  /** Comma-separated ids of stores and outlets picked in the location hierarchy. */
+  locationIds?: string;
+  /** Comma-separated ids of whole properties picked in the location hierarchy. */
+  propertyIds?: string;
   /** STORE | OUTLET */
   locationType?: string;
   materialGroup?: string;
@@ -284,6 +288,8 @@ export const getInventoryDashboard = async (filter: SilaDashboardFilter): Promis
         params: {
           propertyId: filter.propertyId || undefined,
           locationId: filter.locationId || undefined,
+          locationIds: filter.locationIds || undefined,
+          propertyIds: filter.propertyIds || undefined,
           locationType: filter.locationType || undefined,
           materialGroup: filter.materialGroup?.trim() || undefined,
           businessDate: filter.businessDate || undefined,

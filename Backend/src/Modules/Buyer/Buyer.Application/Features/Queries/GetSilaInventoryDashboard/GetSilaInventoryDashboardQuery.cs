@@ -11,6 +11,10 @@ namespace Buyer.Application.Features.Queries.GetSilaInventoryDashboard
         public Guid? PropertyId { get; set; }
         /// <summary>A store or outlet, or a venue (its stores and outlets).</summary>
         public Guid? LocationId { get; set; }
+        /// <summary>An explicit selection of stores and outlets (the hierarchy picker); empty means no narrowing.</summary>
+        public List<Guid>? LocationIds { get; set; }
+        /// <summary>Whole properties of the hierarchy picker, added to LocationIds.</summary>
+        public List<Guid>? PropertyIds { get; set; }
         /// <summary>STORE | OUTLET</summary>
         public string? LocationType { get; set; }
         /// <summary>Part of the Item Master material group.</summary>

@@ -154,6 +154,8 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
           <SilaInventoryDashboard
             canTransfer={can.manageTransfer}
             canRequestPurchase={can.requestPurchase}
+            canViewAll={role === "admin" || role === "cost-controller" || role === "fnb-director" || role === "finance-manager"}
+            isAdmin={role === "admin"}
             onNavigate={(key, query) => {
               setLiveSearch(key === "silaLiveInventory" ? query : undefined);
               onNavigate(key);
