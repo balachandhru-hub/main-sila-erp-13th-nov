@@ -120,6 +120,23 @@ export interface SilaMaterial {
   category?: string | null;
   alternateUom?: string | null;
   orderUom?: string | null;
+  /** Plant codes of the storage locations the material is stocked at. */
+  plants?: string[];
+  /** Storage locations the material is stocked at (active). */
+  storageLocations?: SilaMaterialLocation[];
+}
+
+/** A plant / storage location a material is, or can be, stocked at. */
+export interface SilaMaterialLocation {
+  locationId: string;
+  locationCode: string;
+  locationName: string;
+  locationType?: string | null;
+  propertyId: string;
+  plantCode: string;
+  propertyName?: string | null;
+  assigned: boolean;
+  onHandQty: number;
 }
 
 /** Inventory fields of a material; the unit price changes only through an approved price change. */
@@ -365,7 +382,28 @@ const list = <T>(value: T[] | null | undefined): T[] => (Array.isArray(value) ? 
 const normalizeMaterial = (material: SilaMaterial): SilaMaterial => ({
   ...material,
   conversions: list(material.conversions),
+  plants: list(material.plants),
+  storageLocations: list(material.storageLocations),
 });
+
+/** Every plant / storage location that can stock the material, flagged with the ones it is stocked at. */
+export const getMaterialLocations = async (materialId: string): Promise<SilaMaterialLocation[]> => {
+  try {
+    const response = await axiosInstance.get<SilaMaterialLocation[]>(`${BASE}/materials/${materialId}/locations`);
+    return list(response.data);
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not load the plants and storage locations of the material."));
+  }
+};
+
+/** Saves the full set of storage locations the material is stocked at. */
+export const setMaterialLocations = async (materialId: string, locationIds: string[]): Promise<void> => {
+  try {
+    await axiosInstance.put(`${BASE}/materials/${materialId}/locations`, { locationIds });
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not save the plants and storage locations."));
+  }
+};
 
 /** Locations the caller can work with (assigned, outlet locations of his outlets, or all for admin / store manager). */
 export const getMyLocations = async (): Promise<SilaLocation[]> => {

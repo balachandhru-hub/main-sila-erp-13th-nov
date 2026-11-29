@@ -139,6 +139,7 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
               <span className="sila-badge sila-badge--neutral">{preview.unchangedRows} unchanged</span>
               <span className="sila-badge sila-badge--warning">{preview.priceChanges} price change(s) for approval</span>
               <span className="sila-badge sila-badge--info">{preview.conversions} conversion(s)</span>
+              <span className="sila-badge sila-badge--success">{preview.locationAssignments ?? 0} storage location assignment(s)</span>
             </div>
             {preview.fileErrors.length > 0 && (
               <div className="sila-alert sila-alert--danger" role="alert">

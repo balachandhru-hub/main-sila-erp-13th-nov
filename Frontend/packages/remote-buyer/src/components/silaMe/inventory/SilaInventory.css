@@ -1009,3 +1009,17 @@
   color: var(--liv-ink);
 }
 .liv-transfer-dest { max-width: 22rem; }
+
+/* Material Master: plants & storage locations */
+.sinv-loc-dialog { display: flex; flex-direction: column; gap: var(--sila-space-3); }
+.sinv-loc-summary { display: flex; flex-wrap: wrap; gap: var(--sila-space-2); }
+.sinv-loc-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sila-space-2); }
+.sinv-loc-toolbar .sila-input { max-width: 260px; }
+.sinv-loc-plant { border: 1px solid var(--sila-border, #e2e8f0); border-radius: 10px; padding: var(--sila-space-3); margin: 0; }
+.sinv-loc-plant legend { padding: 0 var(--sila-space-2); }
+.sinv-loc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sila-space-2); max-height: 280px; overflow: auto; }
+.sinv-loc-check { display: flex; align-items: flex-start; gap: var(--sila-space-2); cursor: pointer; }
+.sinv-loc-item { padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; }
+.sinv-loc-item:hover { background: rgba(37, 99, 235, 0.06); border-color: rgba(37, 99, 235, 0.2); }
+.sinv-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.sinv-chip { font-size: var(--sila-text-xs); padding: 1px 6px; border-radius: 999px; background: rgba(37, 99, 235, 0.1); color: #1d4ed8; }

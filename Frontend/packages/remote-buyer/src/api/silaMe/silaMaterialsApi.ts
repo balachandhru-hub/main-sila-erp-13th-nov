@@ -70,6 +70,7 @@ export interface SilaMaterialImportResult {
   changedRows: number;
   unchangedRows: number;
   priceChanges: number;
+  locationAssignments?: number;
   conversions: number;
   fileErrors: string[];
   rows: SilaMaterialImportRow[];
