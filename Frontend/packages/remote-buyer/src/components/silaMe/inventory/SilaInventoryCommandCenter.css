@@ -1598,3 +1598,201 @@ button.lic-kpi {
     animation: none;
   }
 }
+
+/* ITO modal: prototype transfer modal (blue gradient head, rounded card) with direction and type switches */
+.lic-modal--ito {
+  width: min(34rem, 100%);
+  padding: 0;
+  gap: 0;
+  border-radius: 1.5rem;
+}
+
+.lic-ito__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.25rem;
+  color: #fff;
+  background: linear-gradient(90deg, #0077be, #0369a1);
+}
+
+.lic-ito__title {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.lic-ito__title h2 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.lic-ito__title p {
+  margin: 0.1rem 0 0;
+  font-size: 0.7rem;
+  color: #e0f2fe;
+}
+
+.lic-ito__icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lic-ito__close {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+  padding: 0.25rem;
+}
+
+.lic-ito__close:hover {
+  color: #fff;
+}
+
+.lic-ito__body {
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  font-size: 0.78rem;
+  overflow: auto;
+}
+
+.lic-ito__foot {
+  padding: 0.85rem 1.25rem 1.1rem;
+  border-top: 1px solid var(--lic-line);
+}
+
+.lic-ito__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.lic-ito__readonly {
+  background: #f8fafc !important;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.lic-ito__hint,
+.lic-ito__note {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--lic-muted);
+}
+
+.lic-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.8rem;
+  background: #f1f5f9;
+}
+
+.lic-seg button {
+  border: 0;
+  border-radius: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.74rem;
+  color: var(--lic-muted);
+  cursor: pointer;
+}
+
+.lic-seg button.is-active {
+  background: #fff;
+  color: var(--lic-blue);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.lic-ito__results {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.7rem;
+  max-height: 11rem;
+  overflow: auto;
+}
+
+.lic-ito__results button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.lic-ito__results button:hover {
+  background: var(--lic-blue-soft);
+}
+
+.lic-drawer__locations {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lic-drawer__locations li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem 0.6rem;
+  align-items: center;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.8rem;
+}
+
+.lic-drawer__locations strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.lic-drawer__locations small {
+  font-size: 0.68rem;
+  color: var(--lic-muted);
+}
+
+.lic-drawer__locations .lic-inline-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.lic-drawer__actions--ito {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+@media (max-width: 520px) {
+  .lic-ito__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lic-row-actions {
+  display: inline-flex;
+  gap: 0.3rem;
+}
