@@ -135,18 +135,26 @@ namespace Buyer.Application.Features.Shared
                 return typeIssue;
             }
 
-            if (request.ParentLocationId != null)
+            if (current != null
+                && current.LocationType != Common.SILA_LOCATION_VENUE
+                && request.PropertyId != current.PropertyId
+                && context.Locations.Any(x => x.IsActive && x.ParentLocationId == current.Id))
             {
-                InventoryLocation? parent = context.Locations.FirstOrDefault(x => x.Id == request.ParentLocationId && x.IsActive);
-                if (parent == null || parent.LocationType != Common.SILA_LOCATION_VENUE || parent.Id == currentLocationId)
-                {
-                    return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Parent venue not found.", "Select an active VENUE location as the parent, or no parent.");
-                }
+                return SilaLocationIssue.Of(SilaLocationIssue.CONFLICT, "The location has child locations.",
+                    "Move the child locations to another parent before changing the property of this location.");
+            }
 
-                if (parent.PropertyId != request.PropertyId)
-                {
-                    return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Venue of another property.", "Select a venue of the same property as the location.");
-                }
+            SilaLocationIssue? parentIssue = SilaLocationConfiguration.CheckParent(
+                request.ParentLocationId, request.PropertyId, currentLocationId, context.Locations);
+            if (parentIssue != null)
+            {
+                return parentIssue;
+            }
+
+            SilaLocationIssue? generalIssue = SilaLocationConfiguration.CheckGeneral(request);
+            if (generalIssue != null)
+            {
+                return generalIssue;
             }
 
             // The code stays unique also against deactivated locations (database unique index).
@@ -183,6 +191,7 @@ namespace Buyer.Application.Features.Shared
 
             location.InventoryEnabled = request.InventoryEnabled ?? location.InventoryEnabled ?? true;
             location.ConsumptionEnabled = request.ConsumptionEnabled ?? location.ConsumptionEnabled ?? true;
+            SilaLocationConfiguration.Apply(location, request);
         }
 
         /// <summary>The response rows of the locations, with property name, outlet name and user count.</summary>
@@ -240,7 +249,26 @@ namespace Buyer.Application.Features.Shared
                     ConsumptionEnabled = x.ConsumptionEnabled ?? true,
                     Status = x.IsActive ? STATUS_ACTIVE : STATUS_INACTIVE,
                     CompanyCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? property) ? property.CompanyCode : null,
-                    PlantCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantProperty) ? plantProperty.PlantCode : null
+                    PlantCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantProperty) ? plantProperty.PlantCode : null,
+                    ShortName = x.ShortName,
+                    LocationCategory = x.LocationCategory,
+                    BusinessUnit = x.BusinessUnit,
+                    LocationManager = x.LocationManager,
+                    ContactPerson = x.ContactPerson,
+                    ContactDetails = x.ContactDetails,
+                    Address = x.Address,
+                    TimeZone = x.TimeZone,
+                    OperatingCalendar = x.OperatingCalendar,
+                    OpeningTime = x.OpeningTime,
+                    ClosingTime = x.ClosingTime,
+                    EffectiveFrom = x.EffectiveFrom,
+                    EffectiveTo = x.EffectiveTo,
+                    PurchasingOrganization = x.PurchasingOrganization,
+                    PurchasingGroup = x.PurchasingGroup,
+                    Department = x.Department,
+                    ControllingArea = x.ControllingArea,
+                    ValuationArea = x.ValuationArea,
+                    DefaultCurrency = x.DefaultCurrency
                 })
                 .ToList();
         }

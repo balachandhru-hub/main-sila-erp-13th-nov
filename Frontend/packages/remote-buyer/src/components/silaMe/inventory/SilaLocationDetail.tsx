@@ -1,0 +1,847 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Check, CircleAlert, Save, Undo2, Users, Warehouse } from "lucide-react";
+import { EmptyState, Loader, toastService } from "@vosox/shared-ui";
+import type { Outlet } from "../../../api/outletApi";
+import type { Property } from "../../../api/propertyApi";
+import {
+  SILA_LOCATION_TYPES,
+  SILA_STORE_CATEGORIES,
+  createLocation,
+  getLocationCostCenterPreview,
+  getLocationMaterials,
+  getLocationUsers,
+  silaLabel,
+  updateLocation,
+  type SilaLocation,
+  type SilaLocationConfiguration,
+  type SilaLocationCostCenterPreview,
+  type SilaLocationMaterial,
+  type SilaLocationUser,
+  type SilaLocationWrite,
+} from "../../../api/silaMe/silaInventoryApi";
+import { getGoodsIssueCostCenters, type SilaGoodsIssueCostCenter } from "../../../api/silaMe/silaGoodsIssueCostCenterApi";
+import SilaSearchableSelect, { silaLocationOptions } from "../SilaSearchableSelect";
+import SilaLocationStockingDialog from "./SilaLocationStockingDialog";
+import SilaLocationUsersDialog from "./SilaLocationUsersDialog";
+import {
+  CAP,
+  CAPABILITY_LABELS,
+  COST_CENTER_SOURCE_LABELS,
+  visibleLocationTabs,
+  type LocationTabId,
+} from "./silaLocationTabs";
+import { descendantIds, readinessLabel, readinessTone } from "./silaLocationFormat";
+
+/** Capabilities that fall back to the parent location or a default when the location saves no value of its own. */
+const INHERITABLE: Array<{ key: string; field: keyof SilaLocationWrite }> = [
+  { key: CAP.RECEIVING, field: "receivingEnabled" },
+  { key: CAP.PROCUREMENT, field: "procurementEnabled" },
+  { key: CAP.GOODS_ISSUE, field: "goodsIssueEnabled" },
+  { key: CAP.POS, field: "posEnabled" },
+  { key: CAP.WASTE_MANAGEMENT, field: "wasteManagementEnabled" },
+  { key: CAP.RECIPE, field: "recipeEnabled" },
+  { key: CAP.MENU_ENGINEERING, field: "menuEngineeringEnabled" },
+  { key: CAP.PRODUCTION, field: "productionEnabled" },
+  { key: CAP.AI_INTELLIGENCE, field: "aiIntelligenceEnabled" },
+];
+
+type CapabilityChoice = "INHERIT" | "ON" | "OFF";
+
+const MAX_ACCOUNT = 40;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const dateInput = (value?: string | null): string => (value ? value.slice(0, 10) : "");
+
+const toForm = (location: SilaLocation | null, propertyId: string): SilaLocationWrite => ({
+  propertyId: location?.propertyId ?? propertyId,
+  locationCode: location?.locationCode ?? "",
+  locationName: location?.locationName ?? "",
+  locationType: location?.locationType ?? "STORE",
+  outletId: location?.outletId ?? null,
+  storeCategory: location?.storeCategory ?? "GENERAL",
+  storageLocationCode: location?.storageLocationCode ?? "",
+  transferEnabled: location?.transferEnabled ?? true,
+  salesEnabled: location?.salesEnabled ?? false,
+  parentLocationId: location?.parentLocationId ?? null,
+  glAccount: location?.glAccount ?? "",
+  costCenter: location?.costCenter ?? "",
+  profitCenter: location?.profitCenter ?? "",
+  description: location?.description ?? "",
+  inventoryEnabled: location?.inventoryEnabled ?? true,
+  consumptionEnabled: location?.consumptionEnabled ?? true,
+  shortName: location?.shortName ?? "",
+  locationCategory: location?.locationCategory ?? "",
+  businessUnit: location?.businessUnit ?? "",
+  locationManager: location?.locationManager ?? "",
+  contactPerson: location?.contactPerson ?? "",
+  contactDetails: location?.contactDetails ?? "",
+  address: location?.address ?? "",
+  timeZone: location?.timeZone ?? "",
+  operatingCalendar: location?.operatingCalendar ?? "",
+  openingTime: location?.openingTime ?? "",
+  closingTime: location?.closingTime ?? "",
+  effectiveFrom: dateInput(location?.effectiveFrom) || null,
+  effectiveTo: dateInput(location?.effectiveTo) || null,
+  purchasingOrganization: location?.purchasingOrganization ?? "",
+  purchasingGroup: location?.purchasingGroup ?? "",
+  department: location?.department ?? "",
+  controllingArea: location?.controllingArea ?? "",
+  valuationArea: location?.valuationArea ?? "",
+  defaultCurrency: location?.defaultCurrency ?? "",
+});
+
+const choicesOf = (configuration: SilaLocationConfiguration | null): Record<string, CapabilityChoice> => {
+  const choices: Record<string, CapabilityChoice> = {};
+  INHERITABLE.forEach(({ key }) => {
+    const capability = configuration?.capabilities.find((row) => row.key === key);
+    choices[key] = capability?.explicit ? (capability.enabled ? "ON" : "OFF") : "INHERIT";
+  });
+  return choices;
+};
+
+const trimmed = (value?: string | null): string | null => value?.trim() || null;
+const trimmedOrClear = (value?: string | null): string => value?.trim() ?? "";
+
+interface FieldProps {
+  id: string;
+  label: string;
+  required?: boolean;
+  wide?: boolean;
+  children: React.ReactNode;
+  hint?: string;
+}
+
+const Field: React.FC<FieldProps> = ({ id, label, required, wide, children, hint }) => (
+  <div className={`lic-lm-field${wide ? " lic-lm-field--wide" : ""}`}>
+    <label htmlFor={id}>{label}{required && <span className="lic-lm-required"> *</span>}</label>
+    {children}
+    {hint && <small>{hint}</small>}
+  </div>
+);
+
+interface SilaLocationDetailProps {
+  /** null creates a new location. */
+  location: SilaLocation | null;
+  configuration: SilaLocationConfiguration | null;
+  properties: Property[];
+  outlets: Outlet[];
+  locations: SilaLocation[];
+  canManage: boolean;
+  initialTab?: LocationTabId;
+  onBack: () => void;
+  /** The location was created or saved: the list reloads. */
+  onSaved: () => void;
+}
+
+/**
+ * One location as a full page with the configuration tabs, in the Material Master look. The tabs follow the location
+ * type and its capabilities; stock levels and user assignment reuse the existing, tested dialogs and save paths.
+ */
+const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
+  location, configuration: config, properties, outlets, locations, canManage, initialTab = "general", onBack, onSaved,
+}) => {
+  const saved = location !== null;
+  const [form, setForm] = useState<SilaLocationWrite>(() => toForm(location, properties[0]?.id ?? ""));
+  const [choices, setChoices] = useState<Record<string, CapabilityChoice>>(() => choicesOf(config));
+  const [tab, setTab] = useState<LocationTabId>(initialTab);
+  const [saving, setSaving] = useState(false);
+  const [dialog, setDialog] = useState<"stocking" | "users" | null>(null);
+
+  const isVenue = form.locationType === "VENUE";
+  const isOutlet = form.locationType === "OUTLET";
+  const capabilities = config?.capabilities ?? [];
+  const tabs = useMemo(() => visibleLocationTabs(form.locationType, capabilities, saved), [form.locationType, capabilities, saved]);
+  const activeTab = tabs.some((row) => row.id === tab) ? tab : "general";
+
+  const setField = <K extends keyof SilaLocationWrite>(field: K, value: SilaLocationWrite[K]) =>
+    setForm((current) => ({ ...current, [field]: value }));
+
+  const original = useMemo(() => JSON.stringify([toForm(location, properties[0]?.id ?? ""), choicesOf(config)]), [location, config, properties]);
+  const dirty = JSON.stringify([form, choices]) !== original;
+
+  const propertyOutlets = outlets.filter((outlet) => outlet.propertyId === form.propertyId);
+  const property = properties.find((row) => row.id === form.propertyId);
+  const parentOptions = useMemo(() => {
+    const blocked = location ? descendantIds(location.id, locations) : new Set<string>();
+    if (location) blocked.add(location.id);
+    return silaLocationOptions(
+      locations.filter(
+        (row) => row.propertyId === form.propertyId && row.status !== "INACTIVE" && !blocked.has(row.id),
+      ),
+    );
+  }, [locations, location, form.propertyId]);
+
+  const changeType = (locationType: string) =>
+    setForm((current) => ({ ...current, locationType, parentLocationId: locationType === "VENUE" ? null : current.parentLocationId }));
+
+  const changeProperty = (propertyId: string) =>
+    setForm((current) => ({ ...current, propertyId, outletId: null, parentLocationId: null }));
+
+  const changeOutlet = (outletId: string) => {
+    const outlet = outlets.find((row) => row.id === outletId);
+    setForm((current) => ({
+      ...current,
+      outletId: outletId || null,
+      locationName: current.locationName || outlet?.outletName || "",
+      locationCode: current.locationCode || outlet?.outletCode || "",
+      storageLocationCode: current.storageLocationCode || outlet?.storageLocation || "",
+    }));
+  };
+
+  const reset = () => {
+    setForm(toForm(location, properties[0]?.id ?? ""));
+    setChoices(choicesOf(config));
+  };
+
+  const validate = (): string | null => {
+    if (!form.propertyId) return "Select the property of the location.";
+    if (!form.locationCode.trim() || !form.locationName.trim()) return "Enter a location code and a location name.";
+    if (isOutlet && !form.outletId) return "Select the outlet this location stands for.";
+    if ([form.glAccount, form.costCenter, form.profitCenter].some((value) => (value ?? "").trim().length > MAX_ACCOUNT)) {
+      return `Use at most ${MAX_ACCOUNT} characters for the GL account, cost center and profit center.`;
+    }
+    for (const time of [form.openingTime, form.closingTime]) {
+      if (time && !TIME_PATTERN.test(time)) return "Enter opening and closing times as HH:mm.";
+    }
+    if (form.effectiveFrom && form.effectiveTo && form.effectiveFrom > form.effectiveTo) {
+      return "The effective end date cannot be before the effective start date.";
+    }
+    return null;
+  };
+
+  const handleSave = async () => {
+    const problem = validate();
+    if (problem) {
+      toastService.error(problem);
+      return;
+    }
+    const payload: SilaLocationWrite = {
+      ...form,
+      locationCode: form.locationCode.trim(),
+      locationName: form.locationName.trim(),
+      outletId: isOutlet ? form.outletId : null,
+      storeCategory: form.locationType === "STORE" ? form.storeCategory : null,
+      storageLocationCode: trimmed(form.storageLocationCode),
+      parentLocationId: isVenue ? null : form.parentLocationId || null,
+      glAccount: trimmed(form.glAccount),
+      costCenter: trimmed(form.costCenter),
+      profitCenter: trimmed(form.profitCenter),
+      transferEnabled: isVenue ? false : form.transferEnabled,
+      salesEnabled: isVenue ? false : form.salesEnabled,
+      description: form.description?.trim() ?? "",
+      inventoryEnabled: isVenue ? false : form.inventoryEnabled,
+      consumptionEnabled: isVenue ? false : form.consumptionEnabled,
+      shortName: trimmedOrClear(form.shortName),
+      locationCategory: trimmedOrClear(form.locationCategory),
+      businessUnit: trimmedOrClear(form.businessUnit),
+      locationManager: trimmedOrClear(form.locationManager),
+      contactPerson: trimmedOrClear(form.contactPerson),
+      contactDetails: trimmedOrClear(form.contactDetails),
+      address: trimmedOrClear(form.address),
+      timeZone: trimmedOrClear(form.timeZone),
+      operatingCalendar: trimmedOrClear(form.operatingCalendar),
+      openingTime: trimmedOrClear(form.openingTime),
+      closingTime: trimmedOrClear(form.closingTime),
+      effectiveFrom: form.effectiveFrom || null,
+      effectiveTo: form.effectiveTo || null,
+      purchasingOrganization: trimmedOrClear(form.purchasingOrganization),
+      purchasingGroup: trimmedOrClear(form.purchasingGroup),
+      department: trimmedOrClear(form.department),
+      controllingArea: trimmedOrClear(form.controllingArea),
+      valuationArea: trimmedOrClear(form.valuationArea),
+      defaultCurrency: trimmedOrClear(form.defaultCurrency).toUpperCase(),
+    };
+    const inherit: string[] = [];
+    if (saved && !isVenue) {
+      INHERITABLE.forEach(({ key, field }) => {
+        const choice = choices[key] ?? "INHERIT";
+        if (choice === "INHERIT") inherit.push(key);
+        else (payload as unknown as Record<string, unknown>)[field] = choice === "ON";
+      });
+    }
+    payload.inheritCapabilities = inherit;
+
+    setSaving(true);
+    try {
+      if (location) {
+        await updateLocation(location.id, payload);
+        toastService.success("Location saved.");
+      } else {
+        await createLocation(payload);
+        toastService.success("Location created.");
+      }
+      onSaved();
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not save the location.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const editable = canManage;
+  const readOnly = !editable;
+  const text = (id: string, field: keyof SilaLocationWrite, extra?: React.InputHTMLAttributes<HTMLInputElement>) => (
+    <input
+      id={id}
+      value={(form[field] as string | null | undefined) ?? ""}
+      readOnly={readOnly}
+      onChange={(event) => setField(field, event.target.value as never)}
+      {...extra}
+    />
+  );
+
+  const readiness = config?.readiness;
+
+  return (
+    <div className="sila-me sinv-page lic-page lic-mm lic-lm" data-testid="location-detail">
+      <header className="lic-header">
+        <div className="lic-brand">
+          <button type="button" className="lic-icon-btn" onClick={onBack} aria-label="Back to locations" title="Back to locations">
+            <ArrowLeft size={16} aria-hidden />
+          </button>
+          <div>
+            <p className="lic-eyebrow">Location Master{location ? ` · ${location.locationCode}` : ""}</p>
+            <h1>{location ? location.locationName : "New location"}</h1>
+          </div>
+        </div>
+        <div className="lic-header__right">
+          {location && (
+            <span className={`lic-pill lic-pill--${location.status === "INACTIVE" ? "amber" : "green"}`}>
+              {location.status === "INACTIVE" ? "Inactive" : "Active"}
+            </span>
+          )}
+          {readiness && (
+            <span className={`lic-pill lic-pill--${readinessTone(readiness.status)}`} title={`${readiness.errorCount} blocking, ${readiness.warningCount} to complete`}>
+              {readinessLabel(readiness.status)}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <nav className="lic-card lic-lm-tabs" role="tablist" aria-label="Location configuration">
+        {tabs.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === row.id}
+            className={activeTab === row.id ? "is-on" : ""}
+            onClick={() => setTab(row.id)}
+          >
+            {row.label}
+          </button>
+        ))}
+      </nav>
+
+      <section className="lic-card lic-lm-panel" role="tabpanel">
+        {activeTab === "general" && (
+          <div className="lic-lm-grid">
+            <Field id="lm-type" label="Location type" required>
+              <select id="lm-type" value={form.locationType} disabled={readOnly || saved} onChange={(event) => changeType(event.target.value)}>
+                {SILA_LOCATION_TYPES.map((type) => <option key={type} value={type}>{silaLabel(type)}</option>)}
+              </select>
+            </Field>
+            <SilaSearchableSelect
+              label="Property"
+              required
+              placeholder="Select a property"
+              value={form.propertyId}
+              disabled={readOnly || (saved && (config?.childCount ?? 0) > 0)}
+              options={[
+                ...properties.map((row) => ({ value: row.id, label: `${row.propertyName} (${row.plantCode})` })),
+                ...(location && !properties.some((row) => row.id === location.propertyId)
+                  ? [{ value: location.propertyId, label: location.propertyName || "Current property" }]
+                  : []),
+              ]}
+              onChange={changeProperty}
+              infoText={saved && (config?.childCount ?? 0) > 0 ? "Move the child locations first to change the property." : undefined}
+            />
+            {isOutlet ? (
+              <SilaSearchableSelect
+                label="Outlet"
+                required
+                placeholder="Select an outlet"
+                value={form.outletId ?? ""}
+                disabled={readOnly || !form.propertyId}
+                options={[
+                  ...propertyOutlets.map((outlet) => ({ value: outlet.id, label: outlet.outletName })),
+                  ...(location?.outletId && !propertyOutlets.some((outlet) => outlet.id === location.outletId)
+                    ? [{ value: location.outletId, label: location.outletName || "Current outlet" }]
+                    : []),
+                ]}
+                onChange={changeOutlet}
+                infoText={form.propertyId && propertyOutlets.length === 0 && !location?.outletId ? "The property has no outlets." : undefined}
+              />
+            ) : isVenue ? null : (
+              <Field id="lm-category" label="Store category" required>
+                <select id="lm-category" value={form.storeCategory ?? ""} disabled={readOnly} onChange={(event) => setField("storeCategory", event.target.value || null)}>
+                  {SILA_STORE_CATEGORIES.map((category) => <option key={category} value={category}>{silaLabel(category)}</option>)}
+                </select>
+              </Field>
+            )}
+            <Field id="lm-code" label="Location code" required>{text("lm-code", "locationCode")}</Field>
+            <Field id="lm-name" label="Location name" required>{text("lm-name", "locationName")}</Field>
+            <Field id="lm-short" label="Short name">{text("lm-short", "shortName", { maxLength: 40 })}</Field>
+            <Field id="lm-loc-category" label="Location category" hint="For example Dry store, Cold room, Bar, Banquet kitchen.">
+              {text("lm-loc-category", "locationCategory", { maxLength: 80 })}
+            </Field>
+            <Field id="lm-bu" label="Business unit">{text("lm-bu", "businessUnit", { maxLength: 80 })}</Field>
+            {!isVenue && (
+              <SilaSearchableSelect
+                label="Parent location"
+                placeholder="No parent"
+                value={form.parentLocationId ?? ""}
+                disabled={readOnly || !form.propertyId}
+                options={parentOptions}
+                onChange={(parentLocationId) => setField("parentLocationId", parentLocationId || null)}
+                infoText="An active location of the same property. Capabilities not set here are inherited from it."
+              />
+            )}
+            <Field id="lm-manager" label="Location manager">{text("lm-manager", "locationManager", { maxLength: 120 })}</Field>
+            <Field id="lm-contact" label="Contact person">{text("lm-contact", "contactPerson", { maxLength: 120 })}</Field>
+            <Field id="lm-contact-details" label="Contact details">{text("lm-contact-details", "contactDetails", { maxLength: 200 })}</Field>
+            <Field id="lm-address" label="Address" wide>{text("lm-address", "address", { maxLength: 200 })}</Field>
+            <Field id="lm-tz" label="Time zone" hint="IANA zone, for example Asia/Dubai.">{text("lm-tz", "timeZone", { maxLength: 80 })}</Field>
+            <Field id="lm-calendar" label="Operating calendar">{text("lm-calendar", "operatingCalendar", { maxLength: 80 })}</Field>
+            <Field id="lm-open" label="Opening time" hint="HH:mm">{text("lm-open", "openingTime", { maxLength: 5, placeholder: "06:00" })}</Field>
+            <Field id="lm-close" label="Closing time" hint="HH:mm">{text("lm-close", "closingTime", { maxLength: 5, placeholder: "23:00" })}</Field>
+            <Field id="lm-from" label="Effective from">
+              <input id="lm-from" type="date" value={form.effectiveFrom ?? ""} readOnly={readOnly} onChange={(event) => setField("effectiveFrom", event.target.value || null)} />
+            </Field>
+            <Field id="lm-to" label="Effective to">
+              <input id="lm-to" type="date" value={form.effectiveTo ?? ""} readOnly={readOnly} onChange={(event) => setField("effectiveTo", event.target.value || null)} />
+            </Field>
+            <Field id="lm-description" label="Description" wide>
+              <textarea id="lm-description" rows={2} maxLength={500} value={form.description ?? ""} readOnly={readOnly} onChange={(event) => setField("description", event.target.value)} />
+            </Field>
+          </div>
+        )}
+
+        {activeTab === "organization" && (
+          <div className="lic-lm-grid">
+            <Field id="lm-company" label="Company code" hint="From the property.">
+              <input id="lm-company" value={location?.companyCode ?? ""} readOnly />
+            </Field>
+            <Field id="lm-plant" label="Plant" hint="From the property.">
+              <input id="lm-plant" value={location?.plantCode ?? property?.plantCode ?? ""} readOnly />
+            </Field>
+            <Field id="lm-sloc" label="ERP storage location" hint="Where the ERP owns the stock balances.">{text("lm-sloc", "storageLocationCode", { maxLength: 40 })}</Field>
+            <Field id="lm-currency" label="Default currency" hint="ISO code, for example AED.">{text("lm-currency", "defaultCurrency", { maxLength: 3 })}</Field>
+            <Field id="lm-porg" label="Purchasing organization">{text("lm-porg", "purchasingOrganization", { maxLength: 40 })}</Field>
+            <Field id="lm-pgroup" label="Purchasing group">{text("lm-pgroup", "purchasingGroup", { maxLength: 40 })}</Field>
+            <Field id="lm-dept" label="Department">{text("lm-dept", "department", { maxLength: 80 })}</Field>
+            <Field id="lm-carea" label="Controlling area">{text("lm-carea", "controllingArea", { maxLength: 40 })}</Field>
+            <Field id="lm-varea" label="Valuation area">{text("lm-varea", "valuationArea", { maxLength: 40 })}</Field>
+            <Field id="lm-gl" label="GL account">{text("lm-gl", "glAccount", { maxLength: MAX_ACCOUNT })}</Field>
+            <Field id="lm-cost" label="Cost center" hint="Used by Goods Issue only when no storage or plant mapping applies.">{text("lm-cost", "costCenter", { maxLength: MAX_ACCOUNT })}</Field>
+            <Field id="lm-profit" label="Profit center">{text("lm-profit", "profitCenter", { maxLength: MAX_ACCOUNT })}</Field>
+          </div>
+        )}
+
+        {activeTab === "inventory" && (
+          <InventoryTab
+            form={form}
+            choices={choices}
+            capabilities={capabilities}
+            readOnly={readOnly}
+            readiness={readiness ?? null}
+            onChoice={(key, choice) => setChoices((current) => ({ ...current, [key]: choice }))}
+            onField={setField}
+            onOpenTab={setTab}
+          />
+        )}
+
+        {activeTab === "stockLevels" && location && (
+          <StockLevelsTab location={location} canManage={canManage} onManage={() => setDialog("stocking")} version={config?.stockLevelCount ?? 0} />
+        )}
+
+        {activeTab === "goodsIssue" && location && <GoodsIssueTab location={location} savedCostCenter={location.costCenter} />}
+
+        {activeTab === "access" && location && (
+          <AccessTab location={location} canManage={canManage} onManage={() => setDialog("users")} />
+        )}
+      </section>
+
+      {(activeTab === "general" || activeTab === "organization" || activeTab === "inventory") && editable && (
+        <footer className="lic-card lic-lm-actions">
+          <span className="lic-lm-actions__state">{dirty ? "Unsaved changes" : saved ? "All changes saved" : "Fill in the required fields"}</span>
+          <button type="button" className="lic-btn lic-btn--ghost" onClick={saved ? reset : onBack} disabled={saving}>
+            <Undo2 size={15} aria-hidden /> {saved ? "Cancel changes" : "Cancel"}
+          </button>
+          <button type="button" className="lic-btn lic-btn--primary" onClick={handleSave} disabled={saving || (saved && !dirty)}>
+            <Save size={15} aria-hidden /> {saving ? "Saving..." : saved ? "Save" : "Create location"}
+          </button>
+        </footer>
+      )}
+
+      {dialog === "stocking" && location && (
+        <SilaLocationStockingDialog location={location} onClose={() => { setDialog(null); onSaved(); }} />
+      )}
+      {dialog === "users" && location && (
+        <SilaLocationUsersDialog location={location} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onSaved(); }} />
+      )}
+    </div>
+  );
+};
+
+interface InventoryTabProps {
+  form: SilaLocationWrite;
+  choices: Record<string, CapabilityChoice>;
+  capabilities: SilaLocationConfiguration["capabilities"];
+  readOnly: boolean;
+  readiness: SilaLocationConfiguration["readiness"] | null;
+  onChoice: (key: string, choice: CapabilityChoice) => void;
+  onField: <K extends keyof SilaLocationWrite>(field: K, value: SilaLocationWrite[K]) => void;
+  onOpenTab: (tab: LocationTabId) => void;
+}
+
+const SOURCE_TEXT: Record<string, string> = { LOCATION: "Set on this location", PARENT: "Inherited", DEFAULT: "Default" };
+
+const InventoryTab: React.FC<InventoryTabProps> = ({ form, choices, capabilities, readOnly, readiness, onChoice, onField, onOpenTab }) => (
+  <div className="lic-lm-stack">
+    <div>
+      <h2 className="lic-lm-h">Capabilities</h2>
+      <p className="lic-lm-sub">
+        What this location can do. A value left on <em>Inherit</em> comes from the nearest parent location that sets one,
+        else from the default for the location type.
+      </p>
+      <div className="lic-lm-caps">
+        <label className="lic-lm-cap">
+          <span>
+            <strong>{CAPABILITY_LABELS.INVENTORY.label}</strong>
+            <small>{CAPABILITY_LABELS.INVENTORY.help}</small>
+          </span>
+          <input type="checkbox" disabled={readOnly} checked={form.inventoryEnabled !== false} onChange={(event) => onField("inventoryEnabled", event.target.checked)} />
+        </label>
+        <label className="lic-lm-cap">
+          <span>
+            <strong>{CAPABILITY_LABELS.STOCK_TRANSFER.label}</strong>
+            <small>{CAPABILITY_LABELS.STOCK_TRANSFER.help}</small>
+          </span>
+          <input type="checkbox" disabled={readOnly} checked={form.transferEnabled} onChange={(event) => onField("transferEnabled", event.target.checked)} />
+        </label>
+        {INHERITABLE.map(({ key }) => {
+          const capability = capabilities.find((row) => row.key === key);
+          const choice = choices[key] ?? "INHERIT";
+          const effective = capability?.enabled ?? false;
+          return (
+            <div key={key} className="lic-lm-cap">
+              <span>
+                <strong>{CAPABILITY_LABELS[key].label}</strong>
+                <small>{CAPABILITY_LABELS[key].help}</small>
+                {capability && choice === "INHERIT" && (
+                  <small className="lic-lm-cap__source">
+                    {effective ? "On" : "Off"} · {SOURCE_TEXT[capability.source] ?? capability.source}
+                    {capability.sourceLocationName ? ` from ${capability.sourceLocationName}` : ""}
+                  </small>
+                )}
+              </span>
+              <select aria-label={`${CAPABILITY_LABELS[key].label} capability`} value={choice} disabled={readOnly} onChange={(event) => onChoice(key, event.target.value as CapabilityChoice)}>
+                <option value="INHERIT">Inherit</option>
+                <option value="ON">On</option>
+                <option value="OFF">Off</option>
+              </select>
+            </div>
+          );
+        })}
+        <label className="lic-lm-cap">
+          <span>
+            <strong>Consumption</strong>
+            <small>Existing flag: consumption postings are allowed. It decides the Goods Issue default.</small>
+          </span>
+          <input type="checkbox" disabled={readOnly} checked={form.consumptionEnabled !== false} onChange={(event) => onField("consumptionEnabled", event.target.checked)} />
+        </label>
+        <label className="lic-lm-cap">
+          <span>
+            <strong>Sales</strong>
+            <small>Existing flag: the location sells. It decides the POS default.</small>
+          </span>
+          <input type="checkbox" disabled={readOnly} checked={form.salesEnabled} onChange={(event) => onField("salesEnabled", event.target.checked)} />
+        </label>
+      </div>
+    </div>
+
+    {readiness && (
+      <div>
+        <h2 className="lic-lm-h">Configuration readiness</h2>
+        <p className="lic-lm-sub">Each check is a fixed rule over the saved configuration. Blocking checks stop the operation they name.</p>
+        <ul className="lic-lm-checks">
+          {readiness.checks.map((check) => (
+            <li key={check.code} className={check.passed ? "is-ok" : check.severity === "ERROR" ? "is-error" : "is-warn"}>
+              {check.passed ? <Check size={15} aria-hidden /> : <CircleAlert size={15} aria-hidden />}
+              <span>
+                {check.message}
+                {check.action && <small>{check.action}</small>}
+              </span>
+              {!check.passed && check.tab !== "general" && (
+                <button type="button" className="lic-btn lic-btn--ghost lic-btn--sm" onClick={() => onOpenTab(check.tab as LocationTabId)}>
+                  Open
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+  </div>
+);
+
+interface StockLevelsTabProps {
+  location: SilaLocation;
+  canManage: boolean;
+  onManage: () => void;
+  version: number;
+}
+
+const STOCK_ROWS_SHOWN = 200;
+
+const StockLevelsTab: React.FC<StockLevelsTabProps> = ({ location, canManage, onManage, version }) => {
+  const [rows, setRows] = useState<SilaLocationMaterial[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setRows(null);
+    setError(null);
+    getLocationMaterials(location.id)
+      .then((result) => active && setRows(result))
+      .catch((err: unknown) => active && setError(err instanceof Error ? err.message : "Could not load the stock levels."));
+    return () => {
+      active = false;
+    };
+  }, [location.id, version]);
+
+  const term = search.trim().toLowerCase();
+  const visible = (rows ?? []).filter((row) => !term || row.materialCode.toLowerCase().includes(term) || row.description.toLowerCase().includes(term));
+  const num = (value?: number | null) => (value === null || value === undefined ? "—" : value.toLocaleString());
+
+  return (
+    <div className="lic-lm-stack">
+      <div className="lic-lm-toolbar">
+        <div>
+          <h2 className="lic-lm-h">Product stock levels</h2>
+          <p className="lic-lm-sub">Minimum, par, reorder and maximum levels per product at this location. Levels are only changed by a person.</p>
+        </div>
+        {canManage && (
+          <button type="button" className="lic-btn lic-btn--primary" onClick={onManage}>
+            <Warehouse size={15} aria-hidden /> Manage stock levels
+          </button>
+        )}
+      </div>
+      {error ? (
+        <EmptyState variant="error" title="Couldn't load the stock levels" description={error} />
+      ) : rows === null ? (
+        <Loader size={22} message="Loading stock levels..." />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No product stock levels" description="Add the materials this location stocks with their levels." />
+      ) : (
+        <>
+          <div className="lic-omni__bar lic-lm-search">
+            <input type="search" aria-label="Search stock levels" placeholder="Search material code or description" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <span>{visible.length.toLocaleString()} of {rows.length.toLocaleString()} products</span>
+          </div>
+          <div className="lic-ledger">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Material</th>
+                  <th scope="col">Stocking</th>
+                  <th scope="col" className="is-num">On hand</th>
+                  <th scope="col" className="is-num">Minimum</th>
+                  <th scope="col" className="is-num">Par</th>
+                  <th scope="col" className="is-num">Reorder</th>
+                  <th scope="col" className="is-num">Maximum</th>
+                  <th scope="col" className="is-num">Safety</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, STOCK_ROWS_SHOWN).map((row) => (
+                  <tr key={row.materialId}>
+                    <td>
+                      <strong>{row.description || row.materialCode}</strong>
+                      <small className="lic-mono">{row.materialCode} · {row.baseUom}</small>
+                    </td>
+                    <td>{row.stockingType === "ON_DEMAND" ? "On demand" : "Regular"}</td>
+                    <td className="is-num">{num(row.onHandQty)}</td>
+                    <td className="is-num">{num(row.minimumStock)}</td>
+                    <td className="is-num">{num(row.parLevel)}</td>
+                    <td className="is-num">{num(row.reorderPoint)}</td>
+                    <td className="is-num">{num(row.maximumStock)}</td>
+                    <td className="is-num">{num(row.safetyStock)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {visible.length > STOCK_ROWS_SHOWN && (
+            <p className="lic-lm-sub">Showing the first {STOCK_ROWS_SHOWN} of {visible.length.toLocaleString()}. Search to narrow the list.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+interface GoodsIssueTabProps {
+  location: SilaLocation;
+  savedCostCenter?: string | null;
+}
+
+const GoodsIssueTab: React.FC<GoodsIssueTabProps> = ({ location, savedCostCenter }) => {
+  const [preview, setPreview] = useState<SilaLocationCostCenterPreview | null>(null);
+  const [mappings, setMappings] = useState<SilaGoodsIssueCostCenter[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [result, rows] = await Promise.all([
+        getLocationCostCenterPreview(location.id),
+        getGoodsIssueCostCenters().catch(() => [] as SilaGoodsIssueCostCenter[]),
+      ]);
+      setPreview(result);
+      setMappings(rows.filter((row) => row.propertyId === location.propertyId && row.status !== "INACTIVE"));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not determine the cost center.");
+    } finally {
+      setLoading(false);
+    }
+  }, [location.id, location.propertyId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (loading) return <Loader size={22} message="Determining the cost center..." />;
+  if (error) return <EmptyState variant="error" title="Couldn't determine the cost center" description={error} />;
+
+  const storage = (location.storageLocationCode ?? "").toUpperCase();
+  const applicable = mappings.filter((row) => row.scope === "PLANT" || (row.scope === "STORAGE" && row.storageLocationCode.toUpperCase() === storage));
+
+  return (
+    <div className="lic-lm-stack">
+      <div>
+        <h2 className="lic-lm-h">Goods Issue cost center</h2>
+        <p className="lic-lm-sub">
+          The cost center Goods Issue posts to for this location. The determination is the one the ERP posting uses:
+          storage location mapping first, then the plant mapping, then the cost center saved on the location.
+        </p>
+      </div>
+      <div className={`lic-lm-result${preview?.costCenter ? "" : " is-error"}`} data-testid="gi-cost-center-preview">
+        <span>Resolved cost center</span>
+        <strong>{preview?.costCenter || "None"}</strong>
+        <small>{COST_CENTER_SOURCE_LABELS[preview?.source ?? "NONE"] ?? preview?.source}</small>
+      </div>
+      <div className="lic-ledger">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Order</th>
+              <th scope="col">Rule</th>
+              <th scope="col">Applies</th>
+              <th scope="col">Cost center</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              { order: 1, rule: "Storage location mapping", scope: "STORAGE" },
+              { order: 2, rule: "Plant mapping", scope: "PLANT" },
+            ].map((rule) => {
+              const hit = applicable.find((row) => row.scope === rule.scope);
+              return (
+                <tr key={rule.scope} className={preview?.source === `${rule.scope}_MAPPING` ? "is-open" : ""}>
+                  <td>{rule.order}</td>
+                  <td>{rule.rule}</td>
+                  <td>{rule.scope === "STORAGE" ? (storage ? `Storage location ${storage}` : "No storage location on the location") : "Whole plant"}</td>
+                  <td>{hit ? hit.costCenter : "No mapping"}</td>
+                </tr>
+              );
+            })}
+            <tr className={preview?.source === "LOCATION" ? "is-open" : ""}>
+              <td>3</td>
+              <td>Cost center saved on the location</td>
+              <td>This location</td>
+              <td>{savedCostCenter || "Not set"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="lic-lm-sub">
+        The storage and plant mappings are still maintained under Setup, Goods Issue cost centers. They stay in force
+        and unchanged until their move into Location Master has been validated.
+      </p>
+    </div>
+  );
+};
+
+interface AccessTabProps {
+  location: SilaLocation;
+  canManage: boolean;
+  onManage: () => void;
+}
+
+const AccessTab: React.FC<AccessTabProps> = ({ location, canManage, onManage }) => {
+  const [users, setUsers] = useState<SilaLocationUser[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setUsers(null);
+    setError(null);
+    getLocationUsers(location.id)
+      .then((rows) => active && setUsers(rows))
+      .catch((err: unknown) => active && setError(err instanceof Error ? err.message : "Could not load the users."));
+    return () => {
+      active = false;
+    };
+  }, [location.id, location.userCount]);
+
+  return (
+    <div className="lic-lm-stack">
+      <div className="lic-lm-toolbar">
+        <div>
+          <h2 className="lic-lm-h">User access</h2>
+          <p className="lic-lm-sub">Users assigned to this location see it in SILA ME and SILA Store. Users of its outlet see it through the outlet.</p>
+        </div>
+        {canManage && (
+          <button type="button" className="lic-btn lic-btn--primary" onClick={onManage}>
+            <Users size={15} aria-hidden /> Assign users
+          </button>
+        )}
+      </div>
+      {error ? (
+        <EmptyState variant="error" title="Couldn't load the users" description={error} />
+      ) : users === null ? (
+        <Loader size={22} message="Loading users..." />
+      ) : users.length === 0 ? (
+        <EmptyState title="No users assigned" description="Assign the users who work at this location." />
+      ) : (
+        <div className="lic-ledger">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">User</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.userId}>
+                  <td><strong>{user.name || user.userId}</strong></td>
+                  <td>{user.email || "—"}</td>
+                  <td>{user.roleName || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SilaLocationDetail;

@@ -42,5 +42,31 @@ namespace Buyer.Domain.Dtos
 
         /// <summary>The caller's own location. Live inventory opens on this assignment.</summary>
         public bool Assigned { get; set; }
+
+        // Location Master 2.0 - general information. The saved value, if any.
+        public string? ShortName { get; set; }
+        public string? LocationCategory { get; set; }
+        public string? BusinessUnit { get; set; }
+        public string? LocationManager { get; set; }
+        public string? ContactPerson { get; set; }
+        public string? ContactDetails { get; set; }
+        public string? Address { get; set; }
+        /// <summary>Time zone id, e.g. Asia/Dubai.</summary>
+        public string? TimeZone { get; set; }
+        public string? OperatingCalendar { get; set; }
+        /// <summary>HH:mm (24 hour) in the location time zone.</summary>
+        public string? OpeningTime { get; set; }
+        public string? ClosingTime { get; set; }
+        public DateTime? EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
+
+        // Organization assignment beyond company code / plant / storage location / cost and profit center.
+        public string? PurchasingOrganization { get; set; }
+        public string? PurchasingGroup { get; set; }
+        public string? Department { get; set; }
+        public string? ControllingArea { get; set; }
+        public string? ValuationArea { get; set; }
+        /// <summary>ISO 4217 code, e.g. AED.</summary>
+        public string? DefaultCurrency { get; set; }
     }
 }

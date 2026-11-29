@@ -2520,3 +2520,323 @@ button.lic-kpi {
 .lic-icon-btn--bad {
   color: var(--lic-red);
 }
+
+/* Location Master 2.0: list chips and the tabbed detail page */
+.lic-lm-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lic-lm-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.lic-lm-chip {
+  padding: 0.12rem 0.5rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 999px;
+  background: var(--lic-blue-soft);
+  color: var(--lic-blue);
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lic-lm-chip--more {
+  background: var(--lic-bg);
+  color: var(--lic-muted);
+}
+
+.lic-lm-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  margin-bottom: 0.9rem;
+  overflow-x: auto;
+}
+
+.lic-lm-tabs button {
+  flex: 0 0 auto;
+  padding: 0.5rem 0.95rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--lic-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lic-lm-tabs button:hover {
+  color: var(--lic-ink);
+  background: var(--lic-bg);
+}
+
+.lic-lm-tabs button.is-on {
+  background: var(--lic-blue-soft);
+  color: var(--lic-blue);
+}
+
+.lic-lm-panel {
+  padding: 1.2rem;
+}
+
+.lic-lm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.9rem 1rem;
+}
+
+.lic-lm-field {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.lic-lm-field--wide {
+  grid-column: 1 / -1;
+}
+
+.lic-lm-field > label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+.lic-lm-required {
+  color: var(--lic-red);
+}
+
+.lic-lm-field input,
+.lic-lm-field select,
+.lic-lm-field textarea {
+  width: 100%;
+  min-height: 2.3rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.7rem;
+  background: #fff;
+  color: var(--lic-ink);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.lic-lm-field input:focus,
+.lic-lm-field select:focus,
+.lic-lm-field textarea:focus {
+  outline: none;
+  border-color: var(--lic-blue);
+  box-shadow: 0 0 0 3px rgba(0, 119, 190, 0.15);
+}
+
+.lic-lm-field input[readonly],
+.lic-lm-field input:disabled,
+.lic-lm-field select:disabled {
+  background: var(--lic-bg);
+  color: var(--lic-muted);
+}
+
+.lic-lm-field small {
+  font-size: 0.7rem;
+  color: var(--lic-muted);
+}
+
+.lic-lm-stack {
+  display: grid;
+  gap: 1.2rem;
+}
+
+.lic-lm-h {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.lic-lm-sub {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--lic-muted);
+}
+
+.lic-lm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lic-lm-caps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.lic-lm-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.8rem;
+  background: #fff;
+}
+
+.lic-lm-cap > span {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.lic-lm-cap strong {
+  font-size: 0.84rem;
+}
+
+.lic-lm-cap small {
+  font-size: 0.72rem;
+  color: var(--lic-muted);
+}
+
+.lic-lm-cap__source {
+  color: var(--lic-blue) !important;
+  font-weight: 600;
+}
+
+.lic-lm-cap select {
+  height: 2.1rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.6rem;
+  background: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.lic-lm-cap input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--lic-blue);
+}
+
+.lic-lm-checks {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lic-lm-checks li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.7rem;
+  font-size: 0.82rem;
+}
+
+.lic-lm-checks li > span {
+  flex: 1;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.lic-lm-checks li small {
+  color: var(--lic-muted);
+  font-size: 0.72rem;
+}
+
+.lic-lm-checks .is-ok {
+  background: var(--lic-green-soft);
+  color: var(--lic-green);
+}
+
+.lic-lm-checks .is-warn {
+  background: var(--lic-amber-soft);
+  color: var(--lic-amber);
+}
+
+.lic-lm-checks .is-error {
+  background: var(--lic-red-soft);
+  color: var(--lic-red);
+}
+
+.lic-lm-result {
+  display: grid;
+  gap: 0.15rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--lic-line);
+  border-left: 4px solid var(--lic-green);
+  border-radius: 0.9rem;
+  background: var(--lic-green-soft);
+}
+
+.lic-lm-result.is-error {
+  border-left-color: var(--lic-red);
+  background: var(--lic-red-soft);
+}
+
+.lic-lm-result span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+.lic-lm-result strong {
+  font-size: 1.35rem;
+}
+
+.lic-lm-result small {
+  color: var(--lic-muted);
+}
+
+.lic-lm-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lic-lm-search input {
+  flex: 1;
+}
+
+.lic-lm-search span {
+  font-size: 0.75rem;
+  color: var(--lic-muted);
+  white-space: nowrap;
+}
+
+.lic-lm-actions {
+  position: sticky;
+  bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+  margin-top: 0.9rem;
+  z-index: 2;
+}
+
+.lic-lm-actions__state {
+  margin-right: auto;
+  font-size: 0.78rem;
+  color: var(--lic-muted);
+}
+
+.lic-lm .lic-ledger tr.is-open td {
+  background: var(--lic-blue-soft);
+}
