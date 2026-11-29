@@ -3575,6 +3575,18 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("product_category");
 
+                    b.Property<string>("MaterialGroupDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("material_group_description");
+
+                    b.Property<string>("ProductTypeDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_type_description");
+
+                    b.Property<string>("ProductCategoryDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_category_description");
+
                     b.Property<string>("ProductType")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")

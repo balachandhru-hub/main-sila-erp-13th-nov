@@ -12,6 +12,10 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
         public bool InventoryOnly { get; set; }
         /// <summary>APPROVED | MISSING | PENDING_APPROVAL; empty for all.</summary>
         public string? PriceStatus { get; set; }
+        /// <summary>Exact Product Category / Product Type / Material Group code filters; empty for all.</summary>
+        public string? ProductCategory { get; set; }
+        public string? ProductType { get; set; }
+        public string? MaterialGroup { get; set; }
         public int Index { get; set; }
         public int Limit { get; set; }
     }

@@ -36,24 +36,12 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
             int index = request.Index < 0 ? 0 : request.Index;
             int limit = request.Limit <= 0 ? 50 : Math.Min(request.Limit, 200);
             SilaInputRules.MaxLength(_logger, request.Search, SilaInputRules.NAME_LENGTH, "Search");
-            IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
-            if (request.InventoryOnly)
-            {
-                query = query.Where(x => x.IsInventoryItem);
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.Search))
-            {
-                string term = request.Search.Trim();
-                query = query.Where(x =>
-                    (x.MaterialCode != null && x.MaterialCode.Contains(term)) ||
-                    (x.Description != null && x.Description.Contains(term)) ||
-                    (x.ProductCategory != null && x.ProductCategory.Contains(term)) ||
-                    (x.ProductType != null && x.ProductType.Contains(term)) ||
-                    (x.Barcode != null && x.Barcode == term));
-            }
-
-            query = SilaMaterialRules.FilterByPriceStatus(query, _repository, buyer.Id, priceStatus);
+            SilaInputRules.MaxLength(_logger, request.ProductCategory, SilaInputRules.NAME_LENGTH, "Product category");
+            SilaInputRules.MaxLength(_logger, request.ProductType, SilaInputRules.NAME_LENGTH, "Product type");
+            SilaInputRules.MaxLength(_logger, request.MaterialGroup, SilaInputRules.NAME_LENGTH, "Material group");
+            IQueryable<MaterialEntity> query = SilaMaterialQueryFilters.Base(
+                _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
+            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup);
 
             List<MaterialEntity> materials = await query
                 .OrderBy(x => x.MaterialCode)

@@ -111,6 +111,12 @@ namespace Buyer.Application.Features.Shared
                 string? productType = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductType", record), 40)
                     ?? Clean(ReadString(record, "ProductType"), 40);
                 string? productCategory = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductCategory", record), 100);
+                string? groupDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialGroupDescription", record), 200)
+                    ?? Clean(ReadString(record, "ProductGroupName"), 200);
+                string? typeDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductTypeDescription", record), 200)
+                    ?? Clean(ReadString(record, "ProductTypeName"), 200);
+                string? categoryDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductCategoryDescription", record), 200)
+                    ?? Clean(ReadString(record, "ProductHierarchyName"), 200);
 
                 string? priceText = IntegrationRecordReader.Read(mappings, "Material.UnitPrice", record);
                 decimal? price = IntegrationRecordReader.ParseDecimal(priceText);
@@ -158,6 +164,9 @@ namespace Buyer.Application.Features.Shared
                     material.CompanyCode = syncedCompanyCode;
                     material.ProductType = productType ?? string.Empty;
                     material.ProductCategory = productCategory;
+                    material.MaterialGroupDescription = groupDescription;
+                    material.ProductTypeDescription = typeDescription;
+                    material.ProductCategoryDescription = categoryDescription;
                     PredictMissing(material);
                     material.ValuationClass = valuationClass ?? string.Empty;
                     material.StandardPrice = standardPrice;
@@ -193,6 +202,7 @@ namespace Buyer.Application.Features.Shared
                         changed = true;
                     }
 
+                    changed = ApplyDescriptions(material, groupDescription, typeDescription, categoryDescription) || changed;
                     changed = PredictMissing(material) || changed;
 
                     if (valuationClass != null && valuationClass != material.ValuationClass)
@@ -577,6 +587,30 @@ namespace Buyer.Application.Features.Shared
                 Source = SOURCE_ERP,
                 IsActive = true
             };
+        }
+
+        private static bool ApplyDescriptions(ItemBuyerMaster material, string? group, string? type, string? category)
+        {
+            bool changed = false;
+            if (group != null && group != material.MaterialGroupDescription)
+            {
+                material.MaterialGroupDescription = group;
+                changed = true;
+            }
+
+            if (type != null && type != material.ProductTypeDescription)
+            {
+                material.ProductTypeDescription = type;
+                changed = true;
+            }
+
+            if (category != null && category != material.ProductCategoryDescription)
+            {
+                material.ProductCategoryDescription = category;
+                changed = true;
+            }
+
+            return changed;
         }
 
         /// <summary>Fills a blank Product Category / Product Type from the material name; ERP values are never overwritten.</summary>
