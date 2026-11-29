@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, CircleAlert, Save, Undo2, Users, Warehouse } from "lucide-react";
 import { EmptyState, Loader, toastService } from "@vosox/shared-ui";
 import type { Outlet } from "../../../api/outletApi";
 import type { Property } from "../../../api/propertyApi";
 import {
-  SILA_LOCATION_TYPES,
   SILA_STORE_CATEGORIES,
   createLocation,
   getLocationCostCenterPreview,
@@ -20,7 +19,40 @@ import {
   type SilaLocationWrite,
 } from "../../../api/silaMe/silaInventoryApi";
 import { getGoodsIssueCostCenters, type SilaGoodsIssueCostCenter } from "../../../api/silaMe/silaGoodsIssueCostCenterApi";
+import {
+  createLocationLookup,
+  getLocationLookups,
+  getLocationTypes,
+  getLocationUsersByIds,
+  getOrganizationDefaults,
+  getOrganizationImpact,
+  getPlantStorageLocations,
+  type SilaFieldOrigin,
+  type SilaLocationLookup,
+  type SilaLocationTypeTemplate,
+  type SilaOrganizationDefaults,
+  type SilaOrganizationImpact,
+  type SilaUserLookup,
+} from "../../../api/silaMe/silaOrganizationApi";
 import SilaSearchableSelect, { silaLocationOptions } from "../SilaSearchableSelect";
+import SilaLocationAssistant from "./SilaLocationAssistant";
+import SilaUserLookupField from "./SilaUserLookupField";
+import { AddLookupDialog, ImpactDialog } from "./SilaOrgDialogs";
+import {
+  ORIGIN_LABELS,
+  applyOrganizationDefaults,
+  contactDetailsOf,
+  effectiveOrigin,
+  findTemplate,
+  legacyTemplateCode,
+  markManual,
+  normalizeOrigins,
+  operationalTemplates,
+  slugCode,
+  templatesForChange,
+  timeZones,
+  userPayload,
+} from "./silaOrganizationModel";
 import SilaLocationStockingDialog from "./SilaLocationStockingDialog";
 import SilaLocationUsersDialog from "./SilaLocationUsersDialog";
 import {
@@ -52,8 +84,15 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const dateInput = (value?: string | null): string => (value ? value.slice(0, 10) : "");
 
-const toForm = (location: SilaLocation | null, propertyId: string): SilaLocationWrite => ({
+const toForm = (location: SilaLocation | null, propertyId: string, parentLocationId: string | null = null): SilaLocationWrite => ({
   propertyId: location?.propertyId ?? propertyId,
+  locationTypeCode: location ? location.locationTypeCode ?? legacyTemplateCode(location.locationType, location.storeCategory) : null,
+  managerUserId: location?.managerUserId ?? null,
+  managerUserType: location?.managerUserType ?? null,
+  contactUserId: location?.contactUserId ?? null,
+  contactUserType: location?.contactUserType ?? null,
+  physicalAddress: location?.physicalAddress ?? "",
+  fieldOrigins: location?.fieldOrigins ?? {},
   locationCode: location?.locationCode ?? "",
   locationName: location?.locationName ?? "",
   locationType: location?.locationType ?? "STORE",
@@ -62,7 +101,7 @@ const toForm = (location: SilaLocation | null, propertyId: string): SilaLocation
   storageLocationCode: location?.storageLocationCode ?? "",
   transferEnabled: location?.transferEnabled ?? true,
   salesEnabled: location?.salesEnabled ?? false,
-  parentLocationId: location?.parentLocationId ?? null,
+  parentLocationId: location?.parentLocationId ?? parentLocationId,
   glAccount: location?.glAccount ?? "",
   costCenter: location?.costCenter ?? "",
   profitCenter: location?.profitCenter ?? "",
@@ -109,11 +148,22 @@ interface FieldProps {
   wide?: boolean;
   children: React.ReactNode;
   hint?: string;
+  /** Where the value came from: shown as a badge. */
+  origin?: SilaFieldOrigin | null;
+  onReset?: () => void;
 }
 
-const Field: React.FC<FieldProps> = ({ id, label, required, wide, children, hint }) => (
+const Field: React.FC<FieldProps> = ({ id, label, required, wide, children, hint, origin, onReset }) => (
   <div className={`lic-lm-field${wide ? " lic-lm-field--wide" : ""}`}>
-    <label htmlFor={id}>{label}{required && <span className="lic-lm-required"> *</span>}</label>
+    <label htmlFor={id}>
+      {label}{required && <span className="lic-lm-required"> *</span>}
+      {origin && (
+        <span className={`lic-lm-origin lic-lm-origin--${origin}`} data-testid={`origin-${id}`}>
+          {ORIGIN_LABELS[origin]}
+          {origin === "MANUAL" && onReset && <button type="button" onClick={(event) => { event.preventDefault(); onReset(); }}>Reset to default</button>}
+        </span>
+      )}
+    </label>
     {children}
     {hint && <small>{hint}</small>}
   </div>
@@ -128,6 +178,9 @@ interface SilaLocationDetailProps {
   locations: SilaLocation[];
   canManage: boolean;
   initialTab?: LocationTabId;
+  /** A new location opens for this property (a sublocation created from a property). */
+  defaultPropertyId?: string;
+  defaultParentLocationId?: string | null;
   onBack: () => void;
   /** The location was created or saved: the list reloads. */
   onSaved: () => void;
@@ -138,14 +191,29 @@ interface SilaLocationDetailProps {
  * type and its capabilities; stock levels and user assignment reuse the existing, tested dialogs and save paths.
  */
 const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
-  location, configuration: config, properties, outlets, locations, canManage, initialTab = "general", onBack, onSaved,
+  location, configuration: config, properties, outlets, locations, canManage, initialTab = "general",
+  defaultPropertyId, defaultParentLocationId = null, onBack, onSaved,
 }) => {
   const saved = location !== null;
-  const [form, setForm] = useState<SilaLocationWrite>(() => toForm(location, properties[0]?.id ?? ""));
+  const startProperty = defaultPropertyId ?? properties[0]?.id ?? "";
+  const [form, setForm] = useState<SilaLocationWrite>(() => toForm(location, startProperty, defaultParentLocationId));
   const [choices, setChoices] = useState<Record<string, CapabilityChoice>>(() => choicesOf(config));
   const [tab, setTab] = useState<LocationTabId>(initialTab);
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<"stocking" | "users" | null>(null);
+  const [templates, setTemplates] = useState<SilaLocationTypeTemplate[]>([]);
+  const [categories, setCategories] = useState<SilaLocationLookup[]>([]);
+  const [units, setUnits] = useState<SilaLocationLookup[]>([]);
+  const [defaults, setDefaults] = useState<SilaOrganizationDefaults | null>(null);
+  const [storageOptions, setStorageOptions] = useState<string[]>([]);
+  const [manager, setManager] = useState<SilaUserLookup | null>(null);
+  const [contact, setContact] = useState<SilaUserLookup | null>(null);
+  const [addLookup, setAddLookup] = useState<"category" | "business-unit" | null>(null);
+  const [typeImpact, setTypeImpact] = useState<{ code: string; impact: SilaOrganizationImpact } | null>(null);
+  const touched = useRef(false);
+  const origins = useMemo(() => normalizeOrigins(form.fieldOrigins), [form.fieldOrigins]);
+  const template = findTemplate(templates, form.locationTypeCode);
+  const zones = useMemo(() => timeZones(), []);
 
   const isVenue = form.locationType === "VENUE";
   const isOutlet = form.locationType === "OUTLET";
@@ -156,7 +224,7 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
   const setField = <K extends keyof SilaLocationWrite>(field: K, value: SilaLocationWrite[K]) =>
     setForm((current) => ({ ...current, [field]: value }));
 
-  const original = useMemo(() => JSON.stringify([toForm(location, properties[0]?.id ?? ""), choicesOf(config)]), [location, config, properties]);
+  const original = useMemo(() => JSON.stringify([toForm(location, startProperty, defaultParentLocationId), choicesOf(config)]), [location, config, startProperty, defaultParentLocationId]);
   const dirty = JSON.stringify([form, choices]) !== original;
 
   const propertyOutlets = outlets.filter((outlet) => outlet.propertyId === form.propertyId);
@@ -171,11 +239,159 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
     );
   }, [locations, location, form.propertyId]);
 
-  const changeType = (locationType: string) =>
-    setForm((current) => ({ ...current, locationType, parentLocationId: locationType === "VENUE" ? null : current.parentLocationId }));
+  const typeOptions = useMemo(
+    () => (saved ? templatesForChange(templates, form.locationTypeCode, form.locationType) : operationalTemplates(templates)),
+    [templates, saved, form.locationTypeCode, form.locationType],
+  );
 
-  const changeProperty = (propertyId: string) =>
-    setForm((current) => ({ ...current, propertyId, outletId: null, parentLocationId: null }));
+  const setManual = (field: "locationCategory" | "businessUnit" | "timeZone" | "address" | "description" | "storageLocationCode", value: string) => {
+    touched.current = true;
+    setForm((current) => ({ ...current, [field]: value, fieldOrigins: markManual(normalizeOrigins(current.fieldOrigins), field, value) }));
+  };
+
+  const applyTemplate = (code: string) => {
+    const picked = findTemplate(templates, code);
+    if (!picked) return;
+    touched.current = true;
+    setForm((current) => ({
+      ...current,
+      locationTypeCode: code,
+      locationType: picked.baseType as SilaLocationWrite["locationType"],
+      storeCategory: picked.baseType === "STORE" ? picked.defaultStoreCategory ?? current.storeCategory ?? "GENERAL" : null,
+      outletId: picked.baseType === "OUTLET" ? current.outletId : null,
+    }));
+  };
+
+  const changeTemplate = async (code: string) => {
+    if (!code || code === form.locationTypeCode) return;
+    if (!location) return applyTemplate(code);
+    try {
+      const impact = await getOrganizationImpact({ subject: "LOCATION_TYPE", locationId: location.id, newCode: code });
+      setTypeImpact({ code, impact });
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not assess the change of location type.");
+    }
+    return undefined;
+  };
+
+  const changeProperty = (propertyId: string) => {
+    touched.current = true;
+    setForm((current) => ({ ...current, propertyId, outletId: null, parentLocationId: null, storageLocationCode: current.fieldOrigins?.storageLocationCode === "MANUAL" ? "" : current.storageLocationCode }));
+  };
+
+  const selectManager = (user: SilaUserLookup | null) => {
+    touched.current = true;
+    setManager(user);
+    setForm((current) => ({ ...current, managerUserId: user?.userId ?? null, managerUserType: user?.userType ?? null, locationManager: user?.name ?? "" }));
+  };
+
+  const selectContact = (user: SilaUserLookup | null) => {
+    touched.current = true;
+    setContact(user);
+    setForm((current) => ({
+      ...current,
+      contactUserId: user?.userId ?? null,
+      contactUserType: user?.userType ?? null,
+      contactPerson: user?.name ?? "",
+      contactDetails: contactDetailsOf(user),
+    }));
+  };
+
+  const applyCapability = (key: string) => {
+    touched.current = true;
+    if (key === CAP.INVENTORY) return setField("inventoryEnabled", true);
+    if (key === CAP.STOCK_TRANSFER) return setField("transferEnabled", true);
+    return setChoices((current) => ({ ...current, [key]: "ON" }));
+  };
+
+  const addLookupValue = async (name: string) => {
+    if (!addLookup) return;
+    await createLocationLookup(addLookup, { code: slugCode(name), name });
+    if (addLookup === "category") {
+      setCategories(await getLocationLookups("category"));
+      setManual("locationCategory", name);
+    } else {
+      setUnits(await getLocationLookups("business-unit"));
+      setManual("businessUnit", name);
+    }
+    setAddLookup(null);
+  };
+
+  const refreshDefaults = useCallback(async (next: SilaLocationWrite, apply: boolean) => {
+    if (!next.propertyId || !next.locationTypeCode) return;
+    try {
+      const result = await getOrganizationDefaults({
+        locationTypeCode: next.locationTypeCode,
+        propertyId: next.propertyId,
+        locationName: next.locationName,
+        storageLocationCode: next.storageLocationCode,
+        contactUserId: next.contactUserId && next.contactUserId !== "00000000-0000-0000-0000-000000000000" ? next.contactUserId : undefined,
+      });
+      setDefaults(result);
+      if (apply) setForm((current) => applyOrganizationDefaults(current, result));
+    } catch {
+      setDefaults(null);
+    }
+  }, []);
+
+  const resetToDefault = async (field: "locationCategory" | "businessUnit" | "timeZone" | "address" | "description") => {
+    const cleared: SilaLocationWrite = { ...form, [field]: "", fieldOrigins: markManual(origins, field, "") };
+    setForm(cleared);
+    await refreshDefaults(cleared, true);
+  };
+
+  const regenerate = async (field: "address" | "description") => {
+    if (effectiveOrigin(origins, field, form[field]) === "MANUAL" && !window.confirm("Replace the value you entered with the generated one?")) return;
+    await resetToDefault(field);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getLocationTypes(), getLocationLookups("category"), getLocationLookups("business-unit")])
+      .then(([types, cats, bus]) => {
+        if (cancelled) return;
+        setTemplates(types);
+        setCategories(cats);
+        setUnits(bus);
+      })
+      .catch((err: unknown) => toastService.error(err instanceof Error ? err.message : "Could not load the location types."));
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (saved || form.locationTypeCode || templates.length === 0) return;
+    const first = defaultParentLocationId ? "SUB_STORE" : "MAIN_STORE";
+    const code = templates.some((row) => row.code === first) ? first : operationalTemplates(templates)[0]?.code;
+    if (code) applyTemplate(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templates]);
+
+  useEffect(() => {
+    const ids = [location?.managerUserId, location?.contactUserId].filter((id): id is string => !!id);
+    if (ids.length === 0) return;
+    getLocationUsersByIds(ids)
+      .then((rows) => {
+        setManager(rows.find((row) => row.userId === location?.managerUserId) ?? null);
+        setContact(rows.find((row) => row.userId === location?.contactUserId) ?? null);
+      })
+      .catch(() => undefined);
+  }, [location?.managerUserId, location?.contactUserId]);
+
+  useEffect(() => {
+    if (!form.propertyId || !form.locationTypeCode) return undefined;
+    const handle = window.setTimeout(() => { void refreshDefaults(form, !saved || touched.current); }, 350);
+    return () => window.clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.propertyId, form.locationTypeCode, form.locationName, form.storageLocationCode, form.contactUserId, saved]);
+
+  const selectedPlantId = properties.find((row) => row.id === form.propertyId)?.plantId ?? defaults?.plantId ?? null;
+  useEffect(() => {
+    if (!selectedPlantId) {
+      setStorageOptions([]);
+      return;
+    }
+    getPlantStorageLocations(selectedPlantId).then(setStorageOptions).catch(() => setStorageOptions([]));
+  }, [selectedPlantId]);
 
   const changeOutlet = (outletId: string) => {
     const outlet = outlets.find((row) => row.id === outletId);
@@ -189,14 +405,19 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
   };
 
   const reset = () => {
-    setForm(toForm(location, properties[0]?.id ?? ""));
+    setForm(toForm(location, startProperty, defaultParentLocationId));
     setChoices(choicesOf(config));
+    touched.current = false;
   };
 
   const validate = (): string | null => {
     if (!form.propertyId) return "Select the property of the location.";
     if (!form.locationCode.trim() || !form.locationName.trim()) return "Enter a location code and a location name.";
+    if (!form.locationTypeCode && form.locationType !== "VENUE") return "Select the location type.";
     if (isOutlet && !form.outletId) return "Select the outlet this location stands for.";
+    if (template?.storageLocation === "REQUIRED" && !(form.storageLocationCode ?? "").trim()) {
+      return `${template.name} needs a storage location from its plant.`;
+    }
     if ([form.glAccount, form.costCenter, form.profitCenter].some((value) => (value ?? "").trim().length > MAX_ACCOUNT)) {
       return `Use at most ${MAX_ACCOUNT} characters for the GL account, cost center and profit center.`;
     }
@@ -229,6 +450,13 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
       transferEnabled: isVenue ? false : form.transferEnabled,
       salesEnabled: isVenue ? false : form.salesEnabled,
       description: form.description?.trim() ?? "",
+      locationTypeCode: form.locationTypeCode || null,
+      managerUserId: userPayload(manager, location?.managerUserId).id,
+      managerUserType: userPayload(manager, location?.managerUserId).type,
+      contactUserId: userPayload(contact, location?.contactUserId).id,
+      contactUserType: userPayload(contact, location?.contactUserId).type,
+      physicalAddress: trimmedOrClear(form.physicalAddress),
+      fieldOrigins: { ...origins },
       inventoryEnabled: isVenue ? false : form.inventoryEnabled,
       consumptionEnabled: isVenue ? false : form.consumptionEnabled,
       shortName: trimmedOrClear(form.shortName),
@@ -252,11 +480,12 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
       defaultCurrency: trimmedOrClear(form.defaultCurrency).toUpperCase(),
     };
     const inherit: string[] = [];
-    if (saved && !isVenue) {
+    if (!isVenue) {
       INHERITABLE.forEach(({ key, field }) => {
         const choice = choices[key] ?? "INHERIT";
-        if (choice === "INHERIT") inherit.push(key);
-        else (payload as unknown as Record<string, unknown>)[field] = choice === "ON";
+        if (choice === "INHERIT") {
+          if (saved) inherit.push(key);
+        } else (payload as unknown as Record<string, unknown>)[field] = choice === "ON";
       });
     }
     payload.inheritCapabilities = inherit;
@@ -336,13 +565,19 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
       <section className="lic-card lic-lm-panel" role="tabpanel">
         {activeTab === "general" && (
           <div className="lic-lm-grid">
-            <Field id="lm-type" label="Location type" required>
-              <select id="lm-type" value={form.locationType} disabled={readOnly || saved} onChange={(event) => changeType(event.target.value)}>
-                {SILA_LOCATION_TYPES.map((type) => <option key={type} value={type}>{silaLabel(type)}</option>)}
+            <Field id="lm-type" label="Location type" required hint={template ? `${template.name}: ${template.features.join(", ")}` : undefined}>
+              <select
+                id="lm-type"
+                value={form.locationTypeCode ?? ""}
+                disabled={readOnly || (form.locationType === "VENUE" && !form.locationTypeCode)}
+                onChange={(event) => { void changeTemplate(event.target.value); }}
+              >
+                {!form.locationTypeCode && <option value="">{form.locationType === "VENUE" ? "Venue (legacy)" : "Select the location type"}</option>}
+                {typeOptions.map((row) => <option key={row.code} value={row.code}>{row.name}</option>)}
               </select>
             </Field>
             <SilaSearchableSelect
-              label="Property"
+              label="Parent property"
               required
               placeholder="Select a property"
               value={form.propertyId}
@@ -356,6 +591,14 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
               onChange={changeProperty}
               infoText={saved && (config?.childCount ?? 0) > 0 ? "Move the child locations first to change the property." : undefined}
             />
+            <div className="lic-lm-derived" data-testid="location-derived" aria-label="Derived from the parent property">
+              <span><em>Property ID</em>{form.propertyId ? form.propertyId.slice(0, 8).toUpperCase() : "—"}</span>
+              <span><em>Company code</em>{defaults?.companyCode ?? location?.companyCode ?? property?.companyCode ?? "—"}</span>
+              <span><em>Plant code</em>{defaults?.plantCode ?? location?.plantCode ?? property?.plantCode ?? "—"}</span>
+              <span><em>Country</em>{defaults?.country ?? property?.country ?? "—"}</span>
+              <span><em>Timezone</em>{property?.timeZone ?? form.timeZone ?? "—"}</span>
+            </div>
+            {defaults?.warnings.map((warning) => <p key={warning} className="lic-lm-note" role="status">{warning}</p>)}
             {isOutlet ? (
               <SilaSearchableSelect
                 label="Outlet"
@@ -382,10 +625,38 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             <Field id="lm-code" label="Location code" required>{text("lm-code", "locationCode")}</Field>
             <Field id="lm-name" label="Location name" required>{text("lm-name", "locationName")}</Field>
             <Field id="lm-short" label="Short name">{text("lm-short", "shortName", { maxLength: 40 })}</Field>
-            <Field id="lm-loc-category" label="Location category" hint="For example Dry store, Cold room, Bar, Banquet kitchen.">
-              {text("lm-loc-category", "locationCategory", { maxLength: 80 })}
+            <Field
+              id="lm-loc-category"
+              label="Location category"
+              origin={effectiveOrigin(origins, "locationCategory", form.locationCategory)}
+              onReset={() => { void resetToDefault("locationCategory"); }}
+              hint={defaults && defaults.category.value && !defaults.categoryExists ? `"${defaults.category.value}" is not in the category list yet.` : undefined}
+            >
+              <div className="lic-lm-inline">
+                <select id="lm-loc-category" value={form.locationCategory ?? ""} disabled={readOnly} onChange={(event) => setManual("locationCategory", event.target.value)}>
+                  <option value="">Select a category</option>
+                  {[...categories.map((row) => row.name), ...(form.locationCategory && !categories.some((row) => row.name === form.locationCategory) ? [form.locationCategory] : [])]
+                    .map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+                {!readOnly && <button type="button" className="lic-lm-link" onClick={() => setAddLookup("category")}>+ Add New Category</button>}
+              </div>
             </Field>
-            <Field id="lm-bu" label="Business unit">{text("lm-bu", "businessUnit", { maxLength: 80 })}</Field>
+            <Field
+              id="lm-bu"
+              label="Business unit"
+              origin={effectiveOrigin(origins, "businessUnit", form.businessUnit)}
+              onReset={() => { void resetToDefault("businessUnit"); }}
+              hint={defaults && defaults.businessUnit.value && !defaults.businessUnitExists ? `"${defaults.businessUnit.value}" does not exist yet. Add it as a business unit?` : undefined}
+            >
+              <div className="lic-lm-inline">
+                <select id="lm-bu" value={form.businessUnit ?? ""} disabled={readOnly} onChange={(event) => setManual("businessUnit", event.target.value)}>
+                  <option value="">Select a business unit</option>
+                  {[...units.map((row) => row.name), ...(form.businessUnit && !units.some((row) => row.name === form.businessUnit) ? [form.businessUnit] : [])]
+                    .map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+                {!readOnly && <button type="button" className="lic-lm-link" onClick={() => setAddLookup("business-unit")}>+ Add</button>}
+              </div>
+            </Field>
             {!isVenue && (
               <SilaSearchableSelect
                 label="Parent location"
@@ -397,11 +668,69 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
                 infoText="An active location of the same property. Capabilities not set here are inherited from it."
               />
             )}
-            <Field id="lm-manager" label="Location manager">{text("lm-manager", "locationManager", { maxLength: 120 })}</Field>
-            <Field id="lm-contact" label="Contact person">{text("lm-contact", "contactPerson", { maxLength: 120 })}</Field>
-            <Field id="lm-contact-details" label="Contact details">{text("lm-contact-details", "contactDetails", { maxLength: 200 })}</Field>
-            <Field id="lm-address" label="Address" wide>{text("lm-address", "address", { maxLength: 200 })}</Field>
-            <Field id="lm-tz" label="Time zone" hint="IANA zone, for example Asia/Dubai.">{text("lm-tz", "timeZone", { maxLength: 80 })}</Field>
+            {template?.storageLocation !== "NOT_APPLICABLE" && !isVenue && (
+              <Field
+                id="lm-storage"
+                label="Storage location"
+                required={template?.storageLocation === "REQUIRED"}
+                origin={effectiveOrigin(origins, "storageLocationCode", form.storageLocationCode)}
+                hint={storageOptions.length === 0 ? "No storage location is known for the plant yet; enter the SAP storage location code." : "From the plant of the property."}
+              >
+                {storageOptions.length > 0 ? (
+                  <select id="lm-storage" value={form.storageLocationCode ?? ""} disabled={readOnly} onChange={(event) => setManual("storageLocationCode", event.target.value)}>
+                    <option value="">{template?.storageLocation === "REQUIRED" ? "Select a storage location" : "None"}</option>
+                    {[...storageOptions, ...(form.storageLocationCode && !storageOptions.includes(form.storageLocationCode) ? [form.storageLocationCode] : [])]
+                      .map((code) => <option key={code} value={code}>{code}</option>)}
+                  </select>
+                ) : (
+                  <input id="lm-storage" value={form.storageLocationCode ?? ""} readOnly={readOnly} maxLength={40} onChange={(event) => setManual("storageLocationCode", event.target.value)} />
+                )}
+              </Field>
+            )}
+            <Field
+              id="lm-manager"
+              label="Location manager"
+              hint={!manager && form.locationManager ? `Saved as text: ${form.locationManager}. Select a user to replace it.` : undefined}
+            >
+              <SilaUserLookupField id="lm-manager" user={manager} disabled={readOnly} onSelect={selectManager} />
+            </Field>
+            <Field id="lm-contact" label="Contact person" hint={!contact && form.contactPerson ? `Saved as text: ${form.contactPerson}. Select a user to replace it.` : undefined}>
+              <div className="lic-lm-inline">
+                <SilaUserLookupField id="lm-contact" user={contact} disabled={readOnly} onSelect={selectContact} />
+                {!readOnly && (
+                  <button type="button" className="lic-lm-link" disabled={!manager} onClick={() => selectContact(manager)}>Same as Location Manager</button>
+                )}
+              </div>
+            </Field>
+            <Field id="lm-contact-details" label="Contact details" hint="Read from the User Master. A contact person receives no permissions.">
+              <input id="lm-contact-details" value={contact ? contactDetailsOf(contact) : form.contactDetails ?? ""} readOnly />
+            </Field>
+            <Field
+              id="lm-gen-address"
+              label="Generated address"
+              wide
+              origin={effectiveOrigin(origins, "address", form.address)}
+              onReset={() => { void resetToDefault("address"); }}
+              hint="Built from the company code, plant, property, location and storage location. It is not the physical address."
+            >
+              <div className="lic-lm-inline">
+                <input id="lm-gen-address" value={form.address ?? ""} readOnly={readOnly} maxLength={200} onChange={(event) => setManual("address", event.target.value)} />
+                {!readOnly && <button type="button" className="lic-lm-link" onClick={() => { void regenerate("address"); }}>Regenerate</button>}
+              </div>
+            </Field>
+            <Field id="lm-physical" label="Physical address" wide hint="The street address of the location.">
+              {text("lm-physical", "physicalAddress", { maxLength: 300 })}
+            </Field>
+            <Field
+              id="lm-tz"
+              label="Time zone"
+              hint="IANA zone from the country of the company code; a location inherits the property timezone."
+              origin={effectiveOrigin(origins, "timeZone", form.timeZone)}
+              onReset={() => { void resetToDefault("timeZone"); }}
+            >
+              <input id="lm-tz" list="lm-tz-list" value={form.timeZone ?? ""} readOnly={readOnly} maxLength={80} onChange={(event) => setManual("timeZone", event.target.value)} />
+              <datalist id="lm-tz-list">{zones.map((zone) => <option key={zone} value={zone} />)}</datalist>
+            </Field>
             <Field id="lm-calendar" label="Operating calendar">{text("lm-calendar", "operatingCalendar", { maxLength: 80 })}</Field>
             <Field id="lm-open" label="Opening time" hint="HH:mm">{text("lm-open", "openingTime", { maxLength: 5, placeholder: "06:00" })}</Field>
             <Field id="lm-close" label="Closing time" hint="HH:mm">{text("lm-close", "closingTime", { maxLength: 5, placeholder: "23:00" })}</Field>
@@ -411,9 +740,29 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             <Field id="lm-to" label="Effective to">
               <input id="lm-to" type="date" value={form.effectiveTo ?? ""} readOnly={readOnly} onChange={(event) => setField("effectiveTo", event.target.value || null)} />
             </Field>
-            <Field id="lm-description" label="Description" wide>
-              <textarea id="lm-description" rows={2} maxLength={500} value={form.description ?? ""} readOnly={readOnly} onChange={(event) => setField("description", event.target.value)} />
+            <Field
+              id="lm-description"
+              label="Description"
+              wide
+              origin={effectiveOrigin(origins, "description", form.description)}
+              onReset={() => { void resetToDefault("description"); }}
+            >
+              <div className="lic-lm-inline">
+                <textarea id="lm-description" rows={2} maxLength={500} value={form.description ?? ""} readOnly={readOnly} onChange={(event) => setManual("description", event.target.value)} />
+                {!readOnly && <button type="button" className="lic-lm-link" onClick={() => { void regenerate("description"); }}>Regenerate</button>}
+              </div>
             </Field>
+            {!readOnly && form.locationTypeCode && (
+              <SilaLocationAssistant
+                typeCode={form.locationTypeCode}
+                appliedKeys={[
+                  ...(form.inventoryEnabled !== false ? [CAP.INVENTORY] : []),
+                  ...(form.transferEnabled ? [CAP.STOCK_TRANSFER] : []),
+                  ...INHERITABLE.filter(({ key }) => choices[key] === "ON" || (choices[key] !== "OFF" && capabilities.some((row) => row.key === key && row.enabled))).map(({ key }) => key),
+                ]}
+                onApplyCapability={applyCapability}
+              />
+            )}
           </div>
         )}
 
@@ -425,7 +774,9 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             <Field id="lm-plant" label="Plant" hint="From the property.">
               <input id="lm-plant" value={location?.plantCode ?? property?.plantCode ?? ""} readOnly />
             </Field>
-            <Field id="lm-sloc" label="ERP storage location" hint="Where the ERP owns the stock balances.">{text("lm-sloc", "storageLocationCode", { maxLength: 40 })}</Field>
+            <Field id="lm-sloc" label="ERP storage location" hint="Where the ERP owns the stock balances. Change it on the General tab.">
+              <input id="lm-sloc" value={form.storageLocationCode ?? ""} readOnly />
+            </Field>
             <Field id="lm-currency" label="Default currency" hint="ISO code, for example AED.">{text("lm-currency", "defaultCurrency", { maxLength: 3 })}</Field>
             <Field id="lm-porg" label="Purchasing organization">{text("lm-porg", "purchasingOrganization", { maxLength: 40 })}</Field>
             <Field id="lm-pgroup" label="Purchasing group">{text("lm-pgroup", "purchasingGroup", { maxLength: 40 })}</Field>
@@ -472,6 +823,25 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             <Save size={15} aria-hidden /> {saving ? "Saving..." : saved ? "Save" : "Create location"}
           </button>
         </footer>
+      )}
+
+      {addLookup && (
+        <AddLookupDialog
+          heading={addLookup === "category" ? "Add new category" : "Add business unit"}
+          label={addLookup === "category" ? "Category" : "Business unit"}
+          existing={(addLookup === "category" ? categories : units).map((row) => row.name)}
+          onCancel={() => setAddLookup(null)}
+          onSave={addLookupValue}
+        />
+      )}
+      {typeImpact && (
+        <ImpactDialog
+          heading="Change location type"
+          impact={typeImpact.impact}
+          confirmText="Change type"
+          onCancel={() => setTypeImpact(null)}
+          onConfirm={() => { applyTemplate(typeImpact.code); setTypeImpact(null); }}
+        />
       )}
 
       {dialog === "stocking" && location && (
