@@ -121,6 +121,10 @@ export interface SilaMaterial {
   productCategory?: string | null;
   /** ERP product type code (e.g. 0002) or the predicted type. */
   productType?: string | null;
+  /** Descriptions of the material group, product type and product category codes. */
+  materialGroupDescription?: string | null;
+  productTypeDescription?: string | null;
+  productCategoryDescription?: string | null;
   category?: string | null;
   alternateUom?: string | null;
   orderUom?: string | null;
@@ -157,6 +161,33 @@ export interface SilaMaterialInventoryWrite {
   /** Blank keeps the current value. */
   productCategory?: string | null;
   productType?: string | null;
+  materialGroupDescription?: string | null;
+  productTypeDescription?: string | null;
+  productCategoryDescription?: string | null;
+}
+
+/** Filters of the material master list; every value is an exact code. */
+export interface SilaMaterialFilters {
+  search?: string;
+  inventoryOnly?: boolean;
+  priceStatus?: string;
+  productCategory?: string;
+  productType?: string;
+  materialGroup?: string;
+}
+
+export interface SilaMaterialFacetValue {
+  value: string;
+  description?: string | null;
+  count: number;
+}
+
+/** Matching total and the counts behind the category / type / group filters. */
+export interface SilaMaterialFacets {
+  total: number;
+  categories: SilaMaterialFacetValue[];
+  types: SilaMaterialFacetValue[];
+  groups: SilaMaterialFacetValue[];
 }
 
 /** A stocking row of a location. */
@@ -445,27 +476,47 @@ export const searchMaterials = async (search: string): Promise<SilaMaterial[]> =
   }
 };
 
+const materialParams = (filters: SilaMaterialFilters) => ({
+  search: filters.search?.trim() || undefined,
+  inventoryOnly: filters.inventoryOnly || undefined,
+  priceStatus: filters.priceStatus || undefined,
+  productCategory: filters.productCategory || undefined,
+  productType: filters.productType || undefined,
+  materialGroup: filters.materialGroup || undefined,
+});
+
 /** One page of Item Master materials; `index` is the row offset. */
 export const getMaterialsPage = async (
-  search: string,
+  filters: SilaMaterialFilters | string,
   index: number,
   limit: number,
   inventoryOnly = false,
   priceStatus = "",
 ): Promise<SilaMaterial[]> => {
+  const resolved: SilaMaterialFilters = typeof filters === "string" ? { search: filters, inventoryOnly, priceStatus } : filters;
   try {
     const response = await axiosInstance.get<SilaMaterial[]>(`${BASE}/materials`, {
-      params: {
-        search: search.trim() || undefined,
-        index,
-        limit,
-        inventoryOnly: inventoryOnly || undefined,
-        priceStatus: priceStatus || undefined,
-      },
+      params: { ...materialParams(resolved), index, limit },
     });
     return list(response.data).map(normalizeMaterial);
   } catch (error: unknown) {
     throw new Error(readError(error, "Could not load the materials."));
+  }
+};
+
+/** Matching total plus category / type / group counts, for paging and filtering large catalogs. */
+export const getMaterialFacets = async (filters: SilaMaterialFilters): Promise<SilaMaterialFacets> => {
+  try {
+    const response = await axiosInstance.get<SilaMaterialFacets>(`${BASE}/materials/facets`, { params: materialParams(filters) });
+    const data = response.data;
+    return {
+      total: data?.total ?? 0,
+      categories: list(data?.categories),
+      types: list(data?.types),
+      groups: list(data?.groups),
+    };
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not load the material filters."));
   }
 };
 
