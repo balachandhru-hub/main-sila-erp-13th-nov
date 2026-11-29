@@ -1893,7 +1893,8 @@ button.lic-kpi {
 
 .lic-dash__panels > .sila-card,
 .lic-dash .pdash-panels > .sila-card,
-.lic-dash .sila-card {
+.lic-dash .sila-card,
+.lic-mm .sila-card {
   border-radius: 1.4rem;
   border: 1px solid var(--lic-line);
   box-shadow: var(--lic-shadow);
@@ -1918,4 +1919,89 @@ button.lic-kpi {
   .lic-kpi__split--4 {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+/* Material Master on the command center look */
+.lic-mm .lic-ledger tbody tr {
+  cursor: default;
+}
+
+.lic-mm .lic-ledger td {
+  vertical-align: top;
+}
+
+.lic-mm .lic-ledger .sinv-sub {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  color: var(--lic-muted);
+}
+
+.lic-mm .lic-ledger .sila-cell-strong {
+  display: block;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.lic-mm .lic-ledger .sila-cell-actions .sinv-inline {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.lic-mm .lic-header__right .smat-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lic-mm .lic-header__right .sila-btn {
+  border-radius: 0.85rem;
+  font-weight: 600;
+}
+
+.lic-mm .lic-header__right .sila-btn--primary {
+  background: var(--lic-blue);
+  border-color: var(--lic-blue);
+}
+
+.lic-mm__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.lic-mm .lic-omni__bar {
+  flex: 1 1 18rem;
+}
+
+.lic-mm .lic-ledger table {
+  min-width: 1320px;
+}
+
+.lic-mm .lic-ledger th,
+.lic-mm .lic-ledger td {
+  padding: 0.65rem 0.75rem;
+}
+
+.lic-mm .lic-ledger td.is-num {
+  white-space: nowrap;
+}
+
+.lic-mm .lic-ledger .sinv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 12rem;
+  max-width: 13rem;
+  margin-top: 0.3rem;
+}
+
+.lic-mm .lic-ledger .sila-cell-actions .sinv-inline {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.lic-mm .lic-ledger td:first-child {
+  min-width: 12rem;
 }

@@ -17,6 +17,7 @@ assert.match(api, /productType\?: string \| null/);
 
 const inventory = read("SilaMaterialInventory.tsx");
 assert.match(inventory, /Product category/);
+assert.doesNotMatch(inventory, /filled from FIVE S4/);
 assert.match(inventory, /Product type/);
 assert.match(inventory, /productTypeLabel\(material\.productType\)/);
 

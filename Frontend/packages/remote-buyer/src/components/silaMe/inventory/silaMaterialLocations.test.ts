@@ -24,6 +24,8 @@ assert.match(dialog, /setMaterialLocations/);
 const inventory = read("SilaMaterialInventory.tsx");
 assert.match(inventory, /Plant \/ Storage location/);
 assert.match(inventory, /SilaMaterialLocationsDialog/);
-assert.match(inventory, /semicolon separated/);
+assert.doesNotMatch(inventory, /semicolon separated/);
+assert.match(inventory, /className="lic-header"/);
+assert.match(inventory, /lic-ledger/);
 
 console.log("silaMaterialLocations.test.ts: ok");
