@@ -292,7 +292,10 @@ namespace Buyer.Application.Features.Shared
 
             if (newLocations.Count > 0)
             {
-                messages.Add($"Added to {newLocations.Count} storage location(s): {SilaMaterialStocking.JoinList(newLocations.Select(x => x.LocationCode))}.");
+                const int shown = 10;
+                string codes = SilaMaterialStocking.JoinList(newLocations.Take(shown).Select(x => x.LocationCode));
+                string more = newLocations.Count > shown ? $" and {newLocations.Count - shown} more" : string.Empty;
+                messages.Add($"Added to {newLocations.Count} storage location(s): {codes}{more}.");
             }
 
             return messages;

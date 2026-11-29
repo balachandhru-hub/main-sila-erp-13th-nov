@@ -1673,8 +1673,19 @@ button.lic-kpi {
 
 .lic-ito__grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.lic-ito__grid > *,
+.lic-ito__body > * {
+  min-width: 0;
+}
+
+.lic-ito__body input,
+.lic-ito__body select {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .lic-ito__readonly {
