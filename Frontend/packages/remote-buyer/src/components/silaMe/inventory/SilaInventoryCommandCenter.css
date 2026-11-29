@@ -3458,8 +3458,14 @@ button.lic-kpi {
   transform: rotate(180deg);
 }
 
-.sila-card-body[hidden] {
+.sila-card-body[hidden],
+#sinv-replenishment-body[hidden] {
   display: none;
+}
+
+.sinv-actions-header > .sila-btn {
+  flex: none;
+  margin-right: 1.1rem;
 }
 
 /* Source others toggle (next to the lens switch) */

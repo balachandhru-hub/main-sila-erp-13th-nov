@@ -22,6 +22,8 @@ assert.match(dashboard, /SilaClusterBenchmark/);
 assert.match(dashboard, /kpi-valuation-exact/);
 assert.match(actions, /useState\(false\)/, "Action Center starts minimized");
 assert.match(actions, /sinv-actions-body/);
+assert.ok(dashboard.indexOf("<SilaClusterBenchmark") < dashboard.indexOf("<SilaStockHealthCard"), "benchmark sits before stock health");
+assert.match(read("SilaDashboardReplenishment.tsx"), /sinv-replenishment-body[\s\S]*hidden=\{!expanded\}/, "Replenishment can be minimized");
 
 // Live inventory: admins default to every location, outlet users get "Source others".
 assert.match(workspace, /canViewAll=\{role === "admin"/);

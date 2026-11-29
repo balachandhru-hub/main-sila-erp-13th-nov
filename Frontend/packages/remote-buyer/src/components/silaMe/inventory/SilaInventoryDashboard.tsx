@@ -314,6 +314,13 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
         />
       ) : !dashboard ? null : (
         <>
+          <SilaClusterBenchmark
+            rows={dashboard.valueByLocation}
+            currency={currency}
+            selectedLocationId={filter.locationId}
+            onSelect={(locationId) => setFilter((current) => ({ ...current, locationId }))}
+          />
+
           <div className="pdash-panels lic-dash__panels">
             <SilaStockHealthCard health={dashboard.health} month={dashboard.month} />
             <ChartCard
@@ -358,12 +365,6 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
                   }))}
                 />
               </ChartCard>
-              <SilaClusterBenchmark
-                rows={dashboard.valueByLocation}
-                currency={currency}
-                selectedLocationId={filter.locationId}
-                onSelect={(locationId) => setFilter((current) => ({ ...current, locationId }))}
-              />
           </div>
           <div className="pdash-panels">
               <ChartCard
