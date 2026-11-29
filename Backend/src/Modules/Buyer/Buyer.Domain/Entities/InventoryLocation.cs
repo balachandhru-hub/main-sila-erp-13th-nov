@@ -133,5 +133,27 @@ namespace Buyer.Domain.Entities
 
         [MaxLength(3)]
         public string? DefaultCurrency { get; set; }
+
+        // Location Master 2.1 - location type template, User Master references and field origins (all optional)
+        [MaxLength(40)]
+        public string? LocationTypeCode { get; set; }
+
+        public Guid? ManagerUserId { get; set; }
+
+        [MaxLength(20)]
+        public string? ManagerUserType { get; set; }
+
+        public Guid? ContactUserId { get; set; }
+
+        [MaxLength(20)]
+        public string? ContactUserType { get; set; }
+
+        /// <summary>The postal or delivery address, kept apart from the generated organizational <see cref="Address"/>.</summary>
+        [MaxLength(300)]
+        public string? PhysicalAddress { get; set; }
+
+        /// <summary>JSON map of field to origin: DEFAULT, INHERITED or MANUAL.</summary>
+        [MaxLength(1000)]
+        public string? FieldOrigins { get; set; }
     }
 }

@@ -33,6 +33,8 @@ import SilaCompanyCodes from "./receiving/SilaCompanyCodes";
 import SilaPoImport from "./receiving/SilaPoImport";
 import SilaOcrSettings from "./receiving/SilaOcrSettings";
 import SilaApprovalFlows from "./setup/SilaApprovalFlows";
+import SilaMasterDataStudio from "./masterData/SilaMasterDataStudio";
+import { canOpenMasterDataItem, MASTER_DATA_STUDIO_NAV_KEY } from "./masterData/silaMasterDataStudioModel";
 import SilaUserPoDefaults from "./setup/SilaUserPoDefaults";
 import SilaPriceApprovals from "./materials/SilaPriceApprovals";
 import SilaMenuEngineeringApp from "./menuEngineering/SilaMenuEngineeringApp";
@@ -252,6 +254,13 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
         return <SilaPriceApprovals />;
       case "silaAuditLog":
         return <SilaAuditLog />;
+      case "silaMasterDataStudio":
+        return (
+          <SilaMasterDataStudio
+            canOpen={(key) => canOpenMasterDataItem(key, homeCaps.admin, can)}
+            onNavigate={onNavigate}
+          />
+        );
       case "silaLocations":
         return <SilaLocationMaster canManage={can.manageLocation} />;
       case "silaMaterials":
@@ -306,7 +315,10 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
   if (!content) return null;
 
   const hasOwnPrototypeShell =
-    navKey === "silaRecipes" || navKey === "silaRecipeDashboard" || navKey.startsWith("silaMenu");
+    navKey === "silaRecipes" ||
+    navKey === "silaRecipeDashboard" ||
+    navKey === MASTER_DATA_STUDIO_NAV_KEY ||
+    navKey.startsWith("silaMenu");
 
   const isSetupScreen = SETUP_SCREENS.has(navKey);
 

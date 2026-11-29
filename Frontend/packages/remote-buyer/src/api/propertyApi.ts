@@ -11,6 +11,21 @@ export interface Property {
   /** Approval flow (type WEEKLY_BUCKET) started when the property's bucket is frozen. */
   masterApprovalFlowId?: string | null;
   approvalName?: string | null;
+  plantId?: string | null;
+  plantName?: string | null;
+  companyCodeId?: string | null;
+  country?: string | null;
+  timeZone?: string | null;
+  address?: string | null;
+  description?: string | null;
+  locationCategory?: string | null;
+  businessUnit?: string | null;
+  managerUserId?: string | null;
+  managerUserType?: string | null;
+  contactUserId?: string | null;
+  contactUserType?: string | null;
+  fieldOrigins?: Record<string, string> | null;
+  locationCount?: number;
 }
 
 export interface PropertyWrite {
@@ -18,6 +33,19 @@ export interface PropertyWrite {
   plantCode: string;
   propertyName: string;
   masterApprovalFlowId: string | null;
+  /** Location Master 2.1: omit a field to keep the saved value; an empty string clears it. */
+  plantId?: string | null;
+  country?: string | null;
+  timeZone?: string | null;
+  address?: string | null;
+  description?: string | null;
+  locationCategory?: string | null;
+  businessUnit?: string | null;
+  managerUserId?: string | null;
+  managerUserType?: string | null;
+  contactUserId?: string | null;
+  contactUserType?: string | null;
+  fieldOrigins?: Record<string, string> | null;
 }
 
 export const getProperties = async (): Promise<Property[]> => {

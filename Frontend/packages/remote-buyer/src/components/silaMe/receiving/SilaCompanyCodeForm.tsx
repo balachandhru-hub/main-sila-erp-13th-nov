@@ -1,15 +1,19 @@
 import React, { useState } from "react";
 import { Modal, toastService } from "@vosox/shared-ui";
+import SilaPlantsPanel from "./SilaPlantsPanel";
 import { createCompanyCode, updateCompanyCode, type SilaCompanyCode, type SilaCompanyCodeWrite } from "../../../api/silaMe/silaMasterDataApi";
 
 interface SilaCompanyCodeFormProps {
   companyCode: SilaCompanyCode | null;
   onClose: () => void;
   onSaved: () => void;
+  /** MANAGE_SILA_MASTER_DATA; plants follow the same permission as the company code. */
+  canManage?: boolean;
 }
 
 /** Add or change a company code. A code in use (ERP API, property, open PO) keeps its code; the name can change. */
-const SilaCompanyCodeForm: React.FC<SilaCompanyCodeFormProps> = ({ companyCode, onClose, onSaved }) => {
+const SilaCompanyCodeForm: React.FC<SilaCompanyCodeFormProps> = ({ companyCode, onClose, onSaved, canManage = true }) => {
+  const [tab, setTab] = useState<"details" | "plants">("details");
   const [form, setForm] = useState<SilaCompanyCodeWrite>({
     code: companyCode?.code ?? "",
     name: companyCode?.name ?? "",
@@ -46,14 +50,24 @@ const SilaCompanyCodeForm: React.FC<SilaCompanyCodeFormProps> = ({ companyCode, 
     <Modal
       isOpen
       onClose={saving ? () => undefined : onClose}
-      size="md"
+      size={tab === "plants" ? "lg" : "md"}
       headerProps={{ heading: companyCode ? `Company code ${companyCode.code}` : "Add company code" }}
-      footerProps={{
-        primaryButton: { text: "Save", onClick: handleSave, loading: saving, disabled: saving },
-        secondaryButton: { text: "Cancel", onClick: onClose, disabled: saving },
-      }}
+      footerProps={tab === "plants"
+        ? { secondaryButton: { text: "Close", onClick: onClose } }
+        : {
+          primaryButton: { text: "Save", onClick: handleSave, loading: saving, disabled: saving },
+          secondaryButton: { text: "Cancel", onClick: onClose, disabled: saving },
+        }}
     >
-      <div className="sila-root sila-me sila-form-grid">
+      <div className="sila-root sila-me" role="tablist" aria-label="Company code sections" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+        <button type="button" role="tab" aria-selected={tab === "details"} className={`sila-btn sila-btn--sm ${tab === "details" ? "sila-btn--primary" : "sila-btn--secondary"}`} onClick={() => setTab("details")}>Details</button>
+        <button type="button" role="tab" aria-selected={tab === "plants"} className={`sila-btn sila-btn--sm ${tab === "plants" ? "sila-btn--primary" : "sila-btn--secondary"}`}
+          disabled={!companyCode} title={companyCode ? undefined : "Save the company code first"} onClick={() => setTab("plants")}>Plants</button>
+      </div>
+      {tab === "plants" && companyCode && (
+        <div className="sila-root sila-me"><SilaPlantsPanel companyCode={companyCode} canManage={canManage} /></div>
+      )}
+      <div className="sila-root sila-me sila-form-grid" style={tab === "plants" ? { display: "none" } : undefined}>
         <div className="sila-field">
           <label className="sila-label" htmlFor="srcv-cc-code">Company code<span className="sila-required">*</span></label>
           <input id="srcv-cc-code" className="sila-input" maxLength={50} value={form.code} disabled={saving} onChange={(event) => set("code", event.target.value)} />

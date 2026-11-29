@@ -64,6 +64,19 @@ export interface SilaLocation {
   controllingArea?: string | null;
   valuationArea?: string | null;
   defaultCurrency?: string | null;
+  /** Location Master 2.1 */
+  locationTypeCode?: string | null;
+  managerUserId?: string | null;
+  managerUserType?: string | null;
+  contactUserId?: string | null;
+  contactUserType?: string | null;
+  physicalAddress?: string | null;
+  /** Field name to DEFAULT | INHERITED | MANUAL */
+  fieldOrigins?: Record<string, string> | null;
+  plantId?: string | null;
+  plantName?: string | null;
+  companyCodeId?: string | null;
+  hasNestedParent?: boolean;
 }
 
 export interface SilaLocationWrite {
@@ -116,6 +129,15 @@ export interface SilaLocationWrite {
   aiIntelligenceEnabled?: boolean | null;
   /** Capability keys that fall back to the parent location or the default again. */
   inheritCapabilities?: string[] | null;
+  /** Location Master 2.1: the template code. */
+  locationTypeCode?: string | null;
+  /** Omit to keep; the empty id clears. */
+  managerUserId?: string | null;
+  managerUserType?: string | null;
+  contactUserId?: string | null;
+  contactUserType?: string | null;
+  physicalAddress?: string | null;
+  fieldOrigins?: Record<string, string> | null;
 }
 
 export interface SilaUomConversion {

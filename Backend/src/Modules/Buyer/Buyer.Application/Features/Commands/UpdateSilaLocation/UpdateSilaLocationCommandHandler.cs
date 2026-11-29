@@ -1,3 +1,4 @@
+using Buyer.Application.Contracts;
 using Buyer.Application.Features.Shared;
 using Buyer.Domain.Entities;
 using Buyer.Infrastructure.Contracts.IRepository;
@@ -10,11 +11,13 @@ namespace Buyer.Application.Features.Commands.UpdateSilaLocation
     {
         private readonly IRepositoryWrapper _repository;
         private readonly ILoggerManager _logger;
+        private readonly IIdentityApiClient _identityApiClient;
 
-        public UpdateSilaLocationCommandHandler(IRepositoryWrapper repository, ILoggerManager logger)
+        public UpdateSilaLocationCommandHandler(IRepositoryWrapper repository, ILoggerManager logger, IIdentityApiClient identityApiClient)
         {
             _repository = repository;
             _logger = logger;
+            _identityApiClient = identityApiClient;
         }
 
         public async Task<Unit> Handle(UpdateSilaLocationCommand request, CancellationToken cancellationToken)
@@ -24,6 +27,8 @@ namespace Buyer.Application.Features.Commands.UpdateSilaLocation
             BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, request.OrganizationId);
             InventoryLocation location = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, request.LocationId);
             await SilaLocationRules.ValidateAsync(_repository, _logger, buyer.Id, request.Request, location.Id, cancellationToken);
+            await SilaLocationOrganizationChecks.RunAsync(
+                _repository, _logger, _identityApiClient, request.OrganizationId, buyer.Id, request.Request, location, cancellationToken);
 
             SilaLocationRules.Apply(location, request.Request);
             _repository.InventoryLocation.Update(location);

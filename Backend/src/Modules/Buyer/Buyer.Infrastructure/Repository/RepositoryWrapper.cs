@@ -28,6 +28,8 @@ namespace Buyer.Infrastructure.Repository
         private ILocationMaterialThresholdRepository? _locationMaterialThreshold;
         private ISilaSupplierRepository? _silaSupplier;
         private ICompanyCodeMasterRepository? _companyCodeMaster;
+        private ISilaPlantRepository? _silaPlant;
+        private ISilaLocationLookupRepository? _silaLocationLookup;
         private IInvoiceExtractionRepository? _invoiceExtraction;
         private ISilaOcrConfigurationRepository? _silaOcrConfiguration;
         private IRecipeSubstitutionProposalRepository? _recipeSubstitutionProposal;
@@ -1417,6 +1419,24 @@ namespace Buyer.Infrastructure.Repository
             {
                 _silaSupplier ??= new SilaSupplierRepository(_context);
                 return _silaSupplier;
+            }
+        }
+
+        public ISilaPlantRepository SilaPlant
+        {
+            get
+            {
+                _silaPlant ??= new SilaPlantRepository(_context);
+                return _silaPlant;
+            }
+        }
+
+        public ISilaLocationLookupRepository SilaLocationLookup
+        {
+            get
+            {
+                _silaLocationLookup ??= new SilaLocationLookupRepository(_context);
+                return _silaLocationLookup;
             }
         }
 
