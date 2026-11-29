@@ -14,11 +14,12 @@ export type SilaTreeState = "all" | "some" | "none";
 
 const byCode = (a: SilaLocation, b: SilaLocation) => a.locationCode.localeCompare(b.locationCode);
 
-/** Stock-holding locations (venues only group outlets) grouped under their property. */
+/** Activated stock-holding locations (venues only group outlets) grouped under their property. */
 export const buildLocationTree = (locations: SilaLocation[]): SilaPropertyNode[] => {
   const nodes = new Map<string, SilaPropertyNode>();
   for (const location of locations) {
     if (location.locationType === "VENUE") continue;
+    if (location.status === "INACTIVE" || location.inventoryEnabled === false) continue;
     let node = nodes.get(location.propertyId);
     if (!node) {
       node = { propertyId: location.propertyId, propertyName: location.propertyName || "Property", stores: [], outlets: [], leaves: [] };

@@ -18,6 +18,10 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
         public bool AllLocations { get; set; }
         /// <summary>With a location, also list the materials held only at other transferable locations (with their stock there).</summary>
         public bool IncludeOthers { get; set; }
+        /// <summary>Without a single location: narrow the caller's locations to these stores and outlets (hierarchy picker).</summary>
+        public List<Guid>? LocationIds { get; set; }
+        /// <summary>Without a single location: narrow the caller's locations to these whole properties, added to LocationIds.</summary>
+        public List<Guid>? PropertyIds { get; set; }
         public int Index { get; set; }
         public int Limit { get; set; }
     }

@@ -883,7 +883,7 @@ export const searchLiveInventory = async (
   index = 0,
   health?: string | null,
   productClass?: string | null,
-  scope: { allLocations?: boolean; includeOthers?: boolean } = {},
+  scope: { allLocations?: boolean; includeOthers?: boolean; locationIds?: string; propertyIds?: string } = {},
 ): Promise<SilaLiveInventoryRow[]> => {
   try {
     const response = await axiosInstance.get<SilaLiveInventoryRow[]>(`${BASE}/inventory/live`, {
@@ -894,6 +894,8 @@ export const searchLiveInventory = async (
         productClass: productClass || undefined,
         allLocations: scope.allLocations || undefined,
         includeOthers: scope.includeOthers || undefined,
+        locationIds: scope.locationIds || undefined,
+        propertyIds: scope.propertyIds || undefined,
         index,
         limit: SILA_LIVE_PAGE_SIZE,
       },

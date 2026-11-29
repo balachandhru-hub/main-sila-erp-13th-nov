@@ -29,8 +29,11 @@ assert.match(read("SilaDashboardReplenishment.tsx"), /sinv-replenishment-body[\s
 
 // Live inventory: admins default to every location, outlet users get "Source others".
 assert.match(workspace, /canViewAll=\{role === "admin"/);
-assert.match(live, /if \(homeLoc && !canViewAll\) setLocationId/);
-assert.match(live, /allLocations: !locationId && canViewAll/);
+assert.match(live, /if \(homeLoc && !canViewAll\) setSelection/);
+assert.match(live, /defaultSelection\(tree, data/, "wide-access roles start on the hierarchy default");
+assert.match(cc, /SilaLocationTreePicker/, "live inventory uses the same hierarchy picker as the dashboard");
+assert.doesNotMatch(cc, /aria-label="Outlet"/);
+assert.match(live, /allLocations: !locationId && \(canViewAll \|\| multiScope\)/);
 assert.match(cc, /data-testid="source-others"/);
 assert.ok(cc.indexOf("Executive Ledger") < cc.indexOf("Source others"), "checkbox sits after the lens switch");
 assert.match(cc, /All locations/);

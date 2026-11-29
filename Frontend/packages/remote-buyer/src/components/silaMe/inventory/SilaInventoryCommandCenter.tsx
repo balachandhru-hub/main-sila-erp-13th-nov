@@ -40,6 +40,8 @@ import { compactMoney, exactMoney } from "./silaMoneyFormat";
 import SilaItoModal, { type ItoPreset } from "./SilaItoModal";
 import SilaBarcodeScanDialog from "./SilaBarcodeScanDialog";
 import SilaVisionAiModal from "./SilaVisionAiModal";
+import SilaLocationTreePicker from "./SilaLocationTreePicker";
+import type { SilaPropertyNode } from "./silaLocationTree";
 import {
   PRODUCT_CLASSES,
   applyChip,
@@ -125,7 +127,10 @@ export interface SilaInventoryCommandCenterProps {
   onIncludeOthersChange?: (value: boolean) => void;
   /** Free-text omni-search; commands such as "open bottles" are kept out of the server search. */
   onSearchChange: (term: string) => void;
-  onLocationChange: (id: string) => void;
+  /** Activated stores and outlets by property, and the applied selection. */
+  tree: SilaPropertyNode[];
+  selection: ReadonlySet<string>;
+  onSelectionChange: (selection: Set<string>) => void;
   onProductClassChange: (value: string) => void;
   onHealthChange: (value: string) => void;
   onLoadMore: () => void;
@@ -168,7 +173,9 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
   includeOthers,
   onIncludeOthersChange,
   onSearchChange,
-  onLocationChange,
+  tree,
+  selection,
+  onSelectionChange,
   onProductClassChange,
   onHealthChange,
   onLoadMore,
@@ -388,17 +395,14 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
           </div>
         </div>
         <div className="lic-header__right">
-          <label className="lic-outlet" title={locationLine}>
-            <span className="lic-dot" aria-hidden />
-            <select value={locationId} onChange={(event) => onLocationChange(event.target.value)} aria-label="Outlet">
-              <option value="">{locationsError ?? (canViewAll ? "All locations" : "Select an outlet")}</option>
-              {stockLocations.map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.locationCode} · {location.locationName}
-                </option>
-              ))}
-            </select>
-          </label>
+          {tree.length > 0 ? (
+            <SilaLocationTreePicker tree={tree} selected={selection} onApply={onSelectionChange} />
+          ) : (
+            <span className="lic-outlet" title={locationLine}>
+              <span className="lic-dot" aria-hidden />
+              {locationsError ?? (canViewAll ? "All locations" : "No location")}
+            </span>
+          )}
           <span className={`lic-live${live ? "" : " lic-live--idle"}`} title="Based on the last successful SAP-backed inventory query">
             <span className="lic-dot" aria-hidden /> SAP {live ? "Live" : freshness}
           </span>

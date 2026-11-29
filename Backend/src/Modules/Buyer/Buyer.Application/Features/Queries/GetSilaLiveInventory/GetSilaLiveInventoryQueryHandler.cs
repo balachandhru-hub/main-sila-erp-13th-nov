@@ -59,6 +59,16 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             else
             {
                 scope = await SilaAccess.GetLocationIdsAsync(_repository, buyer.Id, request.UserId, request.RoleId, cancellationToken);
+                if (request.LocationIds is { Count: > 0 } || request.PropertyIds is { Count: > 0 })
+                {
+                    HashSet<Guid> picked = (request.LocationIds ?? new List<Guid>()).ToHashSet();
+                    HashSet<Guid> properties = (request.PropertyIds ?? new List<Guid>()).ToHashSet();
+                    scope = await _repository.InventoryLocation
+                        .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive && scope.Contains(x.Id)
+                            && (picked.Contains(x.Id) || properties.Contains(x.PropertyId)))
+                        .Select(x => x.Id)
+                        .ToListAsync(cancellationToken);
+                }
             }
 
             List<Guid> otherScope = new List<Guid>();

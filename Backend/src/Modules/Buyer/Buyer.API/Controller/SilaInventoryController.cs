@@ -406,7 +406,9 @@ namespace Buyer.API.Controllers
             [FromQuery] int limit = 20,
             [FromQuery] string? productClass = null,
             [FromQuery] bool allLocations = false,
-            [FromQuery] bool includeOthers = false)
+            [FromQuery] bool includeOthers = false,
+            [FromQuery] string? locationIds = null,
+            [FromQuery] string? propertyIds = null)
         {
             _logger.LogDebug($"Searching live inventory. Search: {search}, LocationId: {locationId}, Health: {health}, Index: {index}, Class: {productClass}");
             List<SilaLiveInventoryRowDto> result = await _mediator.Send(new GetSilaLiveInventoryQuery
@@ -420,6 +422,8 @@ namespace Buyer.API.Controllers
                 ProductClass = productClass,
                 AllLocations = allLocations,
                 IncludeOthers = includeOthers,
+                LocationIds = SilaInventoryControlController.ParseIds(locationIds),
+                PropertyIds = SilaInventoryControlController.ParseIds(propertyIds),
                 Index = index,
                 Limit = limit
             });

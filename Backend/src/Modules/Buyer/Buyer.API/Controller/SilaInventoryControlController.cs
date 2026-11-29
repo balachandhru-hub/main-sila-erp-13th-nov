@@ -64,7 +64,7 @@ namespace Buyer.API.Controllers
             return Ok(result);
         }
 
-        private static List<Guid>? ParseIds(string? csv)
+        internal static List<Guid>? ParseIds(string? csv)
         {
             if (string.IsNullOrWhiteSpace(csv))
             {

@@ -171,6 +171,7 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
             canPostGoodsIssue={can.postGoodsIssue}
             permissions={can}
             canViewAll={role === "admin" || role === "cost-controller" || role === "fnb-director" || role === "finance-manager"}
+            isAdmin={role === "admin"}
             initialSearch={liveSearch}
             initialHealth={liveHealth}
             onNavigate={onNavigate}
