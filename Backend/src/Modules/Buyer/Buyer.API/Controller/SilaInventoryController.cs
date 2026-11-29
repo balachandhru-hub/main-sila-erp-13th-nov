@@ -5,6 +5,7 @@ using Buyer.Application.Features.Commands.DeleteSilaMaterialConversion;
 using Buyer.Application.Features.Commands.SetSilaLocationMaterials;
 using Buyer.Application.Features.Commands.SetSilaLocationUsers;
 using Buyer.Application.Features.Commands.UpdateSilaLocation;
+using Buyer.Application.Features.Commands.SetSilaMaterialLocations;
 using Buyer.Application.Features.Commands.UpdateSilaMaterialInventory;
 using Buyer.Application.Features.Commands.UpsertSilaMaterialConversion;
 using Buyer.Application.Features.Queries.GetMySilaLocations;
@@ -16,6 +17,7 @@ using Buyer.Application.Features.Queries.GetSilaLiveInventoryDetail;
 using Buyer.Application.Features.Queries.GetSilaLocationMaterials;
 using Buyer.Application.Features.Queries.GetSilaLocations;
 using Buyer.Application.Features.Queries.GetSilaLocationUsers;
+using Buyer.Application.Features.Queries.GetSilaMaterialLocations;
 using Buyer.Application.Features.Queries.GetSilaMaterials;
 using Buyer.Application.Features.Queries.GetSilaPendingOutletRequirements;
 using Buyer.Application.Features.Shared;
@@ -279,6 +281,43 @@ namespace Buyer.API.Controllers
             });
             _logger.LogDebug($"Material inventory fields updated. MaterialId: {materialId}");
             return Ok(Success(materialId, "Material updated."));
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/{materialId}/locations")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialLocations")]
+        [SwaggerResponse(200, type: typeof(List<SilaMaterialLocationDto>))]
+        public async Task<IActionResult> MaterialLocations([FromRoute] Guid materialId)
+        {
+            _logger.LogDebug($"Fetching material storage locations. MaterialId: {materialId}");
+            List<SilaMaterialLocationDto> result = await _mediator.Send(new GetSilaMaterialLocationsQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                MaterialId = materialId
+            });
+            _logger.LogDebug($"Material storage locations fetched. Count: {result.Count}");
+            return Ok(result);
+        }
+
+        [HttpPut]
+        [Route("api/v1/buyer/sila/materials/{materialId}/locations")]
+        [ApiAuthorization(Name = "MANAGE_SILA_LOCATION")]
+        [SwaggerOperation("SetSilaMaterialLocations")]
+        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
+        public async Task<IActionResult> SetMaterialLocations([FromRoute] Guid materialId, [FromBody] SilaMaterialStockingWriteDto request)
+        {
+            _logger.LogDebug($"Saving material storage locations. MaterialId: {materialId}, Locations: {request.LocationIds?.Count}");
+            int changed = await _mediator.Send(new SetSilaMaterialLocationsCommand
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                MaterialId = materialId,
+                Request = request
+            });
+            _logger.LogDebug($"Material storage locations saved. MaterialId: {materialId}, Changed: {changed}");
+            return Ok(Success(materialId, "Plants and storage locations saved."));
         }
 
         [HttpPut]

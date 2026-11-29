@@ -18,7 +18,7 @@ assert.match(live, /getPendingOutletRequirements/);
 assert.match(live, /SilaPendingRequirementsPanel/);
 assert.match(cc, /New Transfer/);
 // New Transfer allows plant-to-plant (301); weekly-bucket panel still forces same-plant 311.
-assert.doesNotMatch(live + cc, /createTransfer\(\{[\s\S]*?requireSamePlant:\s*true/);
+assert.doesNotMatch(live + cc + read("SilaItoModal.tsx"), /createTransfer\(\{[\s\S]*?requireSamePlant:\s*true/);
 assert.match(live, /Quick ITO/);
 assert.match(live, /transferFromId|liv-transfer-source/);
 

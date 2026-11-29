@@ -16,6 +16,8 @@ namespace Buyer.Domain.Dtos
         public int PriceChanges { get; set; }
         /// <summary>UOM conversions added or updated.</summary>
         public int Conversions { get; set; }
+        /// <summary>Material / storage location assignments the import adds (or reactivates).</summary>
+        public int LocationAssignments { get; set; }
         /// <summary>Messages that concern the whole file, e.g. a missing approval flow.</summary>
         public List<string> FileErrors { get; set; } = new();
         /// <summary>Invalid rows first, then the others; at most 500.</summary>

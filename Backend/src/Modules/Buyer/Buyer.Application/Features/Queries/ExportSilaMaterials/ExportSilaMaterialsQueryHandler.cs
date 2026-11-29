@@ -1,4 +1,5 @@
 using Buyer.Application.Features.Shared;
+using Buyer.Domain.Dtos;
 using Buyer.Domain.Entities;
 using MaterialEntity = Buyer.Domain.Entities.ItemBuyerMaster;
 using Buyer.Infrastructure.Contracts.IRepository;
@@ -67,7 +68,9 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
             List<MaterialEntity> materials = await query.OrderBy(x => x.MaterialCode).ToListAsync(cancellationToken);
             Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(
                 _repository, materials.Select(x => x.Id), cancellationToken);
-            byte[] file = SilaMaterialExcel.Build(materials, conversions);
+            Dictionary<Guid, List<SilaMaterialLocationDto>> stocking = await SilaMaterialStocking.GetStockingAsync(
+                _repository, buyer.Id, materials.Select(x => x.Id), cancellationToken);
+            byte[] file = SilaMaterialExcel.Build(materials, conversions, stocking);
 
             _logger.LogInfo($"Materials exported. Rows: {materials.Count}, BuyerId: {buyer.Id}");
             return file;

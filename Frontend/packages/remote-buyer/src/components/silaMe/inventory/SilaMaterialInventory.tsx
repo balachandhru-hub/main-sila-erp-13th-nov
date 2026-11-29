@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { EmptyState, Loader, PageHeader } from "@vosox/shared-ui";
 import { getMaterialsPage, SILA_PRICE_STATUSES, type SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
 import SilaMaterialDialog from "./SilaMaterialDialog";
+import SilaMaterialLocationsDialog from "./SilaMaterialLocationsDialog";
 import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
@@ -31,6 +32,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<SilaMaterial | null>(null);
+  const [locating, setLocating] = useState<SilaMaterial | null>(null);
 
   // Searches on the server, shortly after the user stops typing.
   useEffect(() => {
@@ -55,6 +57,11 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   const closeDialog = useCallback(() => setEditing(null), []);
+  const closeLocations = useCallback(() => setLocating(null), []);
+  const afterLocations = useCallback(() => {
+    setLocating(null);
+    reload();
+  }, [reload]);
   const afterSave = useCallback(() => {
     setEditing(null);
     reload();
@@ -70,7 +77,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
       <PageHeader
         className="pud-page-header"
         title="Material Master"
-        description="Item Master materials with their inventory controls, approved unit price and UOM conversions. Price changes go through approval."
+        description="Item Master materials with their inventory controls, approved unit price and UOM conversions. Price changes go through approval. In Excel, Plant and StorageLocation take semicolon separated codes (1050;1060, FJ01;FL01)."
       />
 
       <section className="sila-card">
@@ -149,6 +156,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                   <th scope="col">Price status</th>
                   <th scope="col">Barcode</th>
                   <th scope="col">Inventory</th>
+                  <th scope="col">Plant / Storage location</th>
                   <th scope="col">Conversions</th>
                   <th scope="col">Valuation</th>
                   <th scope="col">Source</th>
@@ -190,6 +198,23 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                       {material.expiryManaged && <span className="sinv-sub">Shelf life {material.shelfLifeDays ?? "—"} days</span>}
                     </td>
                     <td>
+                      {(material.storageLocations ?? []).length === 0 ? (
+                        "—"
+                      ) : (
+                        <>
+                          <span className="sinv-sub">Plant {(material.plants ?? []).join(", ")}</span>
+                          <span className="sinv-chips">
+                            {(material.storageLocations ?? []).slice(0, 6).map((location) => (
+                              <span key={location.locationId} className="sinv-chip" title={`${location.locationName} (${location.plantCode})`}>{location.locationCode}</span>
+                            ))}
+                            {(material.storageLocations ?? []).length > 6 && (
+                              <span className="sinv-chip">+{(material.storageLocations ?? []).length - 6}</span>
+                            )}
+                          </span>
+                        </>
+                      )}
+                    </td>
+                    <td>
                       {material.conversions.length === 0
                         ? "—"
                         : material.conversions.map((conversion) => (
@@ -229,6 +254,16 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                             Edit
                           </button>
                         )}
+                        {canManage && material.isInventoryItem && (
+                          <button
+                            type="button"
+                            className="sila-btn sila-btn--secondary sila-btn--sm"
+                            aria-label={`Plants and storage locations of ${material.materialCode}`}
+                            onClick={() => setLocating(material)}
+                          >
+                            Plants &amp; locations
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -264,6 +299,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
 
       {canManageMasterData && <SilaMaterialErpPullPanel onPulled={reload} />}
 
+      {locating && <SilaMaterialLocationsDialog material={locating} onClose={closeLocations} onSaved={afterLocations} />}
       {editing && <SilaMaterialDialog material={editing} onClose={closeDialog} onSaved={afterSave} />}
       {pricing && (
         <SilaMaterialPricePanel

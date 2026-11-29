@@ -49,5 +49,11 @@ namespace Buyer.Domain.Dtos
         public string? Category { get; set; }
         public string? AlternateUom { get; set; }
         public string? OrderUom { get; set; }
+
+        /// <summary>Plant codes (distinct) of the storage locations the material is stocked at.</summary>
+        public List<string> Plants { get; set; } = new();
+
+        /// <summary>Storage locations the material is stocked at, active rows only.</summary>
+        public List<SilaMaterialLocationDto> StorageLocations { get; set; } = new();
     }
 }

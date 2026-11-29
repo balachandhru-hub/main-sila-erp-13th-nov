@@ -20,6 +20,7 @@ import {
   Wallet,
   Wine,
   X,
+  Zap,
 } from "lucide-react";
 import { EmptyState, Loader, toastService } from "@vosox/shared-ui";
 import {
@@ -35,7 +36,7 @@ import {
   type SilaLocation,
   type SilaProductClass,
 } from "../../../api/silaMe/silaInventoryApi";
-import { createTransfer } from "../../../api/silaMe/silaMovementsApi";
+import SilaItoModal, { type ItoPreset } from "./SilaItoModal";
 import SilaBarcodeScanDialog from "./SilaBarcodeScanDialog";
 import SilaVisionAiModal from "./SilaVisionAiModal";
 import {
@@ -95,10 +96,6 @@ const statusOf = (row: SilaLiveInventoryRow) => {
 
 const parOf = (row: SilaLiveInventoryRow): number | null => row.parLevel ?? row.reorderPoint ?? null;
 
-interface TransferLine {
-  materialId: string;
-  qty: string;
-}
 
 export interface SilaInventoryCommandCenterProps {
   stockLocations: SilaLocation[];
@@ -184,10 +181,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
   const [visionOpen, setVisionOpen] = useState(false);
   const [visionMaterialId, setVisionMaterialId] = useState<string | null>(null);
   const [visionFile, setVisionFile] = useState<File | null>(null);
-  const [transferOpen, setTransferOpen] = useState(false);
-  const [transferTo, setTransferTo] = useState("");
-  const [transferLines, setTransferLines] = useState<TransferLine[]>([]);
-  const [transferBusy, setTransferBusy] = useState(false);
+  const [ito, setIto] = useState<ItoPreset | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [visionNotes, setVisionNotes] = useState<Record<string, string>>({});
   const [posting, setPosting] = useState(false);
@@ -208,7 +202,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
       }
       if (event.key === "Escape") {
         setDrawerId(null);
-        setTransferOpen(false);
+        setIto(null);
         setScanOpen(false);
       }
     };
@@ -356,57 +350,9 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
     setScanTarget(code);
   };
 
-  const openTransfer = (materialId?: string) => {
+  const openIto = (preset: Partial<ItoPreset> = {}) => {
     if (!canTransfer) return;
-    setTransferLines(materialId ? [{ materialId, qty: "1" }] : []);
-    setTransferTo("");
-    setTransferOpen(true);
-  };
-
-  const transferDestination = stockLocations.find((location) => location.id === transferTo);
-  const transferMovement =
-    transferDestination && currentLocation
-      ? (transferDestination.plantCode ?? "").trim().toUpperCase() === (currentLocation.plantCode ?? "").trim().toUpperCase() &&
-        (currentLocation.plantCode ?? "").trim() !== ""
-        ? "311"
-        : "301"
-      : null;
-
-  const submitTransfer = async () => {
-    if (!canTransfer || !locationId || !transferTo) {
-      toastService.error("Choose the destination before creating the transfer.");
-      return;
-    }
-    const items = transferLines
-      .map((line) => ({ line, row: rows.find((row) => row.materialId === line.materialId), qty: Number(line.qty) }))
-      .filter((entry) => entry.row);
-    if (items.length === 0 || items.some((entry) => !(entry.qty > 0))) {
-      toastService.error("Add at least one item with a quantity above zero.");
-      return;
-    }
-    const over = items.find((entry) => entry.qty > (entry.row!.availableQty ?? entry.row!.onHandQty));
-    if (over) {
-      toastService.error(`${over.row!.materialCode}: only ${formatQty(over.row!.availableQty ?? over.row!.onHandQty)} available.`);
-      return;
-    }
-    setTransferBusy(true);
-    try {
-      await createTransfer({
-        fromLocationId: locationId,
-        toLocationId: transferTo,
-        reason: "Transfer from Live Inventory",
-        requiredBy: null,
-        addToLocation: true,
-        items: items.map((entry) => ({ materialId: entry.row!.materialId, quantity: entry.qty, uom: entry.row!.baseUom ?? null })),
-      });
-      toastService.success(`Transfer created for ${items.length} item(s) (SAP ${transferMovement ?? "311/301"}).`);
-      setTransferOpen(false);
-      onRefresh();
-    } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Could not create the transfer.");
-    } finally {
-      setTransferBusy(false);
-    }
+    setIto({ direction: "send", quick: false, ...preset });
   };
 
   const stockItems = home?.stockItems ?? 0;
@@ -447,9 +393,14 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
             <RefreshCw size={16} />
           </button>
           {canTransfer && (
-            <button type="button" className="lic-btn lic-btn--primary" onClick={() => openTransfer()} disabled={!locationId}>
-              <Plus size={16} /> New Transfer
-            </button>
+            <>
+              <button type="button" className="lic-btn lic-btn--ghost" onClick={() => openIto({ quick: true })} disabled={!locationId} data-testid="quick-ito-button">
+                <Zap size={16} /> Quick ITO
+              </button>
+              <button type="button" className="lic-btn lic-btn--primary" onClick={() => openIto()} disabled={!locationId}>
+                <Plus size={16} /> New Transfer
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -797,9 +748,14 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
                         <td className="is-num lic-mono">{value != null ? formatMoney(value, row.currency || "AED") : "—"}</td>
                         <td className="is-num" onClick={(event) => event.stopPropagation()}>
                           {canTransfer && (
-                            <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => openTransfer(row.materialId)}>
-                              <ArrowLeftRight size={13} /> Transfer
-                            </button>
+                            <span className="lic-row-actions">
+                              <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => openIto({ materialId: row.materialId })}>
+                                <ArrowLeftRight size={13} /> ITO
+                              </button>
+                              <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => openIto({ materialId: row.materialId, quick: true })}>
+                                <Zap size={13} /> Quick
+                              </button>
+                            </span>
                           )}
                         </td>
                       </tr>
@@ -830,9 +786,9 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
           canPostGoodsIssue={canPostGoodsIssue}
           canRequestPurchase={canRequestPurchase}
           onClose={() => setDrawerId(null)}
-          onTransfer={() => {
+          onIto={(preset) => {
             setDrawerId(null);
-            openTransfer(drawerRow.materialId);
+            openIto({ ...preset, materialId: drawerRow.materialId });
           }}
           onCount={() => {
             setDrawerId(null);
@@ -848,83 +804,19 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
         />
       )}
 
-      {transferOpen && (
-        <div className="lic-modal-backdrop" role="presentation" onClick={() => setTransferOpen(false)}>
-          <div className="lic-modal lic-modal--transfer" role="dialog" aria-modal="true" aria-label="New Transfer" data-testid="transfer-modal" onClick={(event) => event.stopPropagation()}>
-            <header className="lic-modal__head">
-              <div>
-                <h2>New Transfer</h2>
-                <p>SAP movement {transferMovement ?? "311 / 301"} · from {currentLocation?.locationName ?? "your outlet"}</p>
-              </div>
-              <button type="button" className="lic-icon-btn" onClick={() => setTransferOpen(false)} aria-label="Close transfer">
-                <X size={18} />
-              </button>
-            </header>
-            <label className="lic-field">
-              <span>Destination</span>
-              <select value={transferTo} onChange={(event) => setTransferTo(event.target.value)}>
-                <option value="">Select destination</option>
-                {stockLocations
-                  .filter((location) => location.id !== locationId)
-                  .map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.locationCode} · {location.locationName}
-                      {location.plantCode ? ` · Plant ${location.plantCode}` : ""}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <div className="lic-transfer-lines">
-              {transferLines.map((line, index) => {
-                const row = rows.find((entry) => entry.materialId === line.materialId);
-                return (
-                  <div key={line.materialId} className="lic-transfer-line">
-                    <div>
-                      <strong>{row?.description ?? line.materialId}</strong>
-                      <small className="lic-mono">{row?.materialCode} · {formatQty(row?.availableQty ?? row?.onHandQty ?? 0)} {row?.baseUom} available</small>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={line.qty}
-                      aria-label={`Quantity for ${row?.materialCode}`}
-                      onChange={(event) => setTransferLines((current) => current.map((entry, i) => (i === index ? { ...entry, qty: event.target.value } : entry)))}
-                    />
-                    <button type="button" className="lic-icon-btn" aria-label="Remove line" onClick={() => setTransferLines((current) => current.filter((_, i) => i !== index))}>
-                      <X size={15} />
-                    </button>
-                  </div>
-                );
-              })}
-              <label className="lic-field">
-                <span>Add item</span>
-                <select
-                  value=""
-                  onChange={(event) => {
-                    const id = event.target.value;
-                    if (id && !transferLines.some((line) => line.materialId === id)) setTransferLines((current) => [...current, { materialId: id, qty: "1" }]);
-                  }}
-                >
-                  <option value="">Choose from the loaded items</option>
-                  {rows
-                    .filter((row) => (row.availableQty ?? row.onHandQty) > 0 && !transferLines.some((line) => line.materialId === row.materialId))
-                    .map((row) => (
-                      <option key={row.materialId} value={row.materialId}>
-                        {row.materialCode} · {row.description}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </div>
-            <footer className="lic-modal__foot">
-              <button type="button" className="lic-btn lic-btn--ghost" onClick={() => setTransferOpen(false)}>Cancel</button>
-              <button type="button" className="lic-btn lic-btn--primary" disabled={transferBusy || !transferTo || transferLines.length === 0} onClick={submitTransfer}>
-                {transferBusy ? "Creating…" : "Create transfer"}
-              </button>
-            </footer>
-          </div>
-        </div>
+      {ito && (
+        <SilaItoModal
+          preset={ito}
+          locationId={locationId}
+          currentLocation={currentLocation}
+          stockLocations={stockLocations}
+          rows={rows}
+          onClose={() => setIto(null)}
+          onCreated={() => {
+            setIto(null);
+            onRefresh();
+          }}
+        />
       )}
 
       <SilaBarcodeScanDialog open={scanOpen} onClose={() => setScanOpen(false)} onCode={onScanned} />
@@ -952,7 +844,7 @@ interface MaterialDrawerProps {
   canPostGoodsIssue: boolean;
   canRequestPurchase: boolean;
   onClose: () => void;
-  onTransfer: () => void;
+  onIto: (preset: Pick<ItoPreset, "direction" | "quick" | "counterpartyId">) => void;
   onCount: () => void;
   onVision: () => void;
   onOpenMaterial: () => void;
@@ -966,7 +858,7 @@ const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   canManageCount,
   canPostGoodsIssue,
   onClose,
-  onTransfer,
+  onIto,
   onCount,
   onVision,
   onOpenMaterial,
@@ -998,6 +890,9 @@ const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
   const open = openBottleStats(row, available);
   const value = stockValueOf(row);
   const recipes = detail?.linkedRecipes ?? [];
+  const otherLocations = (detail?.locations ?? [])
+    .filter((location) => location.locationId !== locationId && (location.availableQty ?? location.onHandQty) > 0)
+    .sort((a, b) => (b.availableQty ?? b.onHandQty) - (a.availableQty ?? a.onHandQty));
   const bottle = isBottleItem(row);
 
   return (
@@ -1054,6 +949,44 @@ const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
           )}
         </section>
 
+        {canTransfer && (
+          <section className="lic-drawer__section" data-testid="drawer-source-locations">
+            <h3>Stock at other locations</h3>
+            {detailFailed ? (
+              <small role="alert">Could not load the other locations.</small>
+            ) : detail == null ? (
+              <small>Loading…</small>
+            ) : otherLocations.length === 0 ? (
+              <small>No other location holds this item.</small>
+            ) : (
+              <ul className="lic-drawer__locations">
+                {otherLocations.slice(0, 12).map((location) => {
+                  const qty = location.availableQty ?? location.onHandQty;
+                  const sameProperty = detail.locations.some((entry) => entry.locationId === locationId && entry.propertyId === location.propertyId);
+                  return (
+                    <li key={location.locationId}>
+                      <span>
+                        <strong>{location.locationCode} · {location.locationName}</strong>
+                        <small className="lic-mono">{formatQty(qty)} {row.baseUom} available{location.propertyCode ? ` · Plant ${location.propertyCode}` : ""}</small>
+                      </span>
+                      <span className="lic-inline-actions">
+                        <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: false, counterpartyId: location.locationId })}>
+                          Request ITO
+                        </button>
+                        {sameProperty && (
+                          <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: true, counterpartyId: location.locationId })}>
+                            <Zap size={13} /> Quick
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
         <section className="lic-drawer__section">
           <h3>Movement ledger</h3>
           {ledgerError ? (
@@ -1083,7 +1016,11 @@ const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
             <button type="button" className="lic-btn lic-btn--ghost" onClick={() => onNavigate?.("silaGoodsIssue")}>Goods Issue (Z01)</button>
           )}
           {canTransfer && (
-            <button type="button" className="lic-btn lic-btn--primary" onClick={onTransfer}><ArrowLeftRight size={15} /> Transfer Stock</button>
+            <>
+              <button type="button" className="lic-btn lic-btn--primary" onClick={() => onIto({ direction: "send", quick: false })}><ArrowLeftRight size={15} /> Send ITO</button>
+              <button type="button" className="lic-btn lic-btn--soft" onClick={() => onIto({ direction: "request", quick: false })}>Request ITO</button>
+              <button type="button" className="lic-btn lic-btn--soft" onClick={() => onIto({ direction: "send", quick: true })}><Zap size={15} /> Quick ITO</button>
+            </>
           )}
           {canManageCount && <button type="button" className="lic-btn lic-btn--ghost" onClick={onCount}>Count</button>}
           {bottle && <button type="button" className="lic-btn lic-btn--vision" onClick={onVision}><ScanEye size={15} /> Vision AI</button>}
