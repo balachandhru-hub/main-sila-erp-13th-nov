@@ -369,7 +369,8 @@ namespace Buyer.Application.Features.Shared
         private static string Snapshot(ItemBuyerMaster material)
         {
             return string.Join("|", material.Barcode, material.IsInventoryItem, material.InventoryType, material.BatchManaged, material.ExpiryManaged,
-                material.ShelfLifeDays, material.SerialManaged, material.StandardPrice, material.MovingAveragePrice, material.ProductCategory, material.ProductType);
+                material.ShelfLifeDays, material.SerialManaged, material.StandardPrice, material.MovingAveragePrice, material.ProductCategory, material.ProductType,
+                material.MaterialGroupDescription, material.ProductTypeDescription, material.ProductCategoryDescription);
         }
     }
 }

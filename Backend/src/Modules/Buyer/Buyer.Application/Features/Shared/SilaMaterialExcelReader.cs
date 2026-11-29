@@ -57,7 +57,10 @@ namespace Buyer.Application.Features.Shared
                     StandardPrice = Number(cells, columns, "STANDARDPRICE", row.Errors),
                     MovingAveragePrice = Number(cells, columns, "MOVINGAVERAGEPRICE", row.Errors),
                     ProductCategory = Text(cells, columns, "PRODUCTCATEGORY"),
-                    ProductType = Text(cells, columns, "PRODUCTTYPE")
+                    ProductType = Text(cells, columns, "PRODUCTTYPE"),
+                    MaterialGroupDescription = Text(cells, columns, "MATERIALGROUPDESCRIPTION"),
+                    ProductTypeDescription = Text(cells, columns, "PRODUCTTYPEDESCRIPTION"),
+                    ProductCategoryDescription = Text(cells, columns, "PRODUCTCATEGORYDESCRIPTION")
                 };
                 row.NewUnitPrice = Number(cells, columns, "NEWUNITPRICE", row.Errors);
                 row.Currency = Text(cells, columns, "CURRENCY")?.ToUpperInvariant();

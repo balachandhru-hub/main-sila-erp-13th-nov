@@ -22,5 +22,9 @@ namespace Buyer.Domain.Dtos
         public string? ProductCategory { get; set; }
         /// <summary>Product Type (ERP code or a type such as Spirits). Empty keeps the current value.</summary>
         public string? ProductType { get; set; }
+        /// <summary>Descriptions of the three codes. Empty keeps the current value.</summary>
+        public string? MaterialGroupDescription { get; set; }
+        public string? ProductTypeDescription { get; set; }
+        public string? ProductCategoryDescription { get; set; }
     }
 }

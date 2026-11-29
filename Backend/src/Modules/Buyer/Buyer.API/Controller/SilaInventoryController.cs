@@ -18,6 +18,7 @@ using Buyer.Application.Features.Queries.GetSilaLocationMaterials;
 using Buyer.Application.Features.Queries.GetSilaLocations;
 using Buyer.Application.Features.Queries.GetSilaLocationUsers;
 using Buyer.Application.Features.Queries.GetSilaMaterialLocations;
+using Buyer.Application.Features.Queries.GetSilaMaterialFacets;
 using Buyer.Application.Features.Queries.GetSilaMaterials;
 using Buyer.Application.Features.Queries.GetSilaPendingOutletRequirements;
 using Buyer.Application.Features.Shared;
@@ -246,6 +247,9 @@ namespace Buyer.API.Controllers
             [FromQuery] string? search,
             [FromQuery] bool inventoryOnly = false,
             [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
             [FromQuery] int index = 0,
             [FromQuery] int limit = 50)
         {
@@ -256,10 +260,39 @@ namespace Buyer.API.Controllers
                 Search = search,
                 InventoryOnly = inventoryOnly,
                 PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
                 Index = index,
                 Limit = limit
             });
             _logger.LogDebug($"Inventory materials fetched. Count: {result.Count}");
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/facets")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialFacets")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialFacetsDto))]
+        public async Task<IActionResult> MaterialFacets(
+            [FromQuery] string? search,
+            [FromQuery] bool inventoryOnly = false,
+            [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null)
+        {
+            SilaMaterialFacetsDto result = await _mediator.Send(new GetSilaMaterialFacetsQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Search = search,
+                InventoryOnly = inventoryOnly,
+                PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup
+            });
             return Ok(result);
         }
 

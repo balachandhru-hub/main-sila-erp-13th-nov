@@ -22,7 +22,8 @@ namespace Buyer.Application.Features.Shared
         {
             "MaterialCode", "Description", "BaseUom", "Barcode", "InventoryItem", "InventoryType", "BatchManaged", "ExpiryManaged",
             "ShelfLifeDays", "SerialManaged", "StandardPrice", "MovingAveragePrice", "ApprovedUnitPrice", "NewUnitPrice", "Currency",
-            "PriceUom", "EffectiveFrom", "PriceReason", "Plant", "StorageLocation", "ProductCategory", "ProductType"
+            "PriceUom", "EffectiveFrom", "PriceReason", "Plant", "StorageLocation", "ProductCategory", "ProductType",
+            "MaterialGroup", "MaterialGroupDescription", "ProductTypeDescription", "ProductCategoryDescription"
         };
 
         public static readonly string[] ConversionColumns = { "MaterialCode", "FromUom", "Factor", "ToUom" };
@@ -55,6 +56,10 @@ namespace Buyer.Application.Features.Shared
                 sheet.Cell(row, 15).Value = material.Currency ?? string.Empty;
                 sheet.Cell(row, 21).Value = material.ProductCategory ?? string.Empty;
                 sheet.Cell(row, 22).Value = material.ProductType ?? string.Empty;
+                sheet.Cell(row, 23).Value = material.MaterialGroup ?? string.Empty;
+                sheet.Cell(row, 24).Value = material.MaterialGroupDescription ?? string.Empty;
+                sheet.Cell(row, 25).Value = material.ProductTypeDescription ?? SilaProductClassifier.DescribeType(material.ProductType) ?? string.Empty;
+                sheet.Cell(row, 26).Value = material.ProductCategoryDescription ?? string.Empty;
                 if (stocking != null && stocking.TryGetValue(material.Id, out List<SilaMaterialLocationDto>? locations))
                 {
                     sheet.Cell(row, 19).Value = SilaMaterialStocking.JoinList(locations.Select(x => x.PlantCode));

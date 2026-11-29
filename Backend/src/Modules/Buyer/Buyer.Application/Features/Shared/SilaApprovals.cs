@@ -203,6 +203,81 @@ namespace Buyer.Application.Features.Shared
             return new ApprovalDecision { Outcome = last ? OUTCOME_APPROVED : OUTCOME_PENDING, Level = current.Order };
         }
 
+        /// <summary>
+        /// Hands the current pending level of a document to another approver. Only that approver (or the administrator)
+        /// may do it; the new approver gets the task and the previous one loses it. The caller saves.
+        /// </summary>
+        public static async Task<SilaApprovalStep> ReassignAsync(
+            IRepositoryWrapper repository,
+            ILoggerManager logger,
+            Guid buyerId,
+            string referenceType,
+            Guid referenceId,
+            Guid actingUserId,
+            bool administrator,
+            Guid newApproverId,
+            string documentNumber,
+            CancellationToken cancellationToken)
+        {
+            List<SilaApprovalStep> pending = await repository.SilaApprovalStep
+                .FindByCondition(x => x.BuyerId == buyerId && x.ReferenceType == referenceType && x.ReferenceId == referenceId
+                    && x.IsActive && x.Status == Common.SILA_APPROVAL_PENDING)
+                .OrderByDescending(x => x.Version)
+                .ThenBy(x => x.Order)
+                .ToListAsync(cancellationToken);
+            int version = pending.FirstOrDefault()?.Version ?? 0;
+            SilaApprovalStep? current = pending.Where(x => x.Version == version).OrderBy(x => x.Order).FirstOrDefault();
+            if (current == null)
+            {
+                logger.LogError($"Nothing to reassign. ReferenceType: {referenceType}, ReferenceId: {referenceId}");
+                throw new BadRequestCustomException("Nothing is waiting for approval.", "This document has no pending approval.");
+            }
+
+            if (current.UserId != actingUserId && !administrator)
+            {
+                logger.LogError($"Reassign by a non-approver. ReferenceId: {referenceId}, UserId: {actingUserId}");
+                throw new ForBiddenCustomException("You are not the current approver.", "Only the current approver can hand the approval to someone else.");
+            }
+
+            if (newApproverId == Guid.Empty || newApproverId == current.UserId)
+            {
+                throw new BadRequestCustomException("Pick another approver.", "The approval is already assigned to this user.");
+            }
+
+            List<Guid> candidates = await CandidateApproverIdsAsync(repository, buyerId, current.ApprovalType, cancellationToken);
+            if (!candidates.Contains(newApproverId))
+            {
+                logger.LogError($"Reassign to a user outside the approval flows. ReferenceId: {referenceId}, NewApproverId: {newApproverId}");
+                throw new BadRequestCustomException("That user is not an approver for this type.", "Choose a user of an approval flow of the same type.");
+            }
+
+            await SilaOperations.CompleteApprovalStepAsync(repository, current, actingUserId, cancellationToken);
+            current.UserId = newApproverId;
+            repository.SilaApprovalStep.Update(current);
+            await SilaOperations.OnApprovalStepAsync(repository, current, documentNumber, cancellationToken);
+            return current;
+        }
+
+        /// <summary>Users of the active approval flows of the type, the pool a level can be reassigned to.</summary>
+        public static async Task<List<Guid>> CandidateApproverIdsAsync(
+            IRepositoryWrapper repository, Guid buyerId, string approvalType, CancellationToken cancellationToken)
+        {
+            List<Guid> flowIds = await repository.MasterApprovalFlow
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && x.Type != null && x.Type.ToUpper() == approvalType)
+                .Select(x => x.Id)
+                .ToListAsync(cancellationToken);
+            if (flowIds.Count == 0)
+            {
+                return new List<Guid>();
+            }
+
+            return await repository.ApprovalFlowUserMapping
+                .FindByCondition(x => flowIds.Contains(x.ApprovalFlowId) && x.IsActive)
+                .Select(x => x.UserId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+        }
+
         /// <summary>Ids of the documents of the type whose current pending level is the user's.</summary>
         public static async Task<List<Guid>> PendingForUserAsync(
             IRepositoryWrapper repository, Guid buyerId, string referenceType, Guid userId, CancellationToken cancellationToken, bool administrator = false)

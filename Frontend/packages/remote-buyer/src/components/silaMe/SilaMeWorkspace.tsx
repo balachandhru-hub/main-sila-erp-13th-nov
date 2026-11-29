@@ -40,6 +40,7 @@ import "./recipes/SilaRecipeStudioProto.css";
 import "./recipes/SilaStudioProtoTheme.css";
 import "./SilaMeWorkspace.css";
 import "./SilaProtoSkin.css";
+import "./SilaSetupSkin.css";
 
 interface SilaMeWorkspaceProps {
   navKey: SilaMeNavKey;
@@ -49,6 +50,23 @@ interface SilaMeWorkspaceProps {
   /** Opens another SILA ME screen or navigation route (e.g. 'models'). */
   onNavigate: (key: any) => void;
 }
+
+/** Setup screens that get the command center look (header, cards, buttons, ledger tables). */
+const SETUP_SCREENS: ReadonlySet<string> = new Set([
+  "silaLocations",
+  "silaMaterials",
+  "silaRecipeMasterData",
+  "silaSuppliers",
+  "silaCompanyCodes",
+  "silaPoImport",
+  "silaQuickTransferPolicy",
+  "silaUserPoDefaults",
+  "silaOcrSettings",
+  "silaApprovalFlows",
+  "silaMeTracker",
+  "silaPriceApprovals",
+  "silaAuditLog",
+]);
 
 /**
  * The SILA ME (hospitality add-on) screens. The role decides which actions a screen offers (silaMePermissions);
@@ -290,10 +308,12 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
   const hasOwnPrototypeShell =
     navKey === "silaRecipes" || navKey === "silaRecipeDashboard" || navKey.startsWith("silaMenu");
 
+  const isSetupScreen = SETUP_SCREENS.has(navKey);
+
   return (
     <div className="sila-workspace-container">
       <div className="sila-workspace-body">
-        {hasOwnPrototypeShell ? content : <div className="rsp-page rsp-skin">{content}</div>}
+        {hasOwnPrototypeShell ? content : <div className={`rsp-page rsp-skin${isSetupScreen ? " lic-setup" : ""}`}>{content}</div>}
       </div>
     </div>
   );

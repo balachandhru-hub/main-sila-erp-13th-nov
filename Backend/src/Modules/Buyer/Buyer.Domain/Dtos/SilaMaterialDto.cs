@@ -45,6 +45,15 @@ namespace Buyer.Domain.Dtos
         /// <summary>Hospitality Product Category (ERP value or predicted from the name).</summary>
         public string? ProductCategory { get; set; }
 
+        /// <summary>Description of the material group code.</summary>
+        public string? MaterialGroupDescription { get; set; }
+
+        /// <summary>Description of the product type code (ERP text or the standard SAP name).</summary>
+        public string? ProductTypeDescription { get; set; }
+
+        /// <summary>Description of the product category code.</summary>
+        public string? ProductCategoryDescription { get; set; }
+
         /// <summary>Product Type (ERP value or predicted from the name); same as MaterialType.</summary>
         public string? ProductType { get; set; }
 

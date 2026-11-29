@@ -33,6 +33,23 @@ namespace Buyer.Application.Features.Shared
             @"\b(food|meat|beef|lamb|chicken|poultry|fish|seafood|shrimp|prawn|vegetable|fruit|dairy|milk|cheese|butter|cream|egg|flour|rice|pasta|bread|bakery|sugar|salt|spice|herb|oil|sauce|chocolate|dessert|grocery|frozen|fresh|dry)\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Dictionary<string, string> SapTypeNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["FERT"] = "Finished product",
+            ["HAWA"] = "Trading goods",
+            ["ROH"] = "Raw material",
+            ["HALB"] = "Semi-finished product",
+            ["VERP"] = "Packaging",
+            ["NLAG"] = "Non-stock material",
+            ["DIEN"] = "Service"
+        };
+
+        /// <summary>The standard SAP name of a product type code; null for custom codes the ERP describes itself.</summary>
+        public static string? DescribeType(string? code)
+        {
+            return !string.IsNullOrWhiteSpace(code) && SapTypeNames.TryGetValue(code.Trim(), out string? name) ? name : null;
+        }
+
         public static string Infer(MaterialEntity material, string? storeCategory, string? locationName)
         {
             string text = string.Join(' ', new[] { material.ProductCategory, material.MaterialGroup, material.ProductType, material.Description, material.ValuationClass }
