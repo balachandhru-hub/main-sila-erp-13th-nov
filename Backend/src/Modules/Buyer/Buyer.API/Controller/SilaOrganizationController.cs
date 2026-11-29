@@ -3,6 +3,7 @@ using Buyer.Domain.Dtos;
 using Microsoft.AspNetCore.Mvc;
 using SharedKernel.Attributes;
 using SharedKernel.Controllers;
+using SharedKernel.Dto;
 using SharedKernel.LoggerServices;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -39,6 +40,17 @@ namespace Buyer.API.Controllers
         [SwaggerResponse(200, type: typeof(SilaLocationTypeTemplateDto))]
         public async Task<IActionResult> UpdateLocationType([FromRoute] string code, [FromBody] SilaLocationTypeTemplateDto request, CancellationToken cancellationToken)
             => Ok(await _service.UpdateLocationTypeAsync(GetOrganizationId(), code, request, cancellationToken));
+
+        [HttpPost]
+        [Route("api/v1/buyer/sila/locations/{locationId}/activate")]
+        [ApiAuthorization(Name = "MANAGE_SILA_LOCATION")]
+        [SwaggerOperation("ActivateSilaLocation")]
+        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
+        public async Task<IActionResult> ActivateLocation([FromRoute] Guid locationId, CancellationToken cancellationToken)
+        {
+            await _service.ActivateLocationAsync(GetOrganizationId(), locationId, cancellationToken);
+            return Ok(new SuccessResponseDto { Id = locationId.ToString(), StatusCode = 200, Message = "Success", Description = "Location activated." });
+        }
 
         [HttpGet]
         [Route("api/v1/buyer/sila/location-lookups/{kind}")]

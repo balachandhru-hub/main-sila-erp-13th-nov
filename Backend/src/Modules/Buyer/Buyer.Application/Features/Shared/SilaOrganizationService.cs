@@ -24,6 +24,7 @@ namespace Buyer.Application.Features.Shared
         Task<SilaPlantDto> CreatePlantAsync(Guid organizationId, Guid userId, Guid companyCodeId, SilaPlantWriteDto request, CancellationToken cancellationToken);
         Task<SilaPlantDto> UpdatePlantAsync(Guid organizationId, Guid userId, Guid plantId, SilaPlantWriteDto request, CancellationToken cancellationToken);
         Task<SilaPlantDto> SetPlantStatusAsync(Guid organizationId, Guid userId, Guid plantId, bool active, CancellationToken cancellationToken);
+        Task ActivateLocationAsync(Guid organizationId, Guid locationId, CancellationToken cancellationToken);
         Task<List<string>> GetPlantHistoryAsync(Guid organizationId, Guid plantId, CancellationToken cancellationToken);
         Task<List<string>> GetStorageLocationsAsync(Guid organizationId, Guid plantId, CancellationToken cancellationToken);
         Task<SilaOrganizationDefaultsDto> GetDefaultsAsync(Guid organizationId, SilaOrganizationDefaultsRequestDto request, CancellationToken cancellationToken);
@@ -366,6 +367,50 @@ namespace Buyer.Application.Features.Shared
             AddEvent(buyer.Id, plant.Id, active ? "ACTIVATED" : "DEACTIVATED", $"Plant {plant.PlantCode} {(active ? "activated" : "deactivated")}.", userId);
             await _repository.SaveAsync();
             return await ReadPlantAsync(buyer.Id, plant, cancellationToken);
+        }
+
+        public async Task ActivateLocationAsync(Guid organizationId, Guid locationId, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await GetBuyerAsync(organizationId);
+            InventoryLocation? location = await _repository.InventoryLocation
+                .FindFirstByConditionAsync(x => x.Id == locationId && x.BuyerId == buyer.Id);
+            if (location == null)
+            {
+                throw new NotFoundCustomException("Location not found.", "Select an inventory location of this organization.");
+            }
+
+            if (location.IsActive) return;
+
+            BuyerProperty? property = await _repository.BuyerProperty
+                .FindFirstByConditionAsync(x => x.Id == location.PropertyId && x.BuyerId == buyer.Id);
+            if (property == null)
+            {
+                throw new ConflictCustomException("The property is missing.", "Assign the location to an existing property before activating it.");
+            }
+
+            if (property.PlantId.HasValue)
+            {
+                SilaPlant? plant = await _repository.SilaPlant.FindFirstByConditionAsync(x => x.Id == property.PlantId.Value && x.BuyerId == buyer.Id);
+                if (plant != null && plant.Status != SilaPlantRules.STATUS_ACTIVE)
+                {
+                    throw new ConflictCustomException("The plant is inactive.", $"Activate plant {plant.PlantCode} before activating its locations.");
+                }
+            }
+
+            if (location.ParentLocationId.HasValue)
+            {
+                bool parentActive = await _repository.InventoryLocation
+                    .FindByCondition(x => x.Id == location.ParentLocationId.Value && x.BuyerId == buyer.Id && x.IsActive)
+                    .AnyAsync(cancellationToken);
+                if (!parentActive)
+                {
+                    throw new ConflictCustomException("The parent location is inactive.", "Activate the parent location first.");
+                }
+            }
+
+            location.IsActive = true;
+            _repository.InventoryLocation.Update(location);
+            await _repository.SaveAsync();
         }
 
         public async Task<List<string>> GetPlantHistoryAsync(Guid organizationId, Guid plantId, CancellationToken cancellationToken)
