@@ -131,9 +131,28 @@ namespace Buyer.Application.Features.Shared
             string? locationCostCenterFallback,
             CancellationToken cancellationToken)
         {
+            return (await ResolveDetailedAsync(
+                repository, buyerId, propertyId, plantCode, storageLocationCode, locationCostCenterFallback, cancellationToken)).CostCenter;
+        }
+
+        /// <summary>The same determination as <see cref="ResolveAsync"/>, with the rule that decided it (Location Master preview).</summary>
+        public static async Task<SilaGoodsIssueCostCenterResolution> ResolveDetailedAsync(
+            IRepositoryWrapper repository,
+            Guid buyerId,
+            Guid? propertyId,
+            string? plantCode,
+            string? storageLocationCode,
+            string? locationCostCenterFallback,
+            CancellationToken cancellationToken)
+        {
+            string? fallback = string.IsNullOrWhiteSpace(locationCostCenterFallback) ? null : locationCostCenterFallback.Trim();
+            SilaGoodsIssueCostCenterResolution Fallback() => fallback == null
+                ? new SilaGoodsIssueCostCenterResolution(null, SilaGoodsIssueCostCenterResolution.NONE, null)
+                : new SilaGoodsIssueCostCenterResolution(fallback, SilaGoodsIssueCostCenterResolution.LOCATION, null);
+
             if (propertyId == null && string.IsNullOrWhiteSpace(plantCode))
             {
-                return string.IsNullOrWhiteSpace(locationCostCenterFallback) ? null : locationCostCenterFallback.Trim();
+                return Fallback();
             }
 
             string plant = (plantCode ?? string.Empty).Trim().ToUpperInvariant();
@@ -152,17 +171,17 @@ namespace Buyer.Application.Features.Shared
                     && string.Equals(x.StorageLocationCode, storage, StringComparison.OrdinalIgnoreCase));
                 if (storageMatch != null)
                 {
-                    return storageMatch.CostCenter;
+                    return new SilaGoodsIssueCostCenterResolution(storageMatch.CostCenter, SilaGoodsIssueCostCenterResolution.STORAGE_MAPPING, storageMatch.Id);
                 }
             }
 
             GoodsIssueCostCenter? plantMatch = rows.FirstOrDefault(x => x.Scope == GoodsIssueCostCenter.SCOPE_PLANT);
             if (plantMatch != null)
             {
-                return plantMatch.CostCenter;
+                return new SilaGoodsIssueCostCenterResolution(plantMatch.CostCenter, SilaGoodsIssueCostCenterResolution.PLANT_MAPPING, plantMatch.Id);
             }
 
-            return string.IsNullOrWhiteSpace(locationCostCenterFallback) ? null : locationCostCenterFallback.Trim();
+            return Fallback();
         }
 
         private static async Task<(string Scope, string Storage, string CostCenter, BuyerProperty Property)> ValidateAsync(
@@ -250,5 +269,14 @@ namespace Buyer.Application.Features.Shared
                 DateUpdated = row.DateUpdated
             };
         }
+    }
+
+    /// <summary>The cost center Goods Issue resolved and the rule that decided it.</summary>
+    public record SilaGoodsIssueCostCenterResolution(string? CostCenter, string Source, Guid? MappingId)
+    {
+        public const string STORAGE_MAPPING = "STORAGE_MAPPING";
+        public const string PLANT_MAPPING = "PLANT_MAPPING";
+        public const string LOCATION = "LOCATION";
+        public const string NONE = "NONE";
     }
 }

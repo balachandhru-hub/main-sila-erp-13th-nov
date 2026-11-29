@@ -33,5 +33,44 @@ namespace Buyer.Domain.Dtos
 
         /// <summary>Null keeps the saved value (enabled for a new location).</summary>
         public bool? ConsumptionEnabled { get; set; }
+
+        // Location Master 2.0 - general information. Null keeps the saved value; an empty string clears it.
+        public string? ShortName { get; set; }
+        public string? LocationCategory { get; set; }
+        public string? BusinessUnit { get; set; }
+        public string? LocationManager { get; set; }
+        public string? ContactPerson { get; set; }
+        public string? ContactDetails { get; set; }
+        public string? Address { get; set; }
+        /// <summary>Time zone id, e.g. Asia/Dubai.</summary>
+        public string? TimeZone { get; set; }
+        public string? OperatingCalendar { get; set; }
+        /// <summary>HH:mm (24 hour) in the location time zone.</summary>
+        public string? OpeningTime { get; set; }
+        public string? ClosingTime { get; set; }
+        public DateTime? EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
+
+        // Organization assignment beyond company code / plant / storage location / cost and profit center.
+        public string? PurchasingOrganization { get; set; }
+        public string? PurchasingGroup { get; set; }
+        public string? Department { get; set; }
+        public string? ControllingArea { get; set; }
+        public string? ValuationArea { get; set; }
+        /// <summary>ISO 4217 code, e.g. AED.</summary>
+        public string? DefaultCurrency { get; set; }
+
+        // Capabilities. Null keeps the saved value; list a key in InheritCapabilities to clear an explicit value.
+        public bool? ReceivingEnabled { get; set; }
+        public bool? ProcurementEnabled { get; set; }
+        public bool? GoodsIssueEnabled { get; set; }
+        public bool? RecipeEnabled { get; set; }
+        public bool? MenuEngineeringEnabled { get; set; }
+        public bool? ProductionEnabled { get; set; }
+        public bool? PosEnabled { get; set; }
+        public bool? WasteManagementEnabled { get; set; }
+        public bool? AiIntelligenceEnabled { get; set; }
+        /// <summary>Capability keys (RECEIVING, PROCUREMENT, ...) that go back to the inherited / default value.</summary>
+        public List<string>? InheritCapabilities { get; set; }
     }
 }

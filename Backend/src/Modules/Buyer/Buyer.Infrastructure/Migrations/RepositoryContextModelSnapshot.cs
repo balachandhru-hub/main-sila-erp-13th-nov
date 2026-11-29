@@ -2763,6 +2763,118 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("updated_by");
 
+                    b.Property<string>("ShortName")
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("short_name");
+
+                    b.Property<string>("LocationCategory")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("location_category");
+
+                    b.Property<string>("BusinessUnit")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("business_unit");
+
+                    b.Property<string>("LocationManager")
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("location_manager");
+
+                    b.Property<string>("ContactPerson")
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("contact_person");
+
+                    b.Property<string>("ContactDetails")
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("contact_details");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("TimeZone")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<string>("OperatingCalendar")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("operating_calendar");
+
+                    b.Property<string>("OpeningTime")
+                        .HasColumnType("nvarchar(5)")
+                        .HasColumnName("opening_time");
+
+                    b.Property<string>("ClosingTime")
+                        .HasColumnType("nvarchar(5)")
+                        .HasColumnName("closing_time");
+
+                    b.Property<DateTime?>("EffectiveFrom")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool?>("ReceivingEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("receiving_enabled");
+
+                    b.Property<bool?>("ProcurementEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("procurement_enabled");
+
+                    b.Property<bool?>("GoodsIssueEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("goods_issue_enabled");
+
+                    b.Property<bool?>("RecipeEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("recipe_enabled");
+
+                    b.Property<bool?>("MenuEngineeringEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("menu_engineering_enabled");
+
+                    b.Property<bool?>("ProductionEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("production_enabled");
+
+                    b.Property<bool?>("PosEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("pos_enabled");
+
+                    b.Property<bool?>("WasteManagementEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("waste_management_enabled");
+
+                    b.Property<bool?>("AiIntelligenceEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("ai_intelligence_enabled");
+
+                    b.Property<string>("PurchasingOrganization")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("purchasing_organization");
+
+                    b.Property<string>("PurchasingGroup")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("purchasing_group");
+
+                    b.Property<string>("Department")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("department");
+
+                    b.Property<string>("ControllingArea")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("controlling_area");
+
+                    b.Property<string>("ValuationArea")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("valuation_area");
+
+                    b.Property<string>("DefaultCurrency")
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("default_currency");
+
                     b.HasKey("Id")
                         .HasName("pk_inventory_location");
 
