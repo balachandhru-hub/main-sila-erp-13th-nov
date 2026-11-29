@@ -14,18 +14,47 @@ export interface BuyerAuthState {
   reset: () => void;
 }
 
+const ROLE_CACHE_KEY = 'buyer-role-name';
+const PROFILE_RETRY_DELAYS_MS = [700, 1800, 4000];
+
+/** Role name of the last loaded profile in this session; keeps role-based menus steady while the profile reloads. */
+export const readCachedBuyerRoleName = (): string => {
+  try {
+    return sessionStorage.getItem(ROLE_CACHE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+const writeCachedBuyerRoleName = (roleName: string | undefined | null) => {
+  try {
+    if (roleName) sessionStorage.setItem(ROLE_CACHE_KEY, roleName);
+    else sessionStorage.removeItem(ROLE_CACHE_KEY);
+  } catch {
+    // Storage can be unavailable; the live profile still applies.
+  }
+};
+
 export const useBuyerAuthStore = create<BuyerAuthState>((set) => ({
   personDetail: null,
   personDetailLoading: false,
 
   fetchPersonDetail: async () => {
     set({ personDetailLoading: true });
-    const result = await getPersonDetail();
-    if (!isErrorResponse(result)) {
-      set({ personDetail: result, personDetailLoading: false });
-    } else {
-      set({ personDetailLoading: false });
+    // The profile decides the role-based menus (SILA ME), so a transient failure is retried instead of leaving them reduced.
+    for (let attempt = 0; attempt <= PROFILE_RETRY_DELAYS_MS.length; attempt += 1) {
+      const result = await getPersonDetail();
+      if (!isErrorResponse(result)) {
+        writeCachedBuyerRoleName(result.roleName);
+        set({ personDetail: result, personDetailLoading: false });
+        return;
+      }
+      if (result.statusCode === 401) break;
+      if (attempt < PROFILE_RETRY_DELAYS_MS.length) {
+        await new Promise((resolve) => setTimeout(resolve, PROFILE_RETRY_DELAYS_MS[attempt]));
+      }
     }
+    set({ personDetailLoading: false });
   },
 
   setPersonDetail: (detail: PersonDetailDto) => {
@@ -33,6 +62,7 @@ export const useBuyerAuthStore = create<BuyerAuthState>((set) => ({
   },
 
   reset: () => {
+    writeCachedBuyerRoleName(null);
     set({ personDetail: null, personDetailLoading: false });
   },
 }));

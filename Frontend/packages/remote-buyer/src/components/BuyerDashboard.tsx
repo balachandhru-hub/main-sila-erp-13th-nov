@@ -24,7 +24,7 @@ import { useAllRfqs } from "../hooks/useAllRfqs";
 import { useRfqDetail } from "../hooks/useRfqDetail";
 import { useMaterialApprovals } from "../hooks/useMaterialApprovals";
 import { useContracts } from "../hooks/useContracts";
-import { useBuyerAuthStore } from "../store/useBuyerAuthStore";
+import { readCachedBuyerRoleName, useBuyerAuthStore } from "../store/useBuyerAuthStore";
 import UserTemplate from "../../../remote-platform-user/src/components/UserTemplate.tsx";
 import ContractTemplate from "../../../remote-platform-user/src/components/ContractTemplate.tsx";
 import BidComparisonAwardView from "../../../remote-platform-user/src/components/BidComparisonAwardView.tsx";
@@ -123,27 +123,32 @@ const BuyersDashboard: React.FC = () => {
   const buyerProfile = useBuyerAuthStore((state) => state.personDetail);
   const isLoadingBuyerProfile = useBuyerAuthStore((state) => state.personDetailLoading);
   // An Outlet Manager is a buyer user who also requests products for his outlets (wishlist, weekly bucket).
-  const isOutletManager = buyerProfile?.roleName === OUTLET_MANAGER_ROLE;
+  const roleName = buyerProfile?.roleName ?? readCachedBuyerRoleName();
+  const isOutletManager = roleName === OUTLET_MANAGER_ROLE;
   // A Store Manager is a buyer user who reviews and freezes the weekly bucket of a property.
-  const isStoreManager = buyerProfile?.roleName === STORE_MANAGER_ROLE;
+  const isStoreManager = roleName === STORE_MANAGER_ROLE;
   // The SILA ME (hospitality) add-on menu, for organizations that have the add-on.
   const silaAddon = useSilaMeAddon();
   const hasSilaMe = silaAddon.enabled;
-  const silaMeRole: SilaMeRole = silaMeRoleOf(buyerProfile?.roleName ?? "", false);
+  const silaMeRole: SilaMeRole = silaMeRoleOf(roleName, false);
+  const silaMeScreenOpen = isSilaMeNav(activeNav);
+  const silaMeActive = hasSilaMe || silaMeScreenOpen;
   const [silaPerms, setSilaPerms] = useState<SilaMePermissions>(() => silaMePermissions(silaMeRole));
   useEffect(() => {
     let active = true;
     const fallback = silaMePermissions(silaMeRole);
     setSilaPerms(fallback);
-    if (!hasSilaMe) return undefined;
+    if (!silaMeActive) return undefined;
     loadSilaMePermissions(silaMeRole).then((next) => {
       if (active) setSilaPerms(next);
     });
     return () => {
       active = false;
     };
-  }, [hasSilaMe, silaMeRole, buyerProfile?.roleName]);
-  const homeCaps = silaHomeCapabilities(hasSilaMe, silaPerms);
+  }, [silaMeActive, silaMeRole]);
+  // Being on a SILA ME screen proves the add-on is on; the model check may still be loading or have failed once,
+  // and the menu must not collapse to the always-on groups (Dashboard, Recipe Management, Setup) meanwhile.
+  const homeCaps = useMemo(() => silaHomeCapabilities(silaMeActive, silaPerms), [silaMeActive, silaPerms]);
   // How this user works with the weekly bucket, for the dashboards' suggested actions.
   const bucketRole: BucketRole = isStoreManager ? "freezer" : isOutletManager ? "requester" : null;
 
