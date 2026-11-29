@@ -126,6 +126,14 @@ namespace Buyer.API.Controllers
             => Ok(await _service.GetStorageLocationsAsync(GetOrganizationId(), plantId, cancellationToken));
 
         [HttpPost]
+        [Route("api/v1/buyer/sila/plants/{plantId:guid}/storage-locations")]
+        [ApiAuthorization(Name = "MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("CreateSilaPlantStorageLocation")]
+        [SwaggerResponse(200, type: typeof(string))]
+        public async Task<IActionResult> CreateStorageLocation([FromRoute] Guid plantId, [FromBody] SilaPlantStorageLocationWriteDto request, CancellationToken cancellationToken)
+            => Ok(await _service.CreateStorageLocationAsync(GetOrganizationId(), plantId, request, cancellationToken));
+
+        [HttpPost]
         [Route("api/v1/buyer/sila/locations/defaults")]
         [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
         [SwaggerOperation("GetSilaLocationDefaults")]

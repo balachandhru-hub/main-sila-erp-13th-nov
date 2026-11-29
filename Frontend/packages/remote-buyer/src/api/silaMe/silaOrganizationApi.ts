@@ -229,6 +229,9 @@ export const getPlantHistory = async (plantId: string): Promise<string[]> =>
 export const getPlantStorageLocations = async (plantId: string): Promise<string[]> =>
   list(await call(() => axiosInstance.get<string[]>(`${BASE}/plants/${plantId}/storage-locations`), "Could not load the storage locations."));
 
+export const createPlantStorageLocation = async (plantId: string, request: { code: string; name?: string }): Promise<string> =>
+  call(() => axiosInstance.post<string>(`${BASE}/plants/${plantId}/storage-locations`, request), "Could not add the storage location.");
+
 export const getOrganizationDefaults = async (request: SilaOrganizationDefaultsRequest): Promise<SilaOrganizationDefaults> =>
   call(() => axiosInstance.post<SilaOrganizationDefaults>(`${BASE}/locations/defaults`, request), "Could not load the defaults.");
 

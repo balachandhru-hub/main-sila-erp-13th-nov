@@ -22,6 +22,20 @@ namespace Buyer.Application.Features.Shared
         private const int MAX_CODE = 40;
         private const int MAX_NAME = 200;
         private const int MAX_ACCOUNT = 40;
+        private const int MAX_STORAGE_CODE = 20;
+
+        /// <summary>A storage location code is the ERP code: upper case, no spaces and no colon, at most 20 characters.</summary>
+        public static string NormalizeStorageCode(string? code)
+        {
+            string value = (code ?? string.Empty).Trim().ToUpperInvariant();
+            if (value.Length == 0 || value.Length > MAX_STORAGE_CODE || value.Any(char.IsWhiteSpace) || value.Contains(':'))
+            {
+                throw new BadRequestCustomException("Storage location code is not valid.",
+                    $"Enter a code of at most {MAX_STORAGE_CODE} characters without spaces or colons.");
+            }
+
+            return value;
+        }
 
         /// <summary>The properties, outlets and locations of the buyer a location write is checked against.</summary>
         public static async Task<SilaLocationContext> LoadContextAsync(IRepositoryWrapper repository, Guid buyerId, CancellationToken cancellationToken)
@@ -74,7 +88,8 @@ namespace Buyer.Application.Features.Shared
         /// The rules of a location write, without database calls. A location belongs to a property of the buyer. A VENUE
         /// groups stores and outlets of its property and holds no stock (no transfers, no sales). A STORE or OUTLET may sit
         /// in a venue of the same property. An OUTLET points at an outlet of the same property (one location per outlet);
-        /// a STORE has a store category; the location code is unique per buyer. Null when the write is valid.
+        /// a STORE has a store category; an OUTLET under a parent location may leave the outlet empty; the location code is
+        /// unique per buyer. Null when the write is valid.
         /// </summary>
         public static SilaLocationIssue? Check(SilaLocationWriteDto request, Guid? currentLocationId, SilaLocationContext context)
         {
@@ -352,7 +367,13 @@ namespace Buyer.Application.Features.Shared
             request.StoreCategory = null;
             if (request.OutletId == null || request.OutletId == Guid.Empty)
             {
-                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Outlet is required.", "Select the outlet this location stands for.");
+                if (request.ParentLocationId != null)
+                {
+                    request.OutletId = null;
+                    return null;
+                }
+
+                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Outlet is required.", "Select the outlet this location stands for, or a parent location that carries it.");
             }
 
             BuyerOutlet? outlet = context.Outlets.FirstOrDefault(x => x.Id == request.OutletId);

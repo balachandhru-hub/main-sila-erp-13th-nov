@@ -27,6 +27,7 @@ namespace Buyer.Application.Features.Shared
         Task ActivateLocationAsync(Guid organizationId, Guid locationId, CancellationToken cancellationToken);
         Task<List<string>> GetPlantHistoryAsync(Guid organizationId, Guid plantId, CancellationToken cancellationToken);
         Task<List<string>> GetStorageLocationsAsync(Guid organizationId, Guid plantId, CancellationToken cancellationToken);
+        Task<string> CreateStorageLocationAsync(Guid organizationId, Guid plantId, SilaPlantStorageLocationWriteDto request, CancellationToken cancellationToken);
         Task<SilaOrganizationDefaultsDto> GetDefaultsAsync(Guid organizationId, SilaOrganizationDefaultsRequestDto request, CancellationToken cancellationToken);
         Task<List<SilaUserLookupDto>> GetUsersAsync(Guid organizationId, string? search, List<Guid>? ids, int limit, CancellationToken cancellationToken);
         Task<SilaOrganizationImpactDto> GetImpactAsync(Guid organizationId, string subject, Guid? locationId, Guid? propertyId, Guid? plantId, string? newCode, CancellationToken cancellationToken);
@@ -441,12 +442,49 @@ namespace Buyer.Application.Features.Shared
             List<string?> fromCostCenters = await _repository.GoodsIssueCostCenter
                 .FindByCondition(x => x.BuyerId == buyer.Id && x.PlantCode == plant.PlantCode && x.StorageLocationCode != string.Empty)
                 .Select(x => (string?)x.StorageLocationCode).Distinct().ToListAsync(cancellationToken);
-            return fromLocations.Concat(fromOutlets).Concat(fromCostCenters)
+            string plantPrefix = $"{plant.PlantCode}:";
+            List<string?> added = (await _repository.SilaLocationLookup
+                .FindByCondition(x => x.BuyerId == buyer.Id && x.Kind == SilaLocationLookup.KIND_STORAGE_LOCATION && x.IsActive && x.Code.StartsWith(plantPrefix))
+                .Select(x => x.Code).ToListAsync(cancellationToken))
+                .Select(x => (string?)x.Substring(plantPrefix.Length)).ToList();
+            return fromLocations.Concat(fromOutlets).Concat(fromCostCenters).Concat(added)
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => x!.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(x => x)
                 .ToList();
+        }
+
+        public async Task<string> CreateStorageLocationAsync(
+            Guid organizationId, Guid plantId, SilaPlantStorageLocationWriteDto request, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await GetBuyerAsync(organizationId);
+            SilaPlant plant = await FindPlantAsync(buyer.Id, plantId);
+            string storage = SilaLocationRules.NormalizeStorageCode(request.Code);
+            string name = string.IsNullOrWhiteSpace(request.Name) ? storage : request.Name.Trim();
+            if (name.Length > 120)
+            {
+                throw new BadRequestCustomException("Name is too long.", "Use at most 120 characters for the storage location name.");
+            }
+
+            List<string> existing = await GetStorageLocationsAsync(organizationId, plantId, cancellationToken);
+            if (existing.Any(x => string.Equals(x, storage, StringComparison.OrdinalIgnoreCase)))
+            {
+                return storage;
+            }
+
+            _repository.SilaLocationLookup.Create(new SilaLocationLookup
+            {
+                Id = Guid.NewGuid(),
+                BuyerId = buyer.Id,
+                Kind = SilaLocationLookup.KIND_STORAGE_LOCATION,
+                Code = $"{plant.PlantCode}:{storage}",
+                Name = name,
+                IsActive = true
+            });
+            await _repository.SaveAsync();
+            _logger.LogInfo($"Storage location added. PlantId: {plantId}, Code: {storage}");
+            return storage;
         }
 
         private async Task<SilaPlant> FindPlantAsync(Guid buyerId, Guid plantId)

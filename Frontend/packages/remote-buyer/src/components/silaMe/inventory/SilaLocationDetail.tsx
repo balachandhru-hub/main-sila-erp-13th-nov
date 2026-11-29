@@ -21,6 +21,7 @@ import {
 import { getGoodsIssueCostCenters, type SilaGoodsIssueCostCenter } from "../../../api/silaMe/silaGoodsIssueCostCenterApi";
 import {
   createLocationLookup,
+  createPlantStorageLocation,
   getLocationLookups,
   getLocationTypes,
   getLocationUsersByIds,
@@ -206,6 +207,8 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
   const [units, setUnits] = useState<SilaLocationLookup[]>([]);
   const [defaults, setDefaults] = useState<SilaOrganizationDefaults | null>(null);
   const [storageOptions, setStorageOptions] = useState<string[]>([]);
+  const [newStorageCode, setNewStorageCode] = useState<string | null>(null);
+  const [addingStorage, setAddingStorage] = useState(false);
   const [manager, setManager] = useState<SilaUserLookup | null>(null);
   const [contact, setContact] = useState<SilaUserLookup | null>(null);
   const [addLookup, setAddLookup] = useState<"category" | "business-unit" | null>(null);
@@ -393,6 +396,22 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
     getPlantStorageLocations(selectedPlantId).then(setStorageOptions).catch(() => setStorageOptions([]));
   }, [selectedPlantId]);
 
+  const addStorageLocation = async () => {
+    const code = (newStorageCode ?? "").trim();
+    if (!selectedPlantId || !code) return;
+    setAddingStorage(true);
+    try {
+      const addedCode = await createPlantStorageLocation(selectedPlantId, { code });
+      setStorageOptions(await getPlantStorageLocations(selectedPlantId));
+      setManual("storageLocationCode", addedCode);
+      setNewStorageCode(null);
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not add the storage location.");
+    } finally {
+      setAddingStorage(false);
+    }
+  };
+
   const changeOutlet = (outletId: string) => {
     const outlet = outlets.find((row) => row.id === outletId);
     setForm((current) => ({
@@ -414,7 +433,7 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
     if (!form.propertyId) return "Select the property of the location.";
     if (!form.locationCode.trim() || !form.locationName.trim()) return "Enter a location code and a location name.";
     if (!form.locationTypeCode && form.locationType !== "VENUE") return "Select the location type.";
-    if (isOutlet && !form.outletId) return "Select the outlet this location stands for.";
+    if (isOutlet && !form.outletId && !form.parentLocationId) return "Select the outlet this location stands for, or a parent location that carries it.";
     if (template?.storageLocation === "REQUIRED" && !(form.storageLocationCode ?? "").trim()) {
       return `${template.name} needs a storage location from its plant.`;
     }
@@ -602,8 +621,8 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             {isOutlet ? (
               <SilaSearchableSelect
                 label="Outlet"
-                required
-                placeholder="Select an outlet"
+                required={!form.parentLocationId}
+                placeholder={form.parentLocationId ? "Optional under a parent location" : "Select an outlet"}
                 value={form.outletId ?? ""}
                 disabled={readOnly || !form.propertyId}
                 options={[
@@ -613,7 +632,11 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
                     : []),
                 ]}
                 onChange={changeOutlet}
-                infoText={form.propertyId && propertyOutlets.length === 0 && !location?.outletId ? "The property has no outlets." : undefined}
+                infoText={
+                  form.parentLocationId
+                    ? "Optional when a parent location is set. Choose an outlet only if this location has its own POS outlet."
+                    : form.propertyId && propertyOutlets.length === 0 && !location?.outletId ? "The property has no outlets." : undefined
+                }
               />
             ) : isVenue ? null : (
               <Field id="lm-category" label="Store category" required>
@@ -677,11 +700,31 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
                 hint={storageOptions.length === 0 ? "No storage location is known for the plant yet; enter the SAP storage location code." : "From the plant of the property."}
               >
                 {storageOptions.length > 0 ? (
-                  <select id="lm-storage" value={form.storageLocationCode ?? ""} disabled={readOnly} onChange={(event) => setManual("storageLocationCode", event.target.value)}>
-                    <option value="">{template?.storageLocation === "REQUIRED" ? "Select a storage location" : "None"}</option>
-                    {[...storageOptions, ...(form.storageLocationCode && !storageOptions.includes(form.storageLocationCode) ? [form.storageLocationCode] : [])]
-                      .map((code) => <option key={code} value={code}>{code}</option>)}
-                  </select>
+                  <div className="lic-lm-inline">
+                    <select id="lm-storage" value={form.storageLocationCode ?? ""} disabled={readOnly} onChange={(event) => setManual("storageLocationCode", event.target.value)}>
+                      <option value="">{template?.storageLocation === "REQUIRED" ? "Select a storage location" : "None"}</option>
+                      {[...storageOptions, ...(form.storageLocationCode && !storageOptions.includes(form.storageLocationCode) ? [form.storageLocationCode] : [])]
+                        .map((code) => <option key={code} value={code}>{code}</option>)}
+                    </select>
+                    {!readOnly && newStorageCode === null && (
+                      <button type="button" className="lic-lm-link" onClick={() => setNewStorageCode("")}>+ New storage location</button>
+                    )}
+                    {!readOnly && newStorageCode !== null && (
+                      <>
+                        <input
+                          aria-label="New storage location code"
+                          placeholder="Code, e.g. FL10"
+                          maxLength={20}
+                          value={newStorageCode}
+                          disabled={addingStorage}
+                          onChange={(event) => setNewStorageCode(event.target.value.toUpperCase())}
+                          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void addStorageLocation(); } }}
+                        />
+                        <button type="button" className="lic-lm-link" disabled={addingStorage || !newStorageCode.trim()} onClick={() => { void addStorageLocation(); }}>Add</button>
+                        <button type="button" className="lic-lm-link" disabled={addingStorage} onClick={() => setNewStorageCode(null)}>Cancel</button>
+                      </>
+                    )}
+                  </div>
                 ) : (
                   <input id="lm-storage" value={form.storageLocationCode ?? ""} readOnly={readOnly} maxLength={40} onChange={(event) => setManual("storageLocationCode", event.target.value)} />
                 )}

@@ -14,6 +14,9 @@ namespace Buyer.Domain.Entities
         public const string KIND_BUSINESS_UNIT = "BUSINESS_UNIT";
         public const string KIND_LOCATION_TYPE = "LOCATION_TYPE";
 
+        /// <summary>A storage location added by the user; the code is "PLANTCODE:STORAGECODE" so one code can exist per plant.</summary>
+        public const string KIND_STORAGE_LOCATION = "STORAGE_LOCATION";
+
         [Key]
         [Required]
         public Guid Id { get; set; }

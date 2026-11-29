@@ -44,6 +44,12 @@ namespace Buyer.Domain.Dtos
         public bool? IsActive { get; set; }
     }
 
+    public class SilaPlantStorageLocationWriteDto
+    {
+        public string Code { get; set; } = string.Empty;
+        public string? Name { get; set; }
+    }
+
     public class SilaPlantDto
     {
         public Guid Id { get; set; }

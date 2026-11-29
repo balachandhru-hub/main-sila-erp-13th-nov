@@ -162,6 +162,50 @@ namespace Buyer.Tests.Shared
         }
 
         [Fact]
+        public void LocationWrite_OutletIsOptionalUnderAParentLocation()
+        {
+            Guid propertyId = Guid.NewGuid();
+            Guid parentId = Guid.NewGuid();
+            SilaLocationContext context = new()
+            {
+                Properties = new Dictionary<Guid, BuyerProperty> { [propertyId] = new BuyerProperty { Id = propertyId } },
+                Locations = new List<InventoryLocation>
+                {
+                    new() { Id = parentId, PropertyId = propertyId, IsActive = true, LocationType = "VENUE", LocationCode = "FH", LocationName = "Hotel" }
+                }
+            };
+            SilaLocationWriteDto bar = new()
+            {
+                LocationCode = "FH10B", LocationName = "Above 21 Bar", PropertyId = propertyId, LocationType = "OUTLET",
+                LocationTypeCode = "BAR", ParentLocationId = parentId, OutletId = null
+            };
+
+            Assert.Null(SilaLocationRules.Check(bar, null, context));
+
+            bar.ParentLocationId = null;
+            Assert.NotNull(SilaLocationRules.Check(bar, null, context));
+        }
+
+        [Theory]
+        [InlineData(" fl10 ", "FL10")]
+        [InlineData("Lux-Store", "LUX-STORE")]
+        public void StorageCode_IsTrimmedAndUpperCased(string input, string expected)
+        {
+            Assert.Equal(expected, SilaLocationRules.NormalizeStorageCode(input));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("   ")]
+        [InlineData("FL 10")]
+        [InlineData("PLANT:FL10")]
+        [InlineData("ABCDEFGHIJKLMNOPQRSTU")]
+        public void StorageCode_RejectsEmptySpacedColonAndLongCodes(string? input)
+        {
+            Assert.Throws<BadRequestCustomException>(() => SilaLocationRules.NormalizeStorageCode(input));
+        }
+
+        [Fact]
         public void LocationWrite_ManagerKeepsOnNullAndClearsOnEmptyGuid()
         {
             Guid manager = Guid.NewGuid();
