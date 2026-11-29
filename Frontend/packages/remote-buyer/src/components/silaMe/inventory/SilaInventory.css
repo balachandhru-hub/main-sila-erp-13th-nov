@@ -230,11 +230,6 @@
   }
 }
 
-/* Control center header: search and transfer shortcuts */
-.sinv-dash-search .sila-input {
-  min-width: 16rem;
-}
-
 /* Live inventory: materials on the left, location availability on the right. Same split as SILA ME. */
 .sinv-live-editor {
   display: grid;
