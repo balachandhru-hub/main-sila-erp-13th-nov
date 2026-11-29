@@ -1,0 +1,325 @@
+/* ==========================================================================
+   Setup screens on the Recipe Studio / Live Inventory look.
+
+   `SilaMeWorkspace` adds `.lic-setup` to the wrapper of the Setup screens (locations, masters,
+   suppliers, company codes, PO import and defaults, OCR, approval flow, tracker, audit log). The
+   markup, handlers and test ids of those screens are untouched; this layer gives them the
+   command center header with the brand tile, white cards, soft borders, pill badges, blue buttons
+   and the quiet table style of the Live Inventory ledger.
+   ========================================================================== */
+
+.rsp-skin.lic-setup {
+  --lic-blue: #0077be;
+  --lic-blue-soft: #e6f2fa;
+  --lic-green: #5c9b54;
+  --lic-green-soft: #edf5ec;
+  --lic-amber: #b7791f;
+  --lic-amber-soft: #fdf3e0;
+  --lic-red: #c0392b;
+  --lic-red-soft: #fdecea;
+  --lic-ink: #0f172a;
+  --lic-muted: #64748b;
+  --lic-line: #e2e8f0;
+  --lic-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  --sila-primary: #0077be;
+  --sila-primary-hover: #006aa8;
+  --sila-primary-active: #005a91;
+  --sila-primary-soft: #e6f2fa;
+  --sila-primary-ring: rgba(0, 119, 190, 0.18);
+  --sila-me-blue: #0077be;
+  --sila-me-blue-strong: #0077be;
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--lic-ink);
+}
+
+/* Header: brand tile, small caps eyebrow, bold title, actions on the right */
+.rsp-skin.lic-setup .sila-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.rsp-skin.lic-setup .sila-page-header-main {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.rsp-skin.lic-setup .sila-page-header-main::before {
+  content: "S";
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.85rem;
+  background: linear-gradient(135deg, var(--lic-blue), #00a3e0);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 800;
+  box-shadow: 0 8px 20px -8px rgba(0, 119, 190, 0.6);
+  order: -1;
+}
+
+.rsp-skin.lic-setup .sila-page-header-main > .sila-page-back {
+  order: 0;
+}
+
+.rsp-skin.lic-setup .sila-page-title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--lic-ink);
+}
+
+.rsp-skin.lic-setup .sila-page-title::before {
+  content: "SETUP";
+  display: block;
+  margin-bottom: 0.1rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--lic-blue);
+}
+
+.rsp-skin.lic-setup .sila-page-description {
+  max-width: 62rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lic-muted);
+}
+
+.rsp-skin.lic-setup .sila-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* Cards */
+.rsp-skin.lic-setup .sila-card {
+  background: #fff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--lic-line);
+  border-radius: 1.4rem;
+  box-shadow: var(--lic-shadow);
+}
+
+.rsp-skin.lic-setup .sila-card-header {
+  border-bottom: 1px solid var(--lic-line);
+}
+
+.rsp-skin.lic-setup .sila-card-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+/* Buttons */
+.rsp-skin.lic-setup .sila-btn {
+  min-height: 2.2rem;
+  padding: 0 0.95rem;
+  border-radius: 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.rsp-skin.lic-setup .sila-btn--sm {
+  min-height: 1.9rem;
+  padding: 0 0.7rem;
+  font-size: 0.75rem;
+}
+
+.rsp-skin.lic-setup .sila-btn--primary {
+  background: var(--lic-blue);
+  border: 1px solid var(--lic-blue);
+  color: #fff;
+  box-shadow: 0 6px 16px -8px rgba(0, 119, 190, 0.7);
+}
+
+.rsp-skin.lic-setup .sila-btn--primary:hover:not(:disabled) {
+  background: #006aa8;
+  border-color: #006aa8;
+}
+
+.rsp-skin.lic-setup .sila-btn--secondary,
+.rsp-skin.lic-setup .sila-btn--ghost {
+  background: #fff;
+  border: 1px solid var(--lic-line);
+  color: var(--lic-ink);
+  box-shadow: none;
+}
+
+.rsp-skin.lic-setup .sila-btn--secondary:hover:not(:disabled),
+.rsp-skin.lic-setup .sila-btn--ghost:hover:not(:disabled) {
+  border-color: var(--lic-blue);
+  background: var(--lic-blue-soft);
+  color: var(--lic-blue);
+}
+
+.rsp-skin.lic-setup .sila-btn--danger {
+  background: #fff;
+  border: 1px solid rgba(192, 57, 43, 0.35);
+  color: var(--lic-red);
+}
+
+.rsp-skin.lic-setup .sila-btn--danger:hover:not(:disabled) {
+  background: var(--lic-red-soft);
+}
+
+.rsp-skin.lic-setup .sila-btn:focus-visible {
+  outline: 2px solid var(--lic-blue);
+  outline-offset: 2px;
+}
+
+/* Fields */
+.rsp-skin.lic-setup .sila-label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+.rsp-skin.lic-setup :is(.sila-input, .sila-select, select.sila-input, textarea.sila-input) {
+  min-height: 2.3rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 0.7rem;
+  background: #fff;
+  font-size: 0.8rem;
+  color: var(--lic-ink);
+}
+
+.rsp-skin.lic-setup :is(.sila-input, .sila-select):focus {
+  outline: none;
+  border-color: var(--lic-blue);
+  box-shadow: 0 0 0 3px rgba(0, 119, 190, 0.15);
+}
+
+/* Ledger tables */
+.rsp-skin.lic-setup :is(.sila-table-wrap, .sila-studio-table-wrap) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+}
+
+.rsp-skin.lic-setup :is(.sila-table, .sila-studio-table) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rsp-skin.lic-setup :is(.sila-table, .sila-studio-table) th {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid var(--lic-line);
+  background: #f8fafc;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+  white-space: nowrap;
+}
+
+.rsp-skin.lic-setup :is(.sila-table, .sila-studio-table) td {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.8rem;
+  vertical-align: middle;
+}
+
+.rsp-skin.lic-setup :is(.sila-table, .sila-studio-table) tbody tr:hover {
+  background: #f8fafc;
+}
+
+.rsp-skin.lic-setup :is(.sila-table, .sila-studio-table) .sila-cell-strong {
+  color: var(--lic-blue);
+  font-weight: 600;
+}
+
+.rsp-skin.lic-setup .sila-cell-actions {
+  white-space: nowrap;
+}
+
+/* Badges become pills */
+.rsp-skin.lic-setup .sila-badge {
+  padding: 0.18rem 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.rsp-skin.lic-setup .sila-badge--success { background: var(--lic-green-soft); color: #3f7a38; }
+.rsp-skin.lic-setup .sila-badge--warning { background: var(--lic-amber-soft); color: var(--lic-amber); }
+.rsp-skin.lic-setup .sila-badge--danger,
+.rsp-skin.lic-setup .sila-badge--error { background: var(--lic-red-soft); color: var(--lic-red); }
+.rsp-skin.lic-setup .sila-badge--info { background: var(--lic-blue-soft); color: var(--lic-blue); }
+.rsp-skin.lic-setup .sila-badge--neutral { background: #f1f5f9; color: var(--lic-muted); }
+
+/* Tabs */
+.rsp-skin.lic-setup .sila-tabs,
+.rsp-skin.lic-setup .pstudio-tabs {
+  gap: 0.25rem;
+  padding: 0.25rem;
+  width: fit-content;
+  max-width: 100%;
+  border: 0;
+  border-radius: 0.9rem;
+  background: #eef2f6;
+}
+
+.rsp-skin.lic-setup .sila-tab[aria-selected="true"],
+.rsp-skin.lic-setup .pstudio-tab[aria-selected="true"] {
+  background: #fff;
+  color: var(--lic-blue);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+/* Transaction tracker header */
+.rsp-skin.lic-setup .strk-me-hero--compact {
+  padding: 0;
+}
+
+.rsp-skin.lic-setup .strk-me-hero__title--tracker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--lic-ink);
+}
+
+.rsp-skin.lic-setup .strk-me-hero__title--tracker::before {
+  content: "S";
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.85rem;
+  background: linear-gradient(135deg, var(--lic-blue), #00a3e0);
+  color: #fff;
+  font-size: 1.2rem;
+  letter-spacing: 0;
+  box-shadow: 0 8px 20px -8px rgba(0, 119, 190, 0.6);
+}
+
+.rsp-skin.lic-setup .strk-me-toolbar .sila-btn--secondary {
+  background: #fff;
+}

@@ -22,10 +22,12 @@ assert.match(dialog, /Plant \$\{plant\}|Plant \{plant\}/);
 assert.match(dialog, /setMaterialLocations/);
 
 const inventory = read("SilaMaterialInventory.tsx");
-assert.match(inventory, /Plant \/ Storage location/);
+const list = read("SilaMaterialList.tsx");
+assert.match(list, /Plant \/ Location/);
+assert.match(list, /Plants and storage locations/);
 assert.match(inventory, /SilaMaterialLocationsDialog/);
 assert.doesNotMatch(inventory, /semicolon separated/);
 assert.match(inventory, /className="lic-header"/);
-assert.match(inventory, /lic-ledger/);
+assert.match(list, /lic-ledger/);
 
 console.log("silaMaterialLocations.test.ts: ok");
