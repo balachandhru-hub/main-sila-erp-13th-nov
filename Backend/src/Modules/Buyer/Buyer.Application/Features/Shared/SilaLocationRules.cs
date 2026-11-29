@@ -367,13 +367,8 @@ namespace Buyer.Application.Features.Shared
             request.StoreCategory = null;
             if (request.OutletId == null || request.OutletId == Guid.Empty)
             {
-                if (request.ParentLocationId != null)
-                {
-                    request.OutletId = null;
-                    return null;
-                }
-
-                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Outlet is required.", "Select the outlet this location stands for, or a parent location that carries it.");
+                request.OutletId = null;
+                return null;
             }
 
             BuyerOutlet? outlet = context.Outlets.FirstOrDefault(x => x.Id == request.OutletId);

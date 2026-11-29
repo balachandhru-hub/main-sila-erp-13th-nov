@@ -162,7 +162,7 @@ namespace Buyer.Tests.Shared
         }
 
         [Fact]
-        public void LocationWrite_OutletIsOptionalUnderAParentLocation()
+        public void LocationWrite_OutletIsNeverRequired()
         {
             Guid propertyId = Guid.NewGuid();
             Guid parentId = Guid.NewGuid();
@@ -183,7 +183,8 @@ namespace Buyer.Tests.Shared
             Assert.Null(SilaLocationRules.Check(bar, null, context));
 
             bar.ParentLocationId = null;
-            Assert.NotNull(SilaLocationRules.Check(bar, null, context));
+            Assert.Null(SilaLocationRules.Check(bar, null, context));
+            Assert.Null(bar.OutletId);
         }
 
         [Theory]

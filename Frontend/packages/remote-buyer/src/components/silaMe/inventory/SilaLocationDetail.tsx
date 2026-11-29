@@ -433,7 +433,6 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
     if (!form.propertyId) return "Select the property of the location.";
     if (!form.locationCode.trim() || !form.locationName.trim()) return "Enter a location code and a location name.";
     if (!form.locationTypeCode && form.locationType !== "VENUE") return "Select the location type.";
-    if (isOutlet && !form.outletId && !form.parentLocationId) return "Select the outlet this location stands for, or a parent location that carries it.";
     if (template?.storageLocation === "REQUIRED" && !(form.storageLocationCode ?? "").trim()) {
       return `${template.name} needs a storage location from its plant.`;
     }
@@ -621,8 +620,7 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             {isOutlet ? (
               <SilaSearchableSelect
                 label="Outlet"
-                required={!form.parentLocationId}
-                placeholder={form.parentLocationId ? "Optional under a parent location" : "Select an outlet"}
+                placeholder="Optional"
                 value={form.outletId ?? ""}
                 disabled={readOnly || !form.propertyId}
                 options={[
@@ -632,11 +630,7 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
                     : []),
                 ]}
                 onChange={changeOutlet}
-                infoText={
-                  form.parentLocationId
-                    ? "Optional when a parent location is set. Choose an outlet only if this location has its own POS outlet."
-                    : form.propertyId && propertyOutlets.length === 0 && !location?.outletId ? "The property has no outlets." : undefined
-                }
+                infoText="Optional. Link a POS outlet only if this location has its own; the parent location, or the property, is enough."
               />
             ) : isVenue ? null : (
               <Field id="lm-category" label="Store category" required>
@@ -683,12 +677,12 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
             {!isVenue && (
               <SilaSearchableSelect
                 label="Parent location"
-                placeholder="No parent"
+                placeholder={property ? `${property.propertyName} (property)` : "Property"}
                 value={form.parentLocationId ?? ""}
                 disabled={readOnly || !form.propertyId}
                 options={parentOptions}
                 onChange={(parentLocationId) => setField("parentLocationId", parentLocationId || null)}
-                infoText="An active location of the same property. Capabilities not set here are inherited from it."
+                infoText="Defaults to the property. Pick another active location of the same property to nest under it; capabilities not set here are inherited from it."
               />
             )}
             {template?.storageLocation !== "NOT_APPLICABLE" && !isVenue && (
