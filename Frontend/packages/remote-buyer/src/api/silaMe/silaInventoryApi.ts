@@ -310,6 +310,9 @@ export interface SilaLiveInventoryRow {
   onHandQty: number;
   inTransitQty: number;
   locationCount: number;
+  /** Stock at other transferable locations; only when other locations were requested. */
+  otherLocationsQty?: number;
+  otherLocationCount?: number;
   /** Single-location search: reserved on open outbound ITOs. */
   reservedQty?: number;
   /** On hand minus reserved (single-location) or on hand (cross-location). */
@@ -880,6 +883,7 @@ export const searchLiveInventory = async (
   index = 0,
   health?: string | null,
   productClass?: string | null,
+  scope: { allLocations?: boolean; includeOthers?: boolean } = {},
 ): Promise<SilaLiveInventoryRow[]> => {
   try {
     const response = await axiosInstance.get<SilaLiveInventoryRow[]>(`${BASE}/inventory/live`, {
@@ -888,6 +892,8 @@ export const searchLiveInventory = async (
         locationId: locationId || undefined,
         health: health || undefined,
         productClass: productClass || undefined,
+        allLocations: scope.allLocations || undefined,
+        includeOthers: scope.includeOthers || undefined,
         index,
         limit: SILA_LIVE_PAGE_SIZE,
       },
