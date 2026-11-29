@@ -282,5 +282,22 @@ namespace Buyer.Tests.Shared
             Assert.Equal("Dry store", location.LocationCategory);
             Assert.Null(location.RecipeEnabled);
         }
+
+        [Fact]
+        public void EmptyText_ClearsASavedValueAndPassesValidation()
+        {
+            InventoryLocation location = Location("Main Store");
+            location.ShortName = "MS";
+            location.OpeningTime = "06:00";
+            location.DefaultCurrency = "AED";
+            SilaLocationWriteDto request = new() { ShortName = " ", OpeningTime = "", DefaultCurrency = "" };
+
+            Assert.Null(SilaLocationConfiguration.CheckGeneral(request));
+            SilaLocationConfiguration.Apply(location, request);
+
+            Assert.Null(location.ShortName);
+            Assert.Null(location.OpeningTime);
+            Assert.Null(location.DefaultCurrency);
+        }
     }
 }

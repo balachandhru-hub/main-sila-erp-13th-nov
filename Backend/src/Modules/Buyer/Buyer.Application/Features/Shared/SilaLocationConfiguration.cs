@@ -162,14 +162,14 @@ namespace Buyer.Application.Features.Shared
                     "Shorten the general information or organization fields of the location.");
             }
 
-            if (request.DefaultCurrency != null && !Currency.IsMatch(request.DefaultCurrency))
+            if (!string.IsNullOrEmpty(request.DefaultCurrency) && !Currency.IsMatch(request.DefaultCurrency))
             {
                 return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Invalid currency.", "Use a three letter currency code such as AED.");
             }
 
             foreach (string? time in new[] { request.OpeningTime, request.ClosingTime })
             {
-                if (time != null && !TimeOfDay.IsMatch(time))
+                if (!string.IsNullOrEmpty(time) && !TimeOfDay.IsMatch(time))
                 {
                     return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Invalid operating time.", "Use the 24 hour format HH:mm, for example 06:30.");
                 }

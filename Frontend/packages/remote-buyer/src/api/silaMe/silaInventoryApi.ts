@@ -44,6 +44,26 @@ export interface SilaLocation {
   plantCode?: string | null;
   /** The signed-in user's own location. Live inventory opens on it. */
   assigned?: boolean;
+  shortName?: string | null;
+  locationCategory?: string | null;
+  businessUnit?: string | null;
+  locationManager?: string | null;
+  contactPerson?: string | null;
+  contactDetails?: string | null;
+  address?: string | null;
+  timeZone?: string | null;
+  operatingCalendar?: string | null;
+  /** HH:mm */
+  openingTime?: string | null;
+  closingTime?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  purchasingOrganization?: string | null;
+  purchasingGroup?: string | null;
+  department?: string | null;
+  controllingArea?: string | null;
+  valuationArea?: string | null;
+  defaultCurrency?: string | null;
 }
 
 export interface SilaLocationWrite {
@@ -65,6 +85,37 @@ export interface SilaLocationWrite {
   description?: string | null;
   inventoryEnabled?: boolean | null;
   consumptionEnabled?: boolean | null;
+  shortName?: string | null;
+  locationCategory?: string | null;
+  businessUnit?: string | null;
+  locationManager?: string | null;
+  contactPerson?: string | null;
+  contactDetails?: string | null;
+  address?: string | null;
+  timeZone?: string | null;
+  operatingCalendar?: string | null;
+  /** HH:mm */
+  openingTime?: string | null;
+  closingTime?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  purchasingOrganization?: string | null;
+  purchasingGroup?: string | null;
+  department?: string | null;
+  controllingArea?: string | null;
+  valuationArea?: string | null;
+  defaultCurrency?: string | null;
+  receivingEnabled?: boolean | null;
+  procurementEnabled?: boolean | null;
+  goodsIssueEnabled?: boolean | null;
+  recipeEnabled?: boolean | null;
+  menuEngineeringEnabled?: boolean | null;
+  productionEnabled?: boolean | null;
+  posEnabled?: boolean | null;
+  wasteManagementEnabled?: boolean | null;
+  aiIntelligenceEnabled?: boolean | null;
+  /** Capability keys that fall back to the parent location or the default again. */
+  inheritCapabilities?: string[] | null;
 }
 
 export interface SilaUomConversion {
@@ -455,6 +506,78 @@ export const getMyLocations = async (): Promise<SilaLocation[]> => {
 
 /** All active locations of the organization. */
 /** Active locations by default; status INACTIVE or ALL lists deactivated ones too. */
+/** A capability of a location with the value in force and where it comes from. */
+export interface SilaLocationCapability {
+  /** INVENTORY | RECEIVING | PROCUREMENT | GOODS_ISSUE | STOCK_TRANSFER | RECIPE | MENU_ENGINEERING | PRODUCTION | POS | WASTE_MANAGEMENT | AI_INTELLIGENCE */
+  key: string;
+  enabled: boolean;
+  /** LOCATION | PARENT | DEFAULT */
+  source: string;
+  sourceLocationName?: string | null;
+  /** The location carries its own value that overrides the inherited one. */
+  explicit: boolean;
+}
+
+export interface SilaLocationReadinessCheck {
+  code: string;
+  /** general | organization | stockLevels | goodsIssue | access */
+  tab: string;
+  /** ERROR | WARNING */
+  severity: string;
+  passed: boolean;
+  message: string;
+  action?: string | null;
+}
+
+export interface SilaLocationReadiness {
+  /** READY | ATTENTION | NOT_READY */
+  status: string;
+  errorCount: number;
+  warningCount: number;
+  checks: SilaLocationReadinessCheck[];
+}
+
+export interface SilaLocationConfiguration {
+  locationId: string;
+  capabilities: SilaLocationCapability[];
+  readiness: SilaLocationReadiness;
+  childCount: number;
+  stockLevelCount: number;
+}
+
+/** The cost center Goods Issue uses for a location and the rule that decided it. */
+export interface SilaLocationCostCenterPreview {
+  locationId: string;
+  costCenter?: string | null;
+  /** STORAGE_MAPPING | PLANT_MAPPING | LOCATION | NONE */
+  source: string;
+  mappingId?: string | null;
+}
+
+export const getLocationConfigurations = async (
+  status?: "ACTIVE" | "INACTIVE" | "ALL",
+): Promise<SilaLocationConfiguration[]> => {
+  try {
+    const response = await axiosInstance.get<SilaLocationConfiguration[]>(`${BASE}/locations/configuration`, {
+      params: status ? { status } : undefined,
+    });
+    return Array.isArray(response.data) ? response.data : [];
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not load the location configuration."));
+  }
+};
+
+export const getLocationCostCenterPreview = async (locationId: string): Promise<SilaLocationCostCenterPreview> => {
+  try {
+    const response = await axiosInstance.get<SilaLocationCostCenterPreview>(
+      `${BASE}/locations/${locationId}/goods-issue-cost-center`,
+    );
+    return response.data;
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not determine the Goods Issue cost center."));
+  }
+};
+
 export const getLocations = async (status?: "ACTIVE" | "INACTIVE" | "ALL"): Promise<SilaLocation[]> => {
   try {
     const response = await axiosInstance.get<SilaLocation[]>(`${BASE}/locations`, { params: status ? { status } : undefined });
