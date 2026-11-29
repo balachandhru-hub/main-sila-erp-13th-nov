@@ -155,6 +155,7 @@ namespace Buyer.API.Extensions
             _ = services.AddScoped<IUserContext, UserContext>();
             _ = services.AddScoped<IMetadataApiClient, MetadataApiClient>();
             _ = services.AddScoped<IIdentityApiClient, IdentityApiClient>();
+            _ = services.AddScoped<ISilaOrganizationService, SilaOrganizationService>();
             _ = services.AddScoped<ISupplierApiClient, SupplierApiClient>();
             _ = services.AddScoped<ISupplierSalesOrderClient, SupplierApiClient>();
             _ = services.AddScoped<IBuyerPurchaseDocumentGateway, BuyerPurchaseDocumentGateway>();

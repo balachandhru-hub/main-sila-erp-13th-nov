@@ -215,6 +215,12 @@ namespace Buyer.Application.Features.Shared
                 : await repository.InventoryLocation
                     .FindByCondition(x => x.BuyerId == buyerId && parentIds.Contains(x.Id))
                     .ToDictionaryAsync(x => x.Id, x => x.LocationName, cancellationToken);
+            List<Guid> plantIds = properties.Values.Where(x => x.PlantId != null).Select(x => x.PlantId!.Value).Distinct().ToList();
+            List<SilaPlant> plantRows = plantIds.Count == 0
+                ? new List<SilaPlant>()
+                : await repository.SilaPlant.FindByCondition(x => x.BuyerId == buyerId && plantIds.Contains(x.Id)).ToListAsync(cancellationToken);
+            Dictionary<Guid, string> plantNames = plantRows.ToDictionary(x => x.Id, x => x.PlantName);
+            Dictionary<Guid, Guid> plantCompanies = plantRows.ToDictionary(x => x.Id, x => x.CompanyCodeId);
             List<Guid> mappedLocationIds = await repository.InventoryLocationUserMapping
                 .FindByCondition(x => locationIds.Contains(x.LocationId) && x.IsActive)
                 .Select(x => x.LocationId)
@@ -268,7 +274,18 @@ namespace Buyer.Application.Features.Shared
                     Department = x.Department,
                     ControllingArea = x.ControllingArea,
                     ValuationArea = x.ValuationArea,
-                    DefaultCurrency = x.DefaultCurrency
+                    DefaultCurrency = x.DefaultCurrency,
+                    LocationTypeCode = x.LocationTypeCode,
+                    ManagerUserId = x.ManagerUserId,
+                    ManagerUserType = x.ManagerUserType,
+                    ContactUserId = x.ContactUserId,
+                    ContactUserType = x.ContactUserType,
+                    PhysicalAddress = x.PhysicalAddress,
+                    FieldOrigins = SilaOrganizationDefaults.ReadOrigins(x.FieldOrigins),
+                    PlantId = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantRefProperty) ? plantRefProperty.PlantId : null,
+                    PlantName = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantNameProperty) && plantNameProperty.PlantId != null && plantNames.TryGetValue(plantNameProperty.PlantId.Value, out string? plantName) ? plantName : null,
+                    CompanyCodeId = properties.TryGetValue(x.PropertyId, out BuyerProperty? companyRefProperty) && companyRefProperty.PlantId != null && plantCompanies.TryGetValue(companyRefProperty.PlantId.Value, out Guid companyId) ? companyId : null,
+                    HasNestedParent = x.ParentLocationId != null
                 })
                 .ToList();
         }

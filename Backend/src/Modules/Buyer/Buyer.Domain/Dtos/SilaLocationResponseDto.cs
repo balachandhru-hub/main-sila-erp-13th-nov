@@ -68,5 +68,19 @@ namespace Buyer.Domain.Dtos
         public string? ValuationArea { get; set; }
         /// <summary>ISO 4217 code, e.g. AED.</summary>
         public string? DefaultCurrency { get; set; }
+
+        // Location Master 2.1
+        public string? LocationTypeCode { get; set; }
+        public Guid? ManagerUserId { get; set; }
+        public string? ManagerUserType { get; set; }
+        public Guid? ContactUserId { get; set; }
+        public string? ContactUserType { get; set; }
+        public string? PhysicalAddress { get; set; }
+        public Dictionary<string, string> FieldOrigins { get; set; } = new Dictionary<string, string>();
+        public Guid? PlantId { get; set; }
+        public string? PlantName { get; set; }
+        public Guid? CompanyCodeId { get; set; }
+        /// <summary>True when the location sits under another location (a legacy nested structure to review).</summary>
+        public bool HasNestedParent { get; set; }
     }
 }

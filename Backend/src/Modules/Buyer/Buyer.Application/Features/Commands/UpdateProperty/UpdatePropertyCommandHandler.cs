@@ -1,4 +1,6 @@
+using Buyer.Application.Contracts;
 using Buyer.Application.Features.Commands.CreateProperty;
+using Buyer.Application.Features.Shared;
 using Buyer.Domain.Entities;
 using Buyer.Infrastructure.Contracts.IRepository;
 using MediatR;
@@ -11,11 +13,13 @@ namespace Buyer.Application.Features.Commands.UpdateProperty
     {
         private readonly IRepositoryWrapper _repository;
         private readonly ILoggerManager _logger;
+        private readonly IIdentityApiClient _identityApiClient;
 
-        public UpdatePropertyCommandHandler(IRepositoryWrapper repository, ILoggerManager logger)
+        public UpdatePropertyCommandHandler(IRepositoryWrapper repository, ILoggerManager logger, IIdentityApiClient identityApiClient)
         {
             _repository = repository;
             _logger = logger;
+            _identityApiClient = identityApiClient;
         }
 
         public async Task<Unit> Handle(UpdatePropertyCommand request, CancellationToken cancellationToken)
@@ -51,6 +55,11 @@ namespace Buyer.Application.Features.Commands.UpdateProperty
 
             await CreatePropertyCommandHandler.ValidateApprovalFlowAsync(
                 _repository, _logger, request.Request.MasterApprovalFlowId, buyer.Id);
+
+            SilaPropertyOrganization.Validate(_logger, request.Request);
+            await SilaOrganizationUsers.EnsureEligibleAsync(
+                _identityApiClient, _logger, request.OrganizationId, new Guid?[] { request.Request.ManagerUserId, request.Request.ContactUserId }, cancellationToken);
+            await SilaPropertyOrganization.ApplyAsync(_repository, _logger, buyer.Id, property, request.Request, false, cancellationToken);
 
             // A bucket keeps the plant and company code it was created with; only later buckets use the new codes.
             property.CompanyCode = request.Request.CompanyCode.Trim();

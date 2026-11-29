@@ -118,6 +118,8 @@ namespace Buyer.Infrastructure.Contracts.IRepository
         ILocationMaterialThresholdRepository LocationMaterialThreshold { get; }
         ISilaSupplierRepository SilaSupplier { get; }
         ICompanyCodeMasterRepository CompanyCodeMaster { get; }
+        ISilaPlantRepository SilaPlant { get; }
+        ISilaLocationLookupRepository SilaLocationLookup { get; }
         IInvoiceExtractionRepository InvoiceExtraction { get; }
         ISilaOcrConfigurationRepository SilaOcrConfiguration { get; }
         IRecipeSubstitutionProposalRepository RecipeSubstitutionProposal { get; }

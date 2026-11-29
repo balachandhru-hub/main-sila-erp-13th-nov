@@ -47,6 +47,18 @@ namespace Buyer.Application.Features.Queries.GetProperties
                     .FindByCondition(x => flowIds.Contains(x.Id) && x.BuyerId == buyer.Id && x.IsActive)
                     .ToListAsync(cancellationToken);
 
+            List<Guid> plantIds = properties.Where(x => x.PlantId != null).Select(x => x.PlantId!.Value).Distinct().ToList();
+            Dictionary<Guid, SilaPlant> plants = plantIds.Count == 0
+                ? new Dictionary<Guid, SilaPlant>()
+                : await _repository.SilaPlant.FindByCondition(x => x.BuyerId == buyer.Id && plantIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+            List<Guid> propertyIds = properties.Select(x => x.Id).ToList();
+            Dictionary<Guid, int> locationCounts = (await _repository.InventoryLocation
+                    .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive && propertyIds.Contains(x.PropertyId))
+                    .Select(x => x.PropertyId)
+                    .ToListAsync(cancellationToken))
+                .GroupBy(x => x)
+                .ToDictionary(x => x.Key, x => x.Count());
+
             _logger.LogInfo($"Properties fetched. Count: {properties.Count}, BuyerId: {buyer.Id}");
             return properties.Select(property => new PropertyResponseDto
             {
@@ -55,7 +67,22 @@ namespace Buyer.Application.Features.Queries.GetProperties
                 PlantCode = property.PlantCode,
                 PropertyName = property.PropertyName,
                 MasterApprovalFlowId = property.MasterApprovalFlowId,
-                ApprovalName = flows.FirstOrDefault(flow => flow.Id == property.MasterApprovalFlowId)?.ApprovalName
+                ApprovalName = flows.FirstOrDefault(flow => flow.Id == property.MasterApprovalFlowId)?.ApprovalName,
+                PlantId = property.PlantId,
+                PlantName = property.PlantId != null && plants.TryGetValue(property.PlantId.Value, out SilaPlant? plant) ? plant.PlantName : null,
+                CompanyCodeId = property.PlantId != null && plants.TryGetValue(property.PlantId.Value, out SilaPlant? companyPlant) ? companyPlant.CompanyCodeId : null,
+                Country = property.Country,
+                TimeZone = property.TimeZone,
+                Address = property.Address,
+                Description = property.Description,
+                LocationCategory = property.LocationCategory,
+                BusinessUnit = property.BusinessUnit,
+                ManagerUserId = property.ManagerUserId,
+                ManagerUserType = property.ManagerUserType,
+                ContactUserId = property.ContactUserId,
+                ContactUserType = property.ContactUserType,
+                FieldOrigins = Shared.SilaOrganizationDefaults.ReadOrigins(property.FieldOrigins),
+                LocationCount = locationCounts.TryGetValue(property.Id, out int count) ? count : 0
             }).ToList();
         }
     }

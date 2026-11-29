@@ -149,6 +149,8 @@ namespace Buyer.Application.Features.Shared
             request.ControllingArea = Clean(request.ControllingArea);
             request.ValuationArea = Clean(request.ValuationArea);
             request.DefaultCurrency = Clean(request.DefaultCurrency)?.ToUpperInvariant();
+            request.PhysicalAddress = Clean(request.PhysicalAddress);
+            request.LocationTypeCode = Clean(request.LocationTypeCode)?.ToUpperInvariant();
 
             string?[] texts =
             {
@@ -160,6 +162,21 @@ namespace Buyer.Application.Features.Shared
             {
                 return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "A location field is too long.",
                     "Shorten the general information or organization fields of the location.");
+            }
+
+            if (!string.IsNullOrEmpty(request.LocationTypeCode)
+                && (request.LocationTypeCode == SilaLocationTypeCatalog.PROPERTY
+                    || !SilaLocationTypeCatalog.Defaults.Any(x => x.Code == request.LocationTypeCode)))
+            {
+                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Invalid location type.",
+                    request.LocationTypeCode == SilaLocationTypeCatalog.PROPERTY
+                        ? "A property is not an operational location; maintain it as a property."
+                        : "Select a location type from the location type list.");
+            }
+
+            if ((request.PhysicalAddress?.Length ?? 0) > 300)
+            {
+                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "A location field is too long.", "Shorten the physical address of the location.");
             }
 
             if (!string.IsNullOrEmpty(request.DefaultCurrency) && !Currency.IsMatch(request.DefaultCurrency))
@@ -312,6 +329,25 @@ namespace Buyer.Application.Features.Shared
             location.ControllingArea = Keep(location.ControllingArea, request.ControllingArea);
             location.ValuationArea = Keep(location.ValuationArea, request.ValuationArea);
             location.DefaultCurrency = Keep(location.DefaultCurrency, request.DefaultCurrency);
+            location.PhysicalAddress = Keep(location.PhysicalAddress, Clean(request.PhysicalAddress));
+            location.LocationTypeCode = Keep(location.LocationTypeCode, Clean(request.LocationTypeCode)?.ToUpperInvariant());
+            if (request.ManagerUserId != null)
+            {
+                location.ManagerUserId = request.ManagerUserId == Guid.Empty ? null : request.ManagerUserId;
+                location.ManagerUserType = location.ManagerUserId == null ? null : (Clean(request.ManagerUserType)?.ToUpperInvariant() ?? "CLOUD");
+            }
+
+            if (request.ContactUserId != null)
+            {
+                location.ContactUserId = request.ContactUserId == Guid.Empty ? null : request.ContactUserId;
+                location.ContactUserType = location.ContactUserId == null ? null : (Clean(request.ContactUserType)?.ToUpperInvariant() ?? "CLOUD");
+            }
+
+            if (request.FieldOrigins != null)
+            {
+                location.FieldOrigins = SilaOrganizationDefaults.WriteOrigins(request.FieldOrigins);
+            }
+
             location.EffectiveFrom = request.EffectiveFrom ?? location.EffectiveFrom;
             location.EffectiveTo = request.EffectiveTo ?? location.EffectiveTo;
 
@@ -355,7 +391,7 @@ namespace Buyer.Application.Features.Shared
             return requested.Length == 0 ? null : requested;
         }
 
-        private static bool IsKnownTimeZone(string id)
+        public static bool IsKnownTimeZone(string id)
         {
             try
             {

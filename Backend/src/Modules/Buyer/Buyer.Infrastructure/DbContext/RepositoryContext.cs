@@ -129,6 +129,8 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<LocationMaterialThreshold> LocationMaterialThreshold { get; set; }
         public DbSet<SilaSupplier> SilaSupplier { get; set; }
         public DbSet<CompanyCodeMaster> CompanyCodeMaster { get; set; }
+        public DbSet<SilaPlant> SilaPlant { get; set; }
+        public DbSet<SilaLocationLookup> SilaLocationLookup { get; set; }
         public DbSet<InvoiceExtraction> InvoiceExtraction { get; set; }
         public DbSet<SilaOcrConfiguration> SilaOcrConfiguration { get; set; }
         public DbSet<RecipeSubstitutionProposal> RecipeSubstitutionProposal { get; set; }
@@ -447,6 +449,11 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<SilaSupplier>().HasIndex(a => new { a.BuyerId, a.SupplierCode }).IsUnique();
             _ = modelBuilder.Entity<CompanyCodeMaster>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<CompanyCodeMaster>().HasIndex(a => new { a.BuyerId, a.Code }).IsUnique();
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => new { a.BuyerId, a.PlantCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => a.CompanyCodeId);
+            _ = modelBuilder.Entity<SilaLocationLookup>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaLocationLookup>().HasIndex(a => new { a.BuyerId, a.Kind, a.Code }).IsUnique();
             _ = modelBuilder.Entity<InvoiceExtraction>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<InvoiceExtraction>().HasIndex(a => new { a.InvoiceId, a.Attempt });
             _ = modelBuilder.Entity<SilaOcrConfiguration>().HasIndex(a => a.IsActive);

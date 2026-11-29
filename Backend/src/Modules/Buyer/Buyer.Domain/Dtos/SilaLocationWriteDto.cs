@@ -72,5 +72,19 @@ namespace Buyer.Domain.Dtos
         public bool? AiIntelligenceEnabled { get; set; }
         /// <summary>Capability keys (RECEIVING, PROCUREMENT, ...) that go back to the inherited / default value.</summary>
         public List<string>? InheritCapabilities { get; set; }
+
+        // Location Master 2.1
+        /// <summary>Location type template code (MAIN_STORE, KITCHEN...). PROPERTY is not accepted: a property is maintained through the property service.</summary>
+        public string? LocationTypeCode { get; set; }
+        /// <summary>User Master id of the location manager. Null keeps the saved value; an empty Guid clears it.</summary>
+        public Guid? ManagerUserId { get; set; }
+        public string? ManagerUserType { get; set; }
+        /// <summary>User Master id of the contact person. Null keeps the saved value; an empty Guid clears it.</summary>
+        public Guid? ContactUserId { get; set; }
+        public string? ContactUserType { get; set; }
+        /// <summary>The postal or delivery address (the generated organizational address is <see cref="Address"/>).</summary>
+        public string? PhysicalAddress { get; set; }
+        /// <summary>Field name to DEFAULT, INHERITED or MANUAL. Null keeps the saved origins.</summary>
+        public Dictionary<string, string>? FieldOrigins { get; set; }
     }
 }

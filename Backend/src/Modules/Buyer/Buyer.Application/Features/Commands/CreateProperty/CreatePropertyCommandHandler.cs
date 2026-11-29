@@ -1,3 +1,5 @@
+using Buyer.Application.Contracts;
+using Buyer.Application.Features.Shared;
 using Buyer.Domain.Common;
 using Buyer.Domain.Dtos;
 using Buyer.Domain.Entities;
@@ -14,11 +16,13 @@ namespace Buyer.Application.Features.Commands.CreateProperty
 
         private readonly IRepositoryWrapper _repository;
         private readonly ILoggerManager _logger;
+        private readonly IIdentityApiClient _identityApiClient;
 
-        public CreatePropertyCommandHandler(IRepositoryWrapper repository, ILoggerManager logger)
+        public CreatePropertyCommandHandler(IRepositoryWrapper repository, ILoggerManager logger, IIdentityApiClient identityApiClient)
         {
             _repository = repository;
             _logger = logger;
+            _identityApiClient = identityApiClient;
         }
 
         public async Task<Guid> Handle(CreatePropertyCommand request, CancellationToken cancellationToken)
@@ -45,6 +49,9 @@ namespace Buyer.Application.Features.Commands.CreateProperty
             }
 
             await ValidateApprovalFlowAsync(_repository, _logger, request.Request.MasterApprovalFlowId, buyer.Id);
+            SilaPropertyOrganization.Validate(_logger, request.Request);
+            await SilaOrganizationUsers.EnsureEligibleAsync(
+                _identityApiClient, _logger, request.OrganizationId, new Guid?[] { request.Request.ManagerUserId, request.Request.ContactUserId }, cancellationToken);
 
             BuyerProperty property = new BuyerProperty
             {
@@ -55,6 +62,7 @@ namespace Buyer.Application.Features.Commands.CreateProperty
                 PropertyName = request.Request.PropertyName.Trim(),
                 MasterApprovalFlowId = request.Request.MasterApprovalFlowId
             };
+            await SilaPropertyOrganization.ApplyAsync(_repository, _logger, buyer.Id, property, request.Request, true, cancellationToken);
             _repository.BuyerProperty.Create(property);
             await _repository.SaveAsync();
 
