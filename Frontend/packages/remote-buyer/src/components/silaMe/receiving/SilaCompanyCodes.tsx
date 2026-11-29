@@ -139,6 +139,7 @@ const SilaCompanyCodes: React.FC<SilaCompanyCodesProps> = ({ canManage }) => {
       {dialog?.kind === "edit" && (
         <SilaCompanyCodeForm
           companyCode={dialog.companyCode}
+          canManage={canManage}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null);
