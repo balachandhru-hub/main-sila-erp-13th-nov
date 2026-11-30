@@ -4060,7 +4060,15 @@ button.lic-kpi {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0.2rem 0;
+  padding: 0.2rem 1rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.lic-drawer__lines > div:last-child {
+  border-bottom: 0;
 }
 
 .lic-drawer__lines > div {
@@ -4068,9 +4076,9 @@ button.lic-kpi {
   align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px dashed var(--lic-line);
-  font-size: 0.86rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--lic-line);
+  font-size: 0.88rem;
 }
 
 .lic-drawer__lines dt {
