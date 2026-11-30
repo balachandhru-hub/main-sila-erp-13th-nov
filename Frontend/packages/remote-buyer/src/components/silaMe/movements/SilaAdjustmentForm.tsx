@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Modal, toastService } from "@vosox/shared-ui";
 import type { SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import { SILA_ADJUSTMENT_TYPES, createAdjustment } from "../../../api/silaMe/silaMovementsApi";
+import EvidencePicker, { uploadEvidenceFiles } from "../shared/EvidencePicker";
 import SilaSearchableSelect, { silaLocationOptions } from "../SilaSearchableSelect";
 import MovementLinesEditor, { toLineWrites, validateLines, type MovementLine } from "./MovementLinesEditor";
 import { movementLabel } from "./movementFormat";
@@ -24,6 +25,7 @@ const SilaAdjustmentForm: React.FC<SilaAdjustmentFormProps> = ({ locations, onCl
   const [type, setType] = useState<string>("WASTE");
   const [reason, setReason] = useState("");
   const [lines, setLines] = useState<MovementLine[]>([]);
+  const [evidence, setEvidence] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -48,7 +50,7 @@ const SilaAdjustmentForm: React.FC<SilaAdjustmentFormProps> = ({ locations, onCl
     setSaving(true);
     try {
       const writes = toLineWrites(lines);
-      await createAdjustment({
+      const adjustmentId = await createAdjustment({
         locationId,
         adjustmentType: type,
         reason: reason.trim() || null,
@@ -57,6 +59,10 @@ const SilaAdjustmentForm: React.FC<SilaAdjustmentFormProps> = ({ locations, onCl
           unitCost: lines[index].unitCost.trim() === "" ? null : Number(lines[index].unitCost),
         })),
       });
+      if (evidence.length > 0 && adjustmentId) {
+        const failed = await uploadEvidenceFiles("ADJUSTMENT", adjustmentId, evidence);
+        if (failed > 0) toastService.error(`The adjustment is posted, but ${failed} photo(s) could not be saved. Add them from the adjustment.`);
+      }
       toastService.success("Stock adjustment posted.");
       onCreated();
     } catch (err: unknown) {
@@ -118,6 +124,16 @@ const SilaAdjustmentForm: React.FC<SilaAdjustmentFormProps> = ({ locations, onCl
             />
           </div>
         </div>
+
+        {!opening && (
+          <EvidencePicker
+            files={evidence}
+            onChange={setEvidence}
+            disabled={saving}
+            label={manual ? "Evidence (optional)" : "Proof of waste / damage"}
+            hint="Take a photo or upload pictures of the item as evidence (JPEG or PNG, max 8 MB each)."
+          />
+        )}
 
         <MovementLinesEditor
           idPrefix="smov-adj"

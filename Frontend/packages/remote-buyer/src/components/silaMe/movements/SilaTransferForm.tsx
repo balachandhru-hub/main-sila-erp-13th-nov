@@ -29,6 +29,8 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
   const [toId, setToId] = useState("");
   const [requiredBy, setRequiredBy] = useState("");
   const [reason, setReason] = useState("");
+  const [requestedFor, setRequestedFor] = useState("");
+  const [receivingPerson, setReceivingPerson] = useState("");
   const [lines, setLines] = useState<MovementLine[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -82,6 +84,8 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
         fromLocationId: fromId,
         toLocationId: toId,
         reason: reason.trim() || null,
+        requestedForName: requestedFor.trim() || null,
+        receivingPersonName: receivingPerson.trim() || null,
         requiredBy: requiredBy || null,
         items: toLineWrites(lines),
         alreadyCollected: quick ? alreadyCollected : undefined,
@@ -160,6 +164,30 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
               />
             </div>
           )}
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="smov-transfer-requested-for">Requested by (person)</label>
+            <input
+              id="smov-transfer-requested-for"
+              className="sila-input"
+              value={requestedFor}
+              maxLength={120}
+              placeholder="Who asked for this stock"
+              disabled={saving}
+              onChange={(event) => setRequestedFor(event.target.value)}
+            />
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="smov-transfer-receiving">Receiving person</label>
+            <input
+              id="smov-transfer-receiving"
+              className="sila-input"
+              value={receivingPerson}
+              maxLength={120}
+              placeholder="Who will receive it"
+              disabled={saving}
+              onChange={(event) => setReceivingPerson(event.target.value)}
+            />
+          </div>
           <div className="sila-field sila-field--full">
             <label className="sila-label" htmlFor="smov-transfer-reason">Reason</label>
             <input

@@ -10,6 +10,9 @@ import {
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDateTime } from "../../cart/lineFormat";
 import SilaGoodsIssueForm from "./SilaGoodsIssueForm";
+import PostingDocActions, { PostingModalHeader } from "../shared/PostingDocActions";
+import { goodsIssueDocument } from "../shared/postingDocBuilders";
+import { EvidenceGallery } from "../shared/EvidencePicker";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import { movementLabel } from "./movementFormat";
 import "../silaMeTheme.css";
@@ -66,8 +69,13 @@ const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClo
       onClose={onClose}
       size="lg"
       headerProps={{
-        heading: issue ? `Goods issue ${issue.issueNumber}` : "Goods issue",
-        subHeading: issue ? `${issue.fromLocationName ?? "—"} → ${issue.toLocationName ?? "—"}` : undefined,
+        customHeader: (
+          <PostingModalHeader
+            heading={issue ? `Goods issue ${issue.issueNumber}` : "Goods issue"}
+            subHeading={issue ? `${issue.fromLocationName ?? "—"} → ${issue.toLocationName ?? "—"}` : undefined}
+            actions={issue ? <PostingDocActions build={() => goodsIssueDocument(issue)} excel /> : undefined}
+          />
+        ),
       }}
       footerProps={{
         secondaryButton: { text: "Close", onClick: onClose },
@@ -154,6 +162,7 @@ const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClo
                 </tbody>
               </table>
             </div>
+            <EvidenceGallery referenceType="GOODS_ISSUE" referenceId={issue.id} />
             {canReverse && (
               <div className="sila-btn-group smov-actions">
                 <button
