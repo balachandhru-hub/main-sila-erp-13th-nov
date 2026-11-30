@@ -36,6 +36,7 @@ import {
 import { compactMoney, exactMoney } from "./silaMoneyFormat";
 import MaterialThumb from "../shared/MaterialThumb";
 import SilaItoModal, { type ItoPreset } from "./SilaItoModal";
+import EvidencePicker, { uploadEvidenceFiles } from "../shared/EvidencePicker";
 import SilaBarcodeScanDialog from "./SilaBarcodeScanDialog";
 import SilaVisionAiModal from "./SilaVisionAiModal";
 import SilaLocationTreePicker from "./SilaLocationTreePicker";
@@ -184,6 +185,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
   const [clientChip, setClientChip] = useState<ClientChip>("");
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [evidence, setEvidence] = useState<File[]>([]);
   const [visionOpen, setVisionOpen] = useState(false);
   const [visionMaterialId, setVisionMaterialId] = useState<string | null>(null);
   const [visionFile, setVisionFile] = useState<File | null>(null);
@@ -291,6 +293,10 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
           uom: row.baseUom,
           reason: `Live Inventory shelf count${note ? ` (${note})` : ""}`,
         });
+        if (evidence.length > 0 && result.adjustmentId) {
+          const missed = await uploadEvidenceFiles("ADJUSTMENT", result.adjustmentId, evidence);
+          if (missed > 0) failed.push(`${row.materialCode}: ${missed} proof photo(s) not saved`);
+        }
         ok.push(`${result.materialCode}: ${formatQty(result.varianceQty)} → SAP ${result.movementType}`);
         posted.push(row.materialId);
       } catch (err: unknown) {
@@ -309,6 +315,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
         posted.forEach((id) => delete next[id]);
         return next;
       });
+      setEvidence([]);
       toastService.success(ok.length === 1 ? ok[0] : `${ok.length} counts posted.${ok.length <= 3 ? ` ${ok.join("; ")}` : ""}`);
       onRefresh();
     }
@@ -337,19 +344,21 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
     if (!scanTarget) return;
     const hit = rows.find((row) => row.materialCode === scanTarget || (row.barcode && row.barcode === scanTarget));
     if (hit) {
-      setDrawerId(hit.materialId);
+      if (lens === "shelf") setQuery(hit.materialCode);
+      else setDrawerId(hit.materialId);
       setScanTarget(null);
     } else if (!loading) {
       toastService.error(`No item at this location matches ${scanTarget}.`);
       setScanTarget(null);
     }
-  }, [scanTarget, rows, loading]);
+  }, [scanTarget, rows, loading, lens]);
 
   const onScanned = (code: string) => {
     setScanOpen(false);
     const hit = rows.find((row) => row.materialCode === code || (row.barcode && row.barcode === code));
     if (hit) {
-      setDrawerId(hit.materialId);
+      if (lens === "shelf") setQuery(hit.materialCode);
+      else setDrawerId(hit.materialId);
       return;
     }
     setQuery(code);
@@ -650,6 +659,15 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
                   </button>
                 </div>
               </div>
+              {canManageCount && dirtyRows.length > 0 && (
+                <EvidencePicker
+                  files={evidence}
+                  onChange={setEvidence}
+                  disabled={posting}
+                  label="Evidence for this count"
+                  hint="Take a photo or upload pictures of the shelf as proof (JPEG or PNG, max 8 MB each)."
+                />
+              )}
               {!canManageCount && <p className="lic-shelf__note">You can review counts here. Posting needs the stock count permission.</p>}
               <div className="lic-shelf__list">
                 {visibleRows.map((row) => {

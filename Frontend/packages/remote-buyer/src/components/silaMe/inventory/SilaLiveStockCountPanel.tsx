@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import EvidencePicker, { uploadEvidenceFiles } from "../shared/EvidencePicker";
+import ShelfCountControl from "./ShelfCountControl";
 import { toastService } from "@vosox/shared-ui";
 import {
   createLiveStockCount,
@@ -14,6 +16,7 @@ export type LiveStockCountTarget = {
   description?: string;
   onHandQty?: number | null;
   uom?: string | null;
+  productClass?: string | null;
 };
 
 interface SilaLiveStockCountPanelProps {
@@ -34,6 +37,7 @@ type CountLine = {
   materialCode: string;
   materialName: string;
   uom: string;
+  productClass?: string | null;
   onHand: number;
   physical: string;
 };
@@ -54,6 +58,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
   const [resolving, setResolving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<File[]>([]);
 
   const resolveTarget = async (target: LiveStockCountTarget): Promise<CountLine> => {
     const term = target.materialCode.trim();
@@ -66,6 +71,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
     let materialName = target.description || term;
     let uom = (target.uom || "EA").trim() || "EA";
     let onHand = target.onHandQty;
+    let productClass: string | null = null;
 
     if (materialId == null || onHand == null) {
       const page = await searchMaterials(term);
@@ -82,12 +88,14 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
       uom = material.baseUnitOfMeasure || uom;
     }
 
-    if (onHand == null && locationId) {
+    productClass = target.productClass ?? null;
+    if ((onHand == null || productClass == null) && locationId) {
       const rows: SilaLiveInventoryRow[] = await searchLiveInventory(materialCode, locationId, 0);
       const row =
         (materialId ? rows.find((item) => item.materialId === materialId) : undefined) ?? rows[0];
-      onHand = row?.onHandQty ?? 0;
+      onHand = onHand ?? row?.onHandQty ?? 0;
       if (row?.baseUom) uom = row.baseUom;
+      productClass = row?.productClass ?? null;
     }
 
     const hand = onHand ?? 0;
@@ -97,6 +105,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
       materialCode,
       materialName,
       uom,
+      productClass,
       onHand: hand,
       physical: String(hand),
     };
@@ -119,6 +128,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
           : [];
 
     setLines([]);
+    setEvidence([]);
     setError(null);
     if (list.length === 0) {
       setError("Select materials in Material availability, or enter a material in Search inventory.");
@@ -198,6 +208,10 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
             uom: row.line.uom,
             reason: `Live Inventory stock count at ${locationLabel}`,
           });
+          if (evidence.length > 0 && result.adjustmentId) {
+            const missed = await uploadEvidenceFiles("ADJUSTMENT", result.adjustmentId, evidence);
+            if (missed > 0) failed.push(`${result.materialCode}: ${missed} proof photo(s) not saved`);
+          }
           ok.push(
             `${result.materialCode}: ${formatQty(result.varianceQty)} → SAP ${result.movementType}`,
           );
@@ -260,55 +274,61 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
         {!resolving && lines.length > 0 && (
           <div className="liv-sc-batch">
             {rows.map(({ line, variance }) => (
-              <div key={line.key} className="liv-sc-grid liv-sc-batch__row">
-                <div>
-                  <span className="sila-label">Material</span>
-                  <strong className="liv-sc-value">{line.materialCode}</strong>
-                  {line.materialName && <p className="liv-sc-sub">{line.materialName}</p>}
+              <div key={line.key} className="liv-sc-batch__row">
+                <div className="liv-sc-grid">
+                  <div>
+                    <span className="sila-label">Material</span>
+                    <strong className="liv-sc-value">{line.materialCode}</strong>
+                    {line.materialName && <p className="liv-sc-sub">{line.materialName}</p>}
+                  </div>
+                  <div>
+                    <span className="sila-label">Stock in hand</span>
+                    <strong className="liv-sc-value">{formatQty(line.onHand)}</strong>
+                    <p className="liv-sc-sub">{line.uom}</p>
+                  </div>
+                  <div>
+                    <span className="sila-label">Variance</span>
+                    <strong
+                      className={`liv-sc-value${
+                        variance != null && variance < 0 ? " liv-sc-value--neg" : variance != null && variance > 0 ? " liv-sc-value--pos" : ""
+                      }`}
+                    >
+                      {variance == null ? "—" : formatQty(variance)}
+                    </strong>
+                    <p className="liv-sc-sub">
+                      {variance == null
+                        ? "Enter physical count"
+                        : variance > 0
+                          ? "SAP 701 (surplus)"
+                          : variance < 0
+                            ? "SAP 702 (shortage)"
+                            : "No variance"}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <span className="sila-label">Stock in hand</span>
-                  <strong className="liv-sc-value">{formatQty(line.onHand)}</strong>
-                  <p className="liv-sc-sub">{line.uom}</p>
-                </div>
-                <label className="sila-field">
-                  <span className="sila-label">Physical stock count</span>
-                  <input
-                    className="sila-input"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={line.physical}
-                    disabled={posting}
-                    onChange={(event) => setPhysical(line.key, event.target.value)}
-                  />
-                </label>
-                <div>
-                  <span className="sila-label">Variance</span>
-                  <strong
-                    className={`liv-sc-value${
-                      variance != null && variance < 0
-                        ? " liv-sc-value--neg"
-                        : variance != null && variance > 0
-                          ? " liv-sc-value--pos"
-                          : ""
-                    }`}
-                  >
-                    {variance == null ? "—" : formatQty(variance)}
-                  </strong>
-                  <p className="liv-sc-sub">
-                    {variance == null
-                      ? "Enter physical count"
-                      : variance > 0
-                        ? "SAP 701 (surplus)"
-                        : variance < 0
-                          ? "SAP 702 (shortage)"
-                          : "No variance"}
-                  </p>
-                </div>
+                <ShelfCountControl
+                  materialCode={line.materialCode}
+                  description={line.materialName}
+                  baseUom={line.uom}
+                  productClass={line.productClass}
+                  book={line.onHand}
+                  value={Number.isNaN(Number(line.physical)) || line.physical.trim() === "" ? 0 : Number(line.physical)}
+                  disabled={posting}
+                  onChange={(next) => setPhysical(line.key, String(next))}
+                />
               </div>
             ))}
           </div>
+        )}
+
+        {!resolving && lines.length > 0 && (
+          <EvidencePicker
+            files={evidence}
+            onChange={setEvidence}
+            disabled={posting}
+            label="Evidence (photo of the shelf or item)"
+            hint="Take a photo or upload pictures as proof of the count (JPEG or PNG, max 8 MB each)."
+          />
         )}
 
         {error && <p className="liv-sc-error">{error}</p>}

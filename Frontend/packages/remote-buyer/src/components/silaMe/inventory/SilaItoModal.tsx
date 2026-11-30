@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, X, Zap } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Search, X, Zap } from "lucide-react";
 import { toastService } from "@vosox/shared-ui";
 import {
   formatQty,
@@ -9,6 +9,7 @@ import {
   type SilaLocation,
 } from "../../../api/silaMe/silaInventoryApi";
 import { createQuickTransfer, createTransfer } from "../../../api/silaMe/silaMovementsApi";
+import MaterialThumb from "../shared/MaterialThumb";
 import SilaItoItemPicker from "./SilaItoItemPicker";
 import type { ItoPickItem } from "./itoItemPicker";
 
@@ -59,6 +60,9 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
   const [lines, setLines] = useState<ItoLine[]>(preset.materialId ? [{ materialId: preset.materialId, qty: "1" }] : []);
   const [reason, setReason] = useState("");
   const [requiredBy, setRequiredBy] = useState("");
+  const [requestedFor, setRequestedFor] = useState("");
+  const [receivingPerson, setReceivingPerson] = useState("");
+  const [placeSearch, setPlaceSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [allLocations, setAllLocations] = useState<SilaLocation[]>(stockLocations);
   const [extraMaterials, setExtraMaterials] = useState<Record<string, ItoMaterialInfo>>({});
@@ -88,6 +92,13 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
         .sort((a, b) => a.locationCode.localeCompare(b.locationCode)),
     [allLocations, locationId, me, quick],
   );
+  const visiblePlaces = useMemo(() => {
+    const text = placeSearch.trim().toLowerCase();
+    const matches = text
+      ? counterparties.filter((location) => `${location.locationCode} ${location.locationName} ${location.plantCode ?? ""}`.toLowerCase().includes(text))
+      : counterparties;
+    return matches.slice(0, 40);
+  }, [counterparties, placeSearch]);
   const counterparty = counterparties.find((location) => location.id === counterpartyId);
   useEffect(() => {
     if (counterpartyId && !counterparties.some((location) => location.id === counterpartyId)) setCounterpartyId("");
@@ -165,6 +176,8 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
         reason: reason.trim() || `${quick ? "Quick ITO" : "ITO"} from Live Inventory`,
         requiredBy: requiredBy || null,
         addToLocation: true,
+        requestedForName: requestedFor.trim() || null,
+        receivingPersonName: receivingPerson.trim() || null,
         alreadyCollected: quick ? collected : undefined,
         items: lines.map((line) => ({ materialId: line.materialId, quantity: Number(line.qty), uom: infoOf(line.materialId)?.uom || null })),
       };
@@ -182,7 +195,6 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
   };
 
   const title = quick ? "Quick ITO" : "Inter-Outlet Transfer (ITO)";
-  const sideLabel = direction === "send" ? "Receiving outlet (destination)" : "Source outlet (to request from)";
 
   return (
     <div className="lic-modal-backdrop" role="presentation" onClick={onClose}>
@@ -205,59 +217,87 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
         </header>
 
         <div className="lic-ito__body">
-          <div className="lic-seg" role="tablist" aria-label="Transfer direction">
-            <button type="button" role="tab" aria-selected={direction === "send"} className={direction === "send" ? "is-active" : ""} onClick={() => setDirection("send")}>
-              Send from here
-            </button>
-            <button type="button" role="tab" aria-selected={direction === "request"} className={direction === "request" ? "is-active" : ""} onClick={() => setDirection("request")}>
-              Request from source
-            </button>
-          </div>
-          <div className="lic-seg" role="tablist" aria-label="Transfer type">
-            <button type="button" role="tab" aria-selected={!quick} className={!quick ? "is-active" : ""} onClick={() => setQuick(false)}>
-              Standard ITO
-            </button>
-            <button type="button" role="tab" aria-selected={quick} className={quick ? "is-active" : ""} onClick={() => setQuick(true)}>
-              Quick ITO
-            </button>
+          <div className="lic-ito2__modes">
+            <div className="lic-seg" role="tablist" aria-label="Transfer direction">
+              <button type="button" role="tab" aria-selected={direction === "send"} className={direction === "send" ? "is-active" : ""} onClick={() => setDirection("send")}>
+                Send from here
+              </button>
+              <button type="button" role="tab" aria-selected={direction === "request"} className={direction === "request" ? "is-active" : ""} onClick={() => setDirection("request")}>
+                Request from source
+              </button>
+            </div>
+            <label className="lic-ito2__quick" title="Quick ITO moves the stock at once inside one property">
+              <input type="checkbox" checked={quick} onChange={(event) => setQuick(event.target.checked)} />
+              <Zap size={14} /> Quick
+            </label>
           </div>
           <p className="lic-ito__hint">
             {direction === "send"
               ? quick
-                ? "Quick ITO: the stock leaves this location at once under the quick-transfer policy; the destination confirms what arrives."
-                : "Standard ITO: this location is the source. The transfer is raised and approved before dispatch."
+                ? "The stock leaves this location at once; the destination confirms what arrives."
+                : "This location is the source. The transfer is approved before dispatch."
               : quick
-                ? "Quick ITO from the destination: records stock you already collected from the source. The source confirms the handover or disputes it."
-                : "Standard ITO request: this location is the destination. The source approves, dispatches, and you receive."}
+                ? "Records stock you already collected. The source confirms the handover."
+                : "This location is the destination. The source approves and dispatches; you receive."}
           </p>
 
-          <div className="lic-ito__grid">
-            <label className="lic-field">
-              <span>{direction === "send" ? "Issuing store (source)" : "Receiving outlet (destination)"}</span>
-              <input readOnly value={me ? `${me.locationCode} ${me.locationName}` : ""} className="lic-ito__readonly" />
-            </label>
-            <label className="lic-field">
-              <span>{sideLabel}</span>
-              <select value={counterpartyId} onChange={(event) => setCounterpartyId(event.target.value)} aria-label={sideLabel}>
-                <option value="">{direction === "send" ? "Select destination" : "Select source"}</option>
-                {counterparties.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {location.locationCode} · {location.locationName}
-                    {location.plantCode ? ` · Plant ${location.plantCode}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="lic-ito2__route" data-testid="ito-route">
+            <div className="lic-ito2__end">
+              <small>{direction === "send" ? "From (this location)" : "To (this location)"}</small>
+              <strong>{me ? `${me.locationCode} · ${me.locationName}` : "Your location"}</strong>
+              {me?.plantCode && <span className="lic-mono">Plant {me.plantCode}</span>}
+            </div>
+            <ArrowRight size={18} className="lic-ito2__arrow" aria-hidden />
+            <div className="lic-ito2__end lic-ito2__end--pick">
+              <small>{direction === "send" ? "To (destination)" : "From (source)"}</small>
+              {counterparty ? (
+                <>
+                  <strong>{counterparty.locationCode} · {counterparty.locationName}</strong>
+                  {counterparty.plantCode && <span className="lic-mono">Plant {counterparty.plantCode}</span>}
+                  <button type="button" className="lic-link" onClick={() => setCounterpartyId("")}>Change</button>
+                </>
+              ) : (
+                <span className="lic-ito2__todo">Pick one below</span>
+              )}
+            </div>
           </div>
+
+          {!counterparty && (
+            <div className="lic-ito2__picker">
+              <label className="lic-pick__box">
+                <Search size={15} aria-hidden />
+                <input
+                  type="search"
+                  value={placeSearch}
+                  placeholder={direction === "send" ? "Search destination store or outlet" : "Search source store or outlet"}
+                  aria-label="Search location"
+                  onChange={(event) => setPlaceSearch(event.target.value)}
+                />
+              </label>
+              <ul className="lic-ito2__places">
+                {visiblePlaces.map((location) => (
+                  <li key={location.id}>
+                    <button type="button" onClick={() => setCounterpartyId(location.id)}>
+                      <strong>{location.locationCode} · {location.locationName}</strong>
+                      <small>{location.locationType === "STORE" ? "Store" : "Outlet"}{location.plantCode ? ` · Plant ${location.plantCode}` : ""}</small>
+                    </button>
+                  </li>
+                ))}
+                {visiblePlaces.length === 0 && <li className="lic-ito2__none">No matching location.</li>}
+              </ul>
+            </div>
+          )}
           {quick && <small className="lic-ito__note">Quick ITO stays inside one property; use a standard ITO for plant-to-plant (301).</small>}
 
           <div className="lic-transfer-lines">
             <SilaItoItemPicker mode={direction} locationId={locationId} rows={rows} addedIds={addedIds} onPick={addItem} />
+            {lines.length === 0 && <p className="lic-ito2__empty">No items yet. Search above by name, code or barcode.</p>}
             {lines.map((line, index) => {
               const info = infoOf(line.materialId);
               const available = availableAtSource(line.materialId);
               return (
                 <div key={line.materialId} className="lic-transfer-line">
+                  <MaterialThumb description={info?.description} size={36} />
                   <div>
                     <strong>{info?.description ?? line.materialId}</strong>
                     <small className="lic-mono">
@@ -266,7 +306,7 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
                         ? "checking source stock…"
                         : available === null
                           ? "source stock unknown"
-                          : `${formatQty(available)} ${info?.uom ?? ""} available at ${direction === "send" ? "this outlet" : (counterparty?.locationCode ?? "source")}`}
+                          : `${formatQty(available)} ${info?.uom ?? ""} available at ${direction === "send" ? "this location" : (counterparty?.locationCode ?? "source")}`}
                     </small>
                   </div>
                   <input
@@ -286,6 +326,14 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
           </div>
 
           <div className="lic-ito__grid">
+            <label className="lic-field">
+              <span>Requested by (person)</span>
+              <input value={requestedFor} maxLength={150} placeholder="Name of the person asking" onChange={(event) => setRequestedFor(event.target.value)} />
+            </label>
+            <label className="lic-field">
+              <span>Receiving person</span>
+              <input value={receivingPerson} maxLength={150} placeholder="Name of the person who takes it" onChange={(event) => setReceivingPerson(event.target.value)} />
+            </label>
             <label className="lic-field">
               <span>Reason</span>
               <input value={reason} maxLength={300} placeholder="Optional" onChange={(event) => setReason(event.target.value)} />
