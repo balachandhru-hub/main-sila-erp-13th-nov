@@ -178,12 +178,15 @@ const isInvoiceTxn = (type?: string | null): boolean =>
   type === "INVOICE" || type === "INVOICE_POSTING" || type === "PO_INVOICE" || type === "NON_PO_INVOICE"
   || type === "INVOICE_ATTACHMENT" || type === "SUPPLIER_INVOICE_ATTACHMENT";
 
-const resultSummary = (row: SilaTrackerRow): { label: "SUCCESS" | "FAILURE" | "—"; detail: string; ok: boolean } => {
+const resultSummary = (row: SilaTrackerRow): { label: "SUCCESS" | "FAILURE" | "PENDING" | "—"; detail: string; ok: boolean } => {
   const detail = row.lastError?.trim()
     || (isInvoiceTxn(row.transactionType) && row.erpReference && (row.overallStatus === "SUCCESS" || row.erpStatus === "SUCCESS")
       ? `Successful. SAP invoice ${row.erpReference}.`
       : "");
   if (!detail) {
+    if (row.note?.trim() && row.overallStatus !== "SUCCESS") {
+      return { label: "PENDING", detail: row.note.trim(), ok: false };
+    }
     if (row.overallStatus === "SUCCESS" || row.erpStatus === "SUCCESS") {
       return { label: "SUCCESS", detail: row.erpReference ? `SAP ${row.erpReference}` : "Successful.", ok: true };
     }
@@ -774,7 +777,7 @@ const ResultCell: React.FC<{ row: SilaTrackerRow }> = ({ row }) => {
     return <span className="strk-result-label">—</span>;
   }
   return (
-    <span className={`strk-result-chip${result.ok ? " strk-result-chip--ok" : " strk-result-chip--bad"}`}>
+    <span className={`strk-result-chip${result.label === "PENDING" ? " strk-result-chip--wait" : result.ok ? " strk-result-chip--ok" : " strk-result-chip--bad"}`}>
       <span className="strk-result-label">{result.label}</span>
       {result.detail && (
         <span className={`strk-result-info-wrap${pinned ? " strk-result-info-wrap--open" : ""}`}>

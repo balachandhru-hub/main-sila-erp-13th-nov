@@ -34,6 +34,7 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             {
                 SilaTrackerRules.SOURCE_ERP => await ErpAsync(buyer.Id, id, cancellationToken),
                 SilaTrackerRules.SOURCE_LEDGER => await LedgerAsync(buyer.Id, id, cancellationToken),
+                SilaTrackerRules.SOURCE_TRANSFER => await OpenTransferAsync(buyer.Id, id, cancellationToken),
                 SilaTrackerRules.SOURCE_POS => await PosAsync(buyer.Id, id, cancellationToken),
                 SilaTrackerRules.SOURCE_PO => await PurchaseAsync(request.OrganizationId, buyer.Id, id, cancellationToken),
                 _ => await RunAsync(request.OrganizationId, buyer.Id, id, cancellationToken)
@@ -166,7 +167,9 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
 
             string transactionType = line.ReferenceType == Common.SILA_REF_ITO
                 ? SilaTrackerRules.TransactionTypeOfPosting(line.ReferenceType, movement)
-                : posting == null ? line.TransactionType : SilaTrackerRules.TransactionTypeOfPosting(posting.ReferenceType, movement);
+                : line.ReferenceType == Common.SILA_REF_STOCK_COUNT || line.ReferenceType == Common.SILA_REF_ADJUSTMENT
+                    ? SilaTrackerRules.TransactionTypeOfLedger(line.ReferenceType, line.Direction, line.TransactionType)
+                    : posting == null ? line.TransactionType : SilaTrackerRules.TransactionTypeOfPosting(posting.ReferenceType, movement);
             SilaTrackerRules.Stages stages = SilaTrackerRules.OfLedger(posting?.Status, posting?.Attempts ?? 0, posting?.ErpReference);
             SilaTrackerDetailDto detail = Base(SilaTrackerRules.SOURCE_LEDGER, line.Id, line.DateCreated, transactionType, stages);
             detail.BusinessDate = line.BusinessDate;
@@ -181,7 +184,9 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             detail.CompanyCode ??= property?.CompanyCode;
             detail.SourceSystem = "SILA";
             detail.TargetSystem = integration ?? "SAP";
-            detail.BusinessReference = line.TransactionNumber;
+            detail.BusinessReference = (line.ReferenceType == Common.SILA_REF_ITO || line.ReferenceType == Common.SILA_REF_GOODS_ISSUE) && !string.IsNullOrWhiteSpace(line.ReferenceNumber)
+                ? line.ReferenceNumber
+                : line.TransactionNumber;
             detail.LocalReference = line.ReferenceNumber;
             detail.UserId = line.CreatedBy == Guid.Empty ? null : line.CreatedBy;
             detail.RetryCount = posting?.Attempts ?? 0;
@@ -198,6 +203,42 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             detail.Attempts = posting == null
                 ? new List<SilaTrackerAttemptDto>()
                 : await AttemptsAsync(buyerId, posting.ReferenceType, posting.ReferenceId, cancellationToken);
+            return detail;
+        }
+
+        private async Task<SilaTrackerDetailDto?> OpenTransferAsync(Guid buyerId, Guid id, CancellationToken cancellationToken)
+        {
+            InternalTransferOrder? transfer = await _repository.InternalTransferOrder.FindFirstByConditionAsync(x => x.Id == id && x.BuyerId == buyerId && x.IsActive);
+            if (transfer == null)
+            {
+                return null;
+            }
+
+            InventoryLocation? from = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == transfer.FromLocationId);
+            InventoryLocation? to = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == transfer.ToLocationId);
+            BuyerProperty? fromProperty = from == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == from.PropertyId);
+            BuyerProperty? toProperty = to == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == to.PropertyId);
+            string movement = SilaInventorySap.DecideTransfer(
+                fromProperty?.PlantCode, from?.StorageLocationCode, toProperty?.PlantCode, to?.StorageLocationCode,
+                fromProperty?.CompanyCode, toProperty?.CompanyCode, out SilaInventorySap.Rule? rule) == null && rule != null
+                ? rule.GoodsMovementType
+                : string.Empty;
+            SilaTrackerDetailDto detail = Base(
+                SilaTrackerRules.SOURCE_TRANSFER, transfer.Id, transfer.DateCreated,
+                SilaTrackerRules.TransactionTypeOfPosting(Common.SILA_REF_ITO, movement), SilaTrackerRules.OfOpenTransfer());
+            detail.DataClass = SilaTrackerRules.DATA_TRANSACTION;
+            detail.Direction = SilaTrackerRules.DIRECTION_OUTBOUND;
+            detail.CompanyCode = fromProperty?.CompanyCode;
+            detail.PropertyName = fromProperty?.PropertyName;
+            detail.Plant = fromProperty?.PlantCode;
+            detail.StorageLocation = from?.StorageLocationCode;
+            detail.SourceSystem = "SILA";
+            detail.TargetSystem = "SAP";
+            detail.BusinessReference = transfer.ItoNumber;
+            detail.LocalReference = transfer.ItoNumber;
+            detail.UserId = transfer.RequestedBy == Guid.Empty ? null : transfer.RequestedBy;
+            detail.MovementType = string.IsNullOrWhiteSpace(movement) ? null : movement;
+            detail.Note = GetSilaTransactionTrackerQueryHandler.OpenTransferNote(transfer.Status);
             return detail;
         }
 
