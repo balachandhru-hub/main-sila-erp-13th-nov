@@ -60,6 +60,8 @@ namespace Buyer.Application.Features.Commands.CreateSilaTransfer
                 ToLocationId = to.Id,
                 Status = Common.SILA_ITO_PENDING_APPROVAL,
                 Reason = request.Request.Reason?.Trim(),
+                RequestedForName = SilaTransferRules.PersonName(request.Request.RequestedForName),
+                ReceivingPersonName = SilaTransferRules.PersonName(request.Request.ReceivingPersonName),
                 RequiredBy = request.Request.RequiredBy,
                 RequestedBy = request.UserId,
                 IsActive = true

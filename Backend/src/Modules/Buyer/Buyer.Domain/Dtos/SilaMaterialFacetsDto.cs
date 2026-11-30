@@ -15,5 +15,7 @@ namespace Buyer.Domain.Dtos
         public string Value { get; set; } = string.Empty;
         public string? Description { get; set; }
         public int Count { get; set; }
+        /// <summary>A material of the value, to help to name a material group.</summary>
+        public string? Sample { get; set; }
     }
 }

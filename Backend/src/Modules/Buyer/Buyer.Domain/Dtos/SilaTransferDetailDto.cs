@@ -24,6 +24,9 @@ namespace Buyer.Domain.Dtos
         /// <summary>Why the source disputed an already-collected transfer.</summary>
         public string? DisputeReason { get; set; }
 
+        public string? RequestedForName { get; set; }
+        public string? ReceivingPersonName { get; set; }
+
         public string? SapMaterialDocument { get; set; }
         public string? ReversalStatus { get; set; }
         public string? ReversalReason { get; set; }

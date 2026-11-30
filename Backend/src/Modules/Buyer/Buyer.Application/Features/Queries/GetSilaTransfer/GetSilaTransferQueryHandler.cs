@@ -81,6 +81,8 @@ namespace Buyer.Application.Features.Queries.GetSilaTransfer
                 ToLocationName = locations.GetValueOrDefault(transfer.ToLocationId),
                 Reason = transfer.Reason,
                 Comment = transfer.Comment,
+                RequestedForName = transfer.RequestedForName,
+                ReceivingPersonName = transfer.ReceivingPersonName,
                 RequiredBy = transfer.RequiredBy,
                 RequestedBy = transfer.RequestedBy,
                 RequestedByName = SilaMovementLookup.NameOf(users, transfer.RequestedBy),

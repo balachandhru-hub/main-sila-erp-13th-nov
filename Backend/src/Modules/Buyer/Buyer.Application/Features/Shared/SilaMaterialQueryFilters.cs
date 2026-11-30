@@ -53,7 +53,10 @@ namespace Buyer.Application.Features.Shared
 
             if (group != null)
             {
-                query = query.Where(x => x.MaterialGroup == group);
+                string[] groups = group.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                query = groups.Length == 1
+                    ? query.Where(x => x.MaterialGroup == groups[0])
+                    : query.Where(x => groups.Contains(x.MaterialGroup));
             }
 
             return query;

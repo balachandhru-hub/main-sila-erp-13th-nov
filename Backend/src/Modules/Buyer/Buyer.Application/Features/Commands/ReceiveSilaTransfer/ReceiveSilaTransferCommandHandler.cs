@@ -104,6 +104,13 @@ namespace Buyer.Application.Features.Commands.ReceiveSilaTransfer
             _repository.InternalTransferOrderItem.UpdateRange(items);
             transfer.Status = shortages.Count > 0 ? Common.SILA_ITO_DISCREPANCY : Common.SILA_ITO_RECEIVED;
             transfer.ReceivedBy = request.UserId;
+            string? receiver = SilaTransferRules.PersonName(request.Request.ReceivingPersonName);
+            if (receiver != null)
+            {
+                SilaInputRules.MaxLength(_logger, receiver, SilaInputRules.NAME_LENGTH, "receiving person");
+                transfer.ReceivingPersonName = receiver;
+            }
+
             transfer.ReceivedOn = DateTime.UtcNow;
 
             List<string> notes = new List<string>();
