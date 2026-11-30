@@ -3850,3 +3850,163 @@ button.lic-kpi {
   font-size: 0.78rem;
   color: var(--lic-muted);
 }
+
+/* ITO product picker */
+.lic-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.lic-pick__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--lic-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.lic-pick__box {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  border: 1.5px solid var(--lic-line);
+  border-radius: 0.8rem;
+  background: #fff;
+  color: var(--lic-muted);
+}
+
+.lic-pick__box:focus-within,
+.lic-pick__box.is-open {
+  border-color: var(--lic-blue);
+  box-shadow: 0 0 0 3px var(--lic-blue-soft);
+}
+
+.lic-pick__box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0.65rem 0;
+  font: inherit;
+  font-size: 0.86rem;
+  color: var(--lic-ink);
+}
+
+.lic-pick__spin {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--lic-line);
+  border-top-color: var(--lic-blue);
+  border-radius: 50%;
+  animation: lic-pick-spin 0.7s linear infinite;
+}
+
+@keyframes lic-pick-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.lic-pick__panel {
+  border: 1px solid var(--lic-line);
+  border-radius: 0.8rem;
+  background: #fff;
+  overflow: hidden;
+}
+
+.lic-pick__head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--lic-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--lic-bg);
+  border-bottom: 1px solid var(--lic-line);
+}
+
+.lic-pick__list {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.lic-pick__item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lic-pick__item.is-active {
+  background: var(--lic-blue-soft);
+}
+
+.lic-pick__item.is-added {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lic-pick__main strong {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--lic-ink);
+}
+
+.lic-pick__main small {
+  font-size: 0.68rem;
+  color: var(--lic-muted);
+}
+
+.lic-pick__stock {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: var(--lic-green-soft);
+  color: var(--lic-green);
+  white-space: nowrap;
+}
+
+.lic-pick__stock.is-low {
+  background: var(--lic-amber-soft);
+  color: var(--lic-amber);
+}
+
+.lic-pick__add {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--lic-blue);
+  color: #fff;
+}
+
+.lic-pick__item.is-added .lic-pick__add {
+  background: var(--lic-green);
+}
+
+.lic-pick__empty,
+.lic-pick__more {
+  margin: 0;
+  padding: 0.75rem;
+  font-size: 0.76rem;
+  color: var(--lic-muted);
+  text-align: center;
+}

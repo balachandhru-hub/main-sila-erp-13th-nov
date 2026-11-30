@@ -1,16 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, X, Zap } from "lucide-react";
 import { toastService } from "@vosox/shared-ui";
 import {
   formatQty,
   getLiveInventoryDetail,
   getLocations,
-  searchMaterials,
   type SilaLiveInventoryRow,
   type SilaLocation,
-  type SilaMaterial,
 } from "../../../api/silaMe/silaInventoryApi";
 import { createQuickTransfer, createTransfer } from "../../../api/silaMe/silaMovementsApi";
+import SilaItoItemPicker from "./SilaItoItemPicker";
+import type { ItoPickItem } from "./itoItemPicker";
 
 /** Send: stock leaves the current location (it is the source). Request: the current location asks a source for stock. */
 export type ItoDirection = "send" | "request";
@@ -63,9 +63,7 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
   const [allLocations, setAllLocations] = useState<SilaLocation[]>(stockLocations);
   const [extraMaterials, setExtraMaterials] = useState<Record<string, ItoMaterialInfo>>({});
   const [sourceStock, setSourceStock] = useState<Record<string, number | null>>({});
-  const [materialSearch, setMaterialSearch] = useState("");
-  const [searchResults, setSearchResults] = useState<SilaMaterial[]>([]);
-  const searchSeq = useRef(0);
+  const [extraStock, setExtraStock] = useState<Record<string, number | null>>({});
 
   useEffect(() => {
     let active = true;
@@ -123,34 +121,20 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [direction, counterpartyId, lines.map((line) => line.materialId).join(",")]);
 
-  useEffect(() => {
-    const term = materialSearch.trim();
-    if (term.length < 2) {
-      setSearchResults([]);
-      return;
-    }
-    const seq = ++searchSeq.current;
-    const timer = window.setTimeout(() => {
-      searchMaterials(term)
-        .then((found) => seq === searchSeq.current && setSearchResults(found.filter((material) => material.isInventoryItem).slice(0, 8)))
-        .catch(() => seq === searchSeq.current && setSearchResults([]));
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [materialSearch]);
-
-  const addLine = (materialId: string, info?: ItoMaterialInfo) => {
-    if (info) setExtraMaterials((current) => ({ ...current, [materialId]: info }));
-    setLines((current) => (current.some((line) => line.materialId === materialId) ? current : [...current, { materialId, qty: "1" }]));
+  const addItem = (item: ItoPickItem) => {
+    setExtraMaterials((current) => ({ ...current, [item.materialId]: { code: item.code, description: item.description, uom: item.uom } }));
+    setExtraStock((current) => ({ ...current, [item.materialId]: item.available }));
+    setLines((current) => (current.some((line) => line.materialId === item.materialId) ? current : [...current, { materialId: item.materialId, qty: "1" }]));
   };
 
   const availableHere = (materialId: string): number | null => {
     const row = rows.find((entry) => entry.materialId === materialId);
-    return row ? (row.availableQty ?? row.onHandQty) : null;
+    return row ? (row.availableQty ?? row.onHandQty) : (extraStock[materialId] ?? null);
   };
   const availableAtSource = (materialId: string): number | null | undefined =>
     direction === "send" ? availableHere(materialId) : sourceStock[`${counterpartyId}:${materialId}`];
 
-  const addable = rows.filter((row) => !lines.some((line) => line.materialId === row.materialId) && (direction === "request" || (row.availableQty ?? row.onHandQty) > 0));
+  const addedIds = useMemo(() => new Set(lines.map((line) => line.materialId)), [lines]);
 
   const submit = async () => {
     if (!locationId || !counterpartyId || !fromLocation || !toLocation) {
@@ -268,6 +252,7 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
           {quick && <small className="lic-ito__note">Quick ITO stays inside one property; use a standard ITO for plant-to-plant (301).</small>}
 
           <div className="lic-transfer-lines">
+            <SilaItoItemPicker mode={direction} locationId={locationId} rows={rows} addedIds={addedIds} onPick={addItem} />
             {lines.map((line, index) => {
               const info = infoOf(line.materialId);
               const available = availableAtSource(line.materialId);
@@ -298,50 +283,6 @@ const SilaItoModal: React.FC<SilaItoModalProps> = ({ preset, locationId, current
                 </div>
               );
             })}
-            <label className="lic-field">
-              <span>Add item from this outlet</span>
-              <select
-                value=""
-                onChange={(event) => event.target.value && addLine(event.target.value)}
-                aria-label="Add item"
-              >
-                <option value="">Choose from the loaded items</option>
-                {addable.map((row) => (
-                  <option key={row.materialId} value={row.materialId}>
-                    {row.materialCode} · {row.description}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {direction === "request" && (
-              <div className="lic-field">
-                <span>Or search any stock material</span>
-                <input
-                  type="search"
-                  value={materialSearch}
-                  placeholder="Code or description"
-                  aria-label="Search material to request"
-                  onChange={(event) => setMaterialSearch(event.target.value)}
-                />
-                {searchResults.length > 0 && (
-                  <ul className="lic-ito__results">
-                    {searchResults.map((material) => (
-                      <li key={material.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            addLine(material.id, { code: material.materialCode, description: material.description, uom: material.baseUom });
-                            setMaterialSearch("");
-                          }}
-                        >
-                          <strong className="lic-mono">{material.materialCode}</strong> {material.description}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
           </div>
 
           <div className="lic-ito__grid">
