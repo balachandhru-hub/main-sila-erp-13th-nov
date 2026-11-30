@@ -12,7 +12,8 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventoryDetail
 {
     /// <summary>
     /// A material's stock at the caller's locations. An administrator, store manager, cost controller, F&amp;B director
-    /// or finance manager also sees the other outlets and properties they can open.
+    /// or finance manager also sees the other outlets and properties they can open; other users see the transferable
+    /// locations of their own properties as transfer sources.
     /// </summary>
     public class GetSilaLiveInventoryDetailQueryHandler : IRequestHandler<GetSilaLiveInventoryDetailQuery, SilaLiveInventoryDetailDto>
     {
@@ -45,7 +46,8 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventoryDetail
                 .ToListAsync(cancellationToken);
             if (!SilaAccess.HasFullAccess(request.RoleId))
             {
-                locations = locations.Where(x => myLocationIds.Contains(x.Id)).ToList();
+                // The caller's own locations, plus the transferable ones of the same properties as transfer sources.
+                locations = locations.Where(x => myLocationIds.Contains(x.Id) || x.TransferEnabled).ToList();
             }
 
             List<Guid> locationIds = locations.Select(x => x.Id).ToList();

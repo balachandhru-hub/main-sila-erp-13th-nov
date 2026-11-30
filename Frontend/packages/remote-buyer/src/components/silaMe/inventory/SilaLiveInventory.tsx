@@ -18,7 +18,9 @@ import {
 } from "../../../api/silaMe/silaInventoryApi";
 import type { SilaAlert } from "../../../api/silaMe/silaStockCountApi";
 import { createQuickTransfer, createTransfer } from "../../../api/silaMe/silaMovementsApi";
+import { getInventoryDashboard } from "../../../api/silaMe/silaInventoryControlApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
+import { buildLocationTree, defaultSelection, selectionToFilter } from "./silaLocationTree";
 import type { SilaMePermissions } from "../silaMePermissions";
 import SilaLiveDecisionPanel from "./SilaLiveDecisionPanel";
 import SilaInventoryCommandCenter from "./SilaInventoryCommandCenter";
@@ -66,6 +68,10 @@ interface SilaLiveInventoryProps {
   canManageCount?: boolean;
   canPostGoodsIssue?: boolean;
   permissions?: SilaMePermissions;
+  /** GM / administrators: start on every location instead of their own outlet. */
+  canViewAll?: boolean;
+  /** The buyer admin; mapped to one property he is that property's GM. */
+  isAdmin?: boolean;
   initialSearch?: string;
   initialHealth?: string;
   onNavigate?: (key: string) => void;
@@ -77,6 +83,8 @@ interface SilaLiveInventoryProps {
  */
 const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   canTransfer = true,
+  canViewAll = false,
+  isAdmin = false,
   canRequestPurchase = false,
   canManageCount = false,
   canPostGoodsIssue = false,
@@ -112,7 +120,8 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
     { materialId?: string; materialCode: string; description?: string; onHandQty?: number | null; uom?: string | null }[]
   >([]);
   const [stockCountCode, setStockCountCode] = useState("");
-  const [locationId, setLocationId] = useState("");
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const [includeOthers, setIncludeOthers] = useState(false);
   const [home, setHome] = useState<SilaInventoryHome | null>(null);
   const [alerts, setAlerts] = useState<SilaAlert[] | null>(null);
   const [rows, setRows] = useState<SilaLiveInventoryRow[]>([]);
@@ -137,6 +146,12 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
+  const tree = useMemo(() => buildLocationTree(locations), [locations]);
+  /** One picked location works like the single-outlet screen; several (or all) list stock across them. */
+  const locationId = selection && selection.size === 1 ? [...selection][0] : "";
+  const multiScope = selection !== null && selection.size > 1;
+  const scopeFilter = useMemo(() => (multiScope && selection ? selectionToFilter(tree, selection) : {}), [multiScope, selection, tree]);
+  const scopeReady = selection !== null;
 
   useEffect(() => {
     if (!initialHealth && defaultLens.defaultHealth) setHealth(defaultLens.defaultHealth);
@@ -149,10 +164,14 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
         if (!active) return;
         setLocations(data);
         const homeLoc = homeLocation(data);
-        if (homeLoc) setLocationId(homeLoc.id);
+        const tree = buildLocationTree(data);
+        if (homeLoc && !canViewAll) setSelection(new Set([homeLoc.id]));
+        else setSelection(defaultSelection(tree, data, { canViewAll, isAdmin }));
       })
       .catch((err: unknown) => {
-        if (active) setLocationsError(err instanceof Error ? err.message : "Could not load your locations.");
+        if (!active) return;
+        setLocationsError(err instanceof Error ? err.message : "Could not load your locations.");
+        setSelection(new Set());
       });
     return () => {
       active = false;
@@ -174,11 +193,37 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   }, [locationId, refreshTick]);
 
   useEffect(() => {
+    let active = true;
+    if (!scopeReady) return undefined;
     if (!locationId) {
       setHome(null);
-      return;
+      if (canViewAll || multiScope) {
+        getInventoryDashboard(scopeFilter)
+          .then((dashboard) => {
+            if (!active) return;
+            const health = dashboard.health;
+            const stockItems = health.healthy + health.low + health.out + health.excess;
+            setHome({
+              locationId: null,
+              locationName: multiScope && Object.keys(scopeFilter).length > 0 ? "Selected locations" : "All locations",
+              pendingTransferApprovals: 0,
+              inTransitToReceive: dashboard.kpis.openTransfers,
+              openStockCounts: dashboard.kpis.openCounts,
+              openEnquiries: 0,
+              openAlerts: dashboard.kpis.openAlerts,
+              lowStockItems: dashboard.kpis.lowStock + dashboard.kpis.outOfStock,
+              stockItems,
+              pendingActions: dashboard.kpis.openTransfers + dashboard.kpis.openCounts + dashboard.kpis.openAlerts,
+              stockValue: dashboard.kpis.stockValue,
+              stockCurrency: dashboard.currency ?? "AED",
+            });
+          })
+          .catch(() => active && setHome(null));
+      }
+      return () => {
+        active = false;
+      };
     }
-    let active = true;
     getInventoryHome(locationId)
       .then((data) => {
         if (active) setHome(data);
@@ -196,10 +241,15 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
     return () => {
       active = false;
     };
-  }, [locationId, refreshTick]);
+  }, [locationId, scopeReady, multiScope, scopeFilter, refreshTick]);
 
   const materialTerm = search.trim();
-  const canSearch = Boolean(locationId) || materialTerm.length >= 2;
+  const canSearch = scopeReady && (Boolean(locationId) || canViewAll || multiScope || materialTerm.length >= 2);
+  const scope = {
+    allLocations: !locationId && (canViewAll || multiScope),
+    includeOthers: Boolean(locationId) && includeOthers,
+    ...(multiScope ? scopeFilter : {}),
+  };
 
   useEffect(() => {
     if (!canSearch) {
@@ -216,7 +266,7 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
     setError(null);
     const timer = window.setTimeout(async () => {
       try {
-        const data = await searchLiveInventory(search, locationId || null, 0, health || null, productClass || null);
+        const data = await searchLiveInventory(search, locationId || null, 0, health || null, productClass || null, scope);
         if (!active || controller.signal.aborted) return;
         setRows(data);
         setHasMore(data.length === SILA_LIVE_PAGE_SIZE);
@@ -234,7 +284,7 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [search, locationId, health, productClass, canSearch, refreshTick]);
+  }, [search, locationId, health, productClass, canSearch, includeOthers, canViewAll, multiScope, scopeFilter, refreshTick]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -285,7 +335,7 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   const loadMore = async () => {
     setLoadingMore(true);
     try {
-      const data = await searchLiveInventory(search, locationId || null, rows.length, health || null, productClass || null);
+      const data = await searchLiveInventory(search, locationId || null, rows.length, health || null, productClass || null, scope);
       setRows((current) => [...current, ...data]);
       setHasMore(data.length === SILA_LIVE_PAGE_SIZE);
       setLastSynced(new Date());
@@ -704,9 +754,14 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
         canManageCount={canManageCount}
         canPostGoodsIssue={canPostGoodsIssue}
         canRequestPurchase={canRequestPurchase}
+        canViewAll={canViewAll}
+        includeOthers={includeOthers}
+        onIncludeOthersChange={setIncludeOthers}
         initialSearch={initialSearch}
         onSearchChange={setSearch}
-        onLocationChange={setLocationId}
+        tree={tree}
+        selection={selection ?? new Set<string>()}
+        onSelectionChange={setSelection}
         onProductClassChange={setProductClass}
         onHealthChange={(value) => {
           setHealth(value);

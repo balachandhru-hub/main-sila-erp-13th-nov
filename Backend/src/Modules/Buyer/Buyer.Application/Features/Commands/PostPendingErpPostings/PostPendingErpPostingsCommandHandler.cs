@@ -157,6 +157,11 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return await PostTransferReversalAsync(posting, cancellationToken);
             }
 
+            if (posting.ReferenceType == Common.SILA_REF_GOODS_ISSUE)
+            {
+                return await PostGoodsIssueAsync(posting, cancellationToken);
+            }
+
             if (posting.ReferenceType == Common.SILA_REF_STOCK_COUNT || posting.ReferenceType == Common.SILA_REF_ADJUSTMENT)
             {
                 return await PostStockEffectAsync(posting, cancellationToken);
@@ -1901,6 +1906,122 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
 
             string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
             _logger.LogError($"Transfer SAP posting was not accepted. PostingId: {posting.Id}, Reference: {posting.ReferenceNumber}, Attempts: {posting.Attempts}, StatusCode: {sent.StatusCode}, Code: {sent.ErrorCode}");
+            return await FinishAsync(posting, status, null, error, cancellationToken);
+        }
+
+        /// <summary>
+        /// A store-to-outlet goods issue is a storage-location transfer in SAP (311, or 301 across plants),
+        /// posted like an internal transfer with the issue number as the reference.
+        /// </summary>
+        private async Task<string> PostGoodsIssueAsync(InventoryErpPosting posting, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile? buyer = await _repository.BuyerBusinessProfile
+                .FindByCondition(x => x.Id == posting.BuyerId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (buyer == null)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The buyer of this document no longer exists.", cancellationToken);
+            }
+
+            GoodsIssue? issue = await _repository.GoodsIssue
+                .FindByCondition(x => x.Id == posting.ReferenceId && x.BuyerId == posting.BuyerId && x.IsActive)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (issue == null)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "Goods issue not found.", cancellationToken);
+            }
+
+            bool alreadyPosted = await _repository.InventoryErpPosting
+                .FindByCondition(x => x.Id != posting.Id && x.BuyerId == posting.BuyerId && x.IsActive
+                    && x.ReferenceType == Common.SILA_REF_GOODS_ISSUE && x.ReferenceId == posting.ReferenceId
+                    && (x.Status == Common.SILA_POSTING_POSTED || x.Status == Common.SILA_POSTING_UNKNOWN))
+                .AnyAsync(cancellationToken);
+            if (alreadyPosted || !string.IsNullOrWhiteSpace(posting.ErpReference))
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null,
+                    "This goods issue already has an SAP posting, or its result is unknown. Reconcile it before sending again.", cancellationToken);
+            }
+
+            InventoryLocation? from = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == issue.FromLocationId);
+            InventoryLocation? to = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == issue.ToLocationId);
+            BuyerProperty? fromProperty = from == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == from.PropertyId);
+            BuyerProperty? toProperty = to == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == to.PropertyId);
+            posting.CompanyCode ??= string.IsNullOrWhiteSpace(fromProperty?.CompanyCode) ? null : fromProperty.CompanyCode.Trim();
+
+            List<GoodsIssueItem> items = await _repository.GoodsIssueItem
+                .FindByCondition(x => x.GoodsIssueId == issue.Id && x.IsActive)
+                .ToListAsync(cancellationToken);
+            List<Guid> materialIds = items.Select(x => x.MaterialId).Distinct().ToList();
+            Dictionary<Guid, ItemBuyerMaster> materials = materialIds.Count == 0
+                ? new Dictionary<Guid, ItemBuyerMaster>()
+                : await _repository.ItemBuyerMaster.FindByCondition(x => materialIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+            Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(_repository, materialIds, cancellationToken);
+            List<SilaInventorySap.TransferLine> lines = new List<SilaInventorySap.TransferLine>();
+            foreach (GoodsIssueItem item in items)
+            {
+                if (!materials.TryGetValue(item.MaterialId, out ItemBuyerMaster? material))
+                {
+                    return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaTransferSap.Failure(SilaTransferSap.MATERIAL_NOT_VALID), cancellationToken);
+                }
+
+                lines.Add(new SilaInventorySap.TransferLine(material, item.Quantity, item.Uom));
+            }
+
+            string? problem = SilaInventorySap.TryBuildTransfer(
+                issue.DateCreated == default ? DateTime.UtcNow : issue.DateCreated,
+                fromProperty?.PlantCode,
+                from?.StorageLocationCode,
+                toProperty?.PlantCode,
+                to?.StorageLocationCode,
+                fromProperty?.CompanyCode,
+                toProperty?.CompanyCode,
+                lines,
+                conversions,
+                out string? body,
+                out SilaInventorySap.Rule? rule,
+                issue.IssueNumber);
+            if (problem != null)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaTransferSap.Failure(problem), cancellationToken);
+            }
+
+            if (body == null || rule == null)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_SKIPPED, null, "The goods issue has no quantity to post.", cancellationToken);
+            }
+
+            posting.MovementType = rule.GoodsMovementType;
+            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveForRuleAsync(
+                _repository, buyer.OrganizationId, rule, posting.CompanyCode, cancellationToken);
+            if (api == null)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.MissingApi(rule.ApiName), cancellationToken);
+            }
+
+            IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, api.Id, posting, body, cancellationToken);
+            posting.IntegrationSystem = api.Name;
+            posting.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
+            posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
+            posting.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
+            if (sent.Answered && sent.StatusCode >= 200 && sent.StatusCode < 300)
+            {
+                string? reference = SilaTransferSap.ReadMaterialDocument(sent.ResponseBody) ?? ReadReference(sent.ResponseBody);
+                return await FinishAsync(posting, Common.SILA_POSTING_POSTED, reference, null, cancellationToken);
+            }
+
+            string error = sent.Answered
+                ? $"The ERP returned HTTP {sent.StatusCode}.{Snippet(sent.ResponseBody)}"
+                : sent.ErrorMessage ?? "The ERP could not be reached.";
+            error = SilaErpPayload.Sanitise(error) ?? error;
+            posting.Attempts++;
+            if (sent.OutcomeUnknown)
+            {
+                return await FinishAsync(posting, Common.SILA_POSTING_UNKNOWN, null,
+                    $"{error} The ERP gave no clear answer: check whether {posting.ReferenceNumber} exists in the ERP, then reconcile this posting. It is not sent again automatically.", cancellationToken);
+            }
+
+            string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
+            _logger.LogError($"Goods issue SAP posting was not accepted. PostingId: {posting.Id}, Reference: {posting.ReferenceNumber}, Attempts: {posting.Attempts}, StatusCode: {sent.StatusCode}");
             return await FinishAsync(posting, status, null, error, cancellationToken);
         }
 

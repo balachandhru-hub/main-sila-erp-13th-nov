@@ -40,7 +40,9 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             string? productClass = SilaProductClassifier.Normalize(request.ProductClass);
             bool hasLocation = request.LocationId != null && request.LocationId != Guid.Empty;
             InventoryLocation? scopedLocation = null;
-            if (!hasLocation && term.Length < MinimumSearchLength)
+            bool allLocations = request.AllLocations && !hasLocation;
+            bool includeOthers = request.IncludeOthers && hasLocation;
+            if (!hasLocation && !allLocations && term.Length < MinimumSearchLength)
             {
                 _logger.LogInfo("Live inventory search skipped: search too short and no location.");
                 return new List<SilaLiveInventoryRowDto>();
@@ -57,6 +59,30 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             else
             {
                 scope = await SilaAccess.GetLocationIdsAsync(_repository, buyer.Id, request.UserId, request.RoleId, cancellationToken);
+                if (request.LocationIds is { Count: > 0 } || request.PropertyIds is { Count: > 0 })
+                {
+                    HashSet<Guid> picked = (request.LocationIds ?? new List<Guid>()).ToHashSet();
+                    HashSet<Guid> properties = (request.PropertyIds ?? new List<Guid>()).ToHashSet();
+                    scope = await _repository.InventoryLocation
+                        .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive && scope.Contains(x.Id)
+                            && (picked.Contains(x.Id) || properties.Contains(x.PropertyId)))
+                        .Select(x => x.Id)
+                        .ToListAsync(cancellationToken);
+                }
+            }
+
+            List<Guid> otherScope = new List<Guid>();
+            if (includeOthers && scopedLocation != null)
+            {
+                IQueryable<InventoryLocation> others = _repository.InventoryLocation
+                    .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive && x.TransferEnabled && x.Id != scopedLocation.Id);
+                if (!SilaAccess.HasFullAccess(request.RoleId))
+                {
+                    Guid propertyId = scopedLocation.PropertyId;
+                    others = others.Where(x => x.PropertyId == propertyId);
+                }
+
+                otherScope = await others.Select(x => x.Id).ToListAsync(cancellationToken);
             }
 
             int index = request.Index < 0 ? 0 : request.Index;
@@ -68,12 +94,22 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             int fetchTake = filterInMemory ? Math.Min(500, Math.Max(limit * 25, 100)) : limit;
 
             IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
-            if (hasLocation)
+            if (hasLocation || allLocations)
             {
                 IQueryable<Guid> stockedIds = _repository.InventoryBalance
                     .FindByCondition(x => scope.Contains(x.LocationId) && x.IsActive)
                     .Select(x => x.MaterialId);
-                query = query.Where(x => stockedIds.Contains(x.Id));
+                if (otherScope.Count > 0)
+                {
+                    IQueryable<Guid> stockedElsewhere = _repository.InventoryBalance
+                        .FindByCondition(x => otherScope.Contains(x.LocationId) && x.IsActive && x.OnHandQty > 0)
+                        .Select(x => x.MaterialId);
+                    query = query.Where(x => stockedIds.Contains(x.Id) || stockedElsewhere.Contains(x.Id));
+                }
+                else
+                {
+                    query = query.Where(x => stockedIds.Contains(x.Id));
+                }
             }
 
             if (term.Length > 0)
@@ -93,6 +129,17 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             List<InventoryBalance> balances = await _repository.InventoryBalance
                 .FindByCondition(x => materialIds.Contains(x.MaterialId) && scope.Contains(x.LocationId) && x.IsActive)
                 .ToListAsync(cancellationToken);
+
+            Dictionary<Guid, (decimal Qty, int Locations)> elsewhere = new Dictionary<Guid, (decimal, int)>();
+            if (otherScope.Count > 0 && materialIds.Count > 0)
+            {
+                elsewhere = (await _repository.InventoryBalance
+                        .FindByCondition(x => materialIds.Contains(x.MaterialId) && otherScope.Contains(x.LocationId) && x.IsActive && x.OnHandQty > 0)
+                        .GroupBy(x => x.MaterialId)
+                        .Select(x => new { MaterialId = x.Key, Qty = x.Sum(row => row.OnHandQty), Locations = x.Count() })
+                        .ToListAsync(cancellationToken))
+                    .ToDictionary(x => x.MaterialId, x => (x.Qty, x.Locations));
+            }
 
             Dictionary<(Guid MaterialId, Guid LocationId), decimal> reserved = new Dictionary<(Guid, Guid), decimal>();
             Dictionary<Guid, InventoryLocationMaterial> stockingByMaterial = new Dictionary<Guid, InventoryLocationMaterial>();
@@ -160,6 +207,11 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
                     UnitCost = material.UnitCost,
                     Currency = material.Currency
                 };
+                if (elsewhere.TryGetValue(material.Id, out (decimal Qty, int Locations) other))
+                {
+                    row.OtherLocationsQty = other.Qty;
+                    row.OtherLocationCount = other.Locations;
+                }
 
                 if (hasLocation)
                 {

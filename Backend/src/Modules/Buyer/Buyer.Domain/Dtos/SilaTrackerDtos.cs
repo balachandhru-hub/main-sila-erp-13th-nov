@@ -48,6 +48,7 @@ namespace Buyer.Domain.Dtos
         public string Action { get; set; } = string.Empty;
         public string? ReprocessFrom { get; set; }
         public bool ErpCallAllowed { get; set; }
+        public string? Note { get; set; }
 
         // Recipe tracker fields kept on the SILA ME sale row.
         public string? PosCode { get; set; }

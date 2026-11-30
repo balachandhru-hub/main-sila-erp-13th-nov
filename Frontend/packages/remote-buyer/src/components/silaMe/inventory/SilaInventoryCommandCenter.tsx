@@ -36,9 +36,12 @@ import {
   type SilaLocation,
   type SilaProductClass,
 } from "../../../api/silaMe/silaInventoryApi";
+import { compactMoney, exactMoney } from "./silaMoneyFormat";
 import SilaItoModal, { type ItoPreset } from "./SilaItoModal";
 import SilaBarcodeScanDialog from "./SilaBarcodeScanDialog";
 import SilaVisionAiModal from "./SilaVisionAiModal";
+import SilaLocationTreePicker from "./SilaLocationTreePicker";
+import type { SilaPropertyNode } from "./silaLocationTree";
 import {
   PRODUCT_CLASSES,
   applyChip,
@@ -117,9 +120,17 @@ export interface SilaInventoryCommandCenterProps {
   canManageCount: boolean;
   canPostGoodsIssue: boolean;
   canRequestPurchase: boolean;
+  /** Administrators and GMs can look across every location ("All locations" is their default). */
+  canViewAll?: boolean;
+  /** Also list materials held at other transferable locations. */
+  includeOthers?: boolean;
+  onIncludeOthersChange?: (value: boolean) => void;
   /** Free-text omni-search; commands such as "open bottles" are kept out of the server search. */
   onSearchChange: (term: string) => void;
-  onLocationChange: (id: string) => void;
+  /** Activated stores and outlets by property, and the applied selection. */
+  tree: SilaPropertyNode[];
+  selection: ReadonlySet<string>;
+  onSelectionChange: (selection: Set<string>) => void;
   onProductClassChange: (value: string) => void;
   onHealthChange: (value: string) => void;
   onLoadMore: () => void;
@@ -158,8 +169,13 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
   canManageCount,
   canPostGoodsIssue,
   canRequestPurchase,
+  canViewAll,
+  includeOthers,
+  onIncludeOthersChange,
   onSearchChange,
-  onLocationChange,
+  tree,
+  selection,
+  onSelectionChange,
   onProductClassChange,
   onHealthChange,
   onLoadMore,
@@ -352,6 +368,10 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
 
   const openIto = (preset: Partial<ItoPreset> = {}) => {
     if (!canTransfer) return;
+    if (!locationId) {
+      toastService.error("Select an outlet to raise a transfer.");
+      return;
+    }
     setIto({ direction: "send", quick: false, ...preset });
   };
 
@@ -361,7 +381,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
   const ringLength = 2 * Math.PI * 28;
   const locationLine = currentLocation
     ? [home?.propertyName || currentLocation.propertyName, currentLocation.locationName].filter(Boolean).join(" · ")
-    : locationsError ?? "Select an outlet";
+    : locationsError ?? (canViewAll ? "All locations" : "Select an outlet");
   const live = freshness === "Live";
 
   return (
@@ -375,17 +395,14 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
           </div>
         </div>
         <div className="lic-header__right">
-          <label className="lic-outlet" title={locationLine}>
-            <span className="lic-dot" aria-hidden />
-            <select value={locationId} onChange={(event) => onLocationChange(event.target.value)} aria-label="Outlet">
-              <option value="">{locationsError ?? "Select an outlet"}</option>
-              {stockLocations.map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.locationCode} · {location.locationName}
-                </option>
-              ))}
-            </select>
-          </label>
+          {tree.length > 0 ? (
+            <SilaLocationTreePicker tree={tree} selected={selection} onApply={onSelectionChange} />
+          ) : (
+            <span className="lic-outlet" title={locationLine}>
+              <span className="lic-dot" aria-hidden />
+              {locationsError ?? (canViewAll ? "All locations" : "No location")}
+            </span>
+          )}
           <span className={`lic-live${live ? "" : " lic-live--idle"}`} title="Based on the last successful SAP-backed inventory query">
             <span className="lic-dot" aria-hidden /> SAP {live ? "Live" : freshness}
           </span>
@@ -460,7 +477,12 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
             <span className="lic-kpi__icon lic-kpi__icon--amber"><Wallet size={18} /></span>
             <span className="lic-kpi__label">Live outlet valuation &amp; sync</span>
           </div>
-          <strong className="lic-kpi__money">{home?.stockValue != null ? formatMoney(home.stockValue, home.stockCurrency || "AED") : "—"}</strong>
+          <div className="lic-kpi__money-row">
+            <strong className="lic-kpi__money" data-testid="kpi-valuation-headline">{home?.stockValue != null ? compactMoney(home.stockValue, home.stockCurrency || "AED") : "—"}</strong>
+            {home?.stockValue != null && (
+              <span className="lic-kpi__exact lic-mono" data-testid="kpi-valuation-exact">{exactMoney(home.stockValue, home.stockCurrency || "AED")}</span>
+            )}
+          </div>
           <span className="lic-kpi__sub">On hand at Item Master cost · {live ? "synced just now" : freshness.toLowerCase()}</span>
           {canManageCount && (
             <button type="button" className="lic-btn lic-btn--soft" onClick={() => setLens("shelf")}>
@@ -522,6 +544,19 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
             </button>
           ))}
         </div>
+        <label
+          className={`lic-others${includeOthers && locationId ? " is-on" : ""}${locationId ? "" : " is-disabled"}`}
+          title={locationId ? "Also list items held at other locations, so you can raise an ITO or transfer" : "Pick an outlet to include items held at other locations"}
+        >
+          <input
+            type="checkbox"
+            checked={Boolean(includeOthers) && Boolean(locationId)}
+            disabled={!locationId}
+            onChange={(event) => onIncludeOthersChange?.(event.target.checked)}
+            data-testid="source-others"
+          />
+          <span>Source others</span>
+        </label>
         <div className="lic-chips" role="group" aria-label="Category">
           {[
             ["ALL", "All"],
@@ -590,6 +625,10 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
                         </span>
                       ) : (
                         <small>No par set</small>
+                      )}
+                      {!locationId && row.locationCount > 1 && <small className="lic-else-tag">{row.locationCount} locations</small>}
+                      {locationId && row.onHandQty <= 0 && (row.otherLocationsQty ?? 0) > 0 && (
+                        <small className="lic-else-tag" title="Held at other locations">Elsewhere · {formatQty(row.otherLocationsQty ?? 0)}</small>
                       )}
                       {(row.inTransitQty ?? 0) > 0 && <small className="lic-transit-tag"><Truck size={12} /> {formatQty(row.inTransitQty)}</small>}
                     </span>
@@ -719,7 +758,7 @@ const SilaInventoryCommandCenter: React.FC<SilaInventoryCommandCenterProps> = ({
                             <span className="lic-class-ico">{CLASS_ICON[classOf(row)]}</span>
                             <span>
                               <strong>{row.description || row.materialCode}</strong>
-                              <small className="lic-mono">{row.materialCode} · {productClassLabel(row.productClass)}</small>
+                              <small className="lic-mono">{row.materialCode} · {productClassLabel(row.productClass)}{locationId && row.onHandQty <= 0 && (row.otherLocationsQty ?? 0) > 0 ? ` · Elsewhere ${formatQty(row.otherLocationsQty ?? 0)}` : ""}</small>
                             </span>
                           </span>
                         </td>
@@ -895,136 +934,164 @@ const MaterialDrawer: React.FC<MaterialDrawerProps> = ({
     .sort((a, b) => (b.availableQty ?? b.onHandQty) - (a.availableQty ?? a.onHandQty));
   const bottle = isBottleItem(row);
 
+  const heldElsewhereOnly = row.onHandQty <= 0 && (row.otherLocationsQty ?? 0) > 0;
+  const status = statusOf(row);
+
   return (
     <div className="lic-drawer-backdrop" role="presentation" onClick={onClose}>
       <aside className="lic-drawer" role="dialog" aria-modal="true" aria-label={`${row.materialCode} details`} data-testid="material-drawer" onClick={(event) => event.stopPropagation()}>
         <header className="lic-drawer__head">
-          <div>
+          <div className="lic-drawer__title">
             <p className="lic-eyebrow">{productClassLabel(row.productClass)}{row.materialGroup ? ` · ${row.materialGroup}` : ""}</p>
             <h2>{row.description || row.materialCode}</h2>
-            <small className="lic-mono">{row.materialCode}{row.barcode ? ` · ${row.barcode}` : ""}</small>
+            <div className="lic-drawer__chips">
+              <span className="lic-tag lic-mono">{row.materialCode}</span>
+              {row.barcode && <span className="lic-tag lic-tag--muted lic-mono">{row.barcode}</span>}
+              <span className={`lic-drawer__status lic-drawer__status--${status.tone}`}>{status.label}</span>
+            </div>
           </div>
           <button type="button" className="lic-icon-btn" onClick={onClose} aria-label="Close details">
             <X size={18} />
           </button>
         </header>
 
-        <div className="lic-drawer__stats">
-          <div>
-            <small>Available</small>
-            <strong className="lic-mono">{formatQty(available)} <em>{row.baseUom}</em></strong>
-          </div>
-          <div>
-            <small>{bottle ? "Open bottle" : "In transit"}</small>
-            <strong className="lic-mono">
-              {bottle ? (open.openRemainingMl != null ? `${open.openRemainingMl} ml` : "None") : formatQty(row.inTransitQty ?? 0)}
-            </strong>
-          </div>
-          <div>
-            <small>Line value</small>
-            <strong className="lic-mono">{value != null ? formatMoney(value, row.currency || "AED") : "—"}</strong>
-          </div>
-        </div>
-
-        {bottle && open.openRemainingMl != null && (
-          <p className="lic-drawer__open">
-            {open.sealed} sealed, open bottle {open.openRemainingMl} of {open.packMl} ml left ({open.openConsumedMl} ml consumed).
-          </p>
-        )}
-
-        <section className="lic-drawer__section">
-          <h3>Linked recipes</h3>
-          {detailFailed ? (
-            <small role="alert">Could not load the linked recipes.</small>
-          ) : detail == null ? (
-            <small>Loading…</small>
-          ) : recipes.length === 0 ? (
-            <small>Not used in any active recipe.</small>
-          ) : (
-            <div className="lic-tags">
-              {recipes.map((code) => (
-                <span key={code} className="lic-tag lic-mono">{code}</span>
-              ))}
+        <div className="lic-drawer__body">
+          <div className="lic-drawer__stats" data-testid="drawer-stats">
+            <div>
+              <small>Available</small>
+              <strong className="lic-mono">{formatQty(available)} <em>{row.baseUom}</em></strong>
             </div>
-          )}
-        </section>
+            <div>
+              <small>On hand</small>
+              <strong className="lic-mono">{formatQty(row.onHandQty)} <em>{row.baseUom}</em></strong>
+            </div>
+            <div>
+              <small>{bottle ? "Open bottle" : "In transit"}</small>
+              <strong className="lic-mono">
+                {bottle ? (open.openRemainingMl != null ? `${open.openRemainingMl} ml` : "None") : formatQty(row.inTransitQty ?? 0)}
+              </strong>
+            </div>
+            <div>
+              <small>Line value</small>
+              <strong className="lic-mono">{value != null ? compactMoney(value, row.currency || "AED") : "—"}</strong>
+              {value != null && <span className="lic-drawer__exact lic-mono">{exactMoney(value, row.currency || "AED")}</span>}
+            </div>
+          </div>
 
-        {canTransfer && (
-          <section className="lic-drawer__section" data-testid="drawer-source-locations">
-            <h3>Stock at other locations</h3>
+          {heldElsewhereOnly && (
+            <p className="lic-drawer__open lic-drawer__open--info" data-testid="drawer-not-stocked">
+              Not stocked here. {formatQty(row.otherLocationsQty ?? 0)} {row.baseUom} held at {row.otherLocationCount ?? 0} other location{(row.otherLocationCount ?? 0) === 1 ? "" : "s"}. Request an ITO to bring it in.
+            </p>
+          )}
+
+          {bottle && open.openRemainingMl != null && (
+            <p className="lic-drawer__open">
+              {open.sealed} sealed, open bottle {open.openRemainingMl} of {open.packMl} ml left ({open.openConsumedMl} ml consumed).
+            </p>
+          )}
+
+          <section className="lic-drawer__section">
+            <h3>Linked recipes</h3>
             {detailFailed ? (
-              <small role="alert">Could not load the other locations.</small>
+              <small role="alert">Could not load the linked recipes.</small>
             ) : detail == null ? (
               <small>Loading…</small>
-            ) : otherLocations.length === 0 ? (
-              <small>No other location holds this item.</small>
+            ) : recipes.length === 0 ? (
+              <small>Not used in any active recipe.</small>
             ) : (
-              <ul className="lic-drawer__locations">
-                {otherLocations.slice(0, 12).map((location) => {
-                  const qty = location.availableQty ?? location.onHandQty;
-                  const sameProperty = detail.locations.some((entry) => entry.locationId === locationId && entry.propertyId === location.propertyId);
-                  return (
-                    <li key={location.locationId}>
-                      <span>
-                        <strong>{location.locationCode} · {location.locationName}</strong>
-                        <small className="lic-mono">{formatQty(qty)} {row.baseUom} available{location.propertyCode ? ` · Plant ${location.propertyCode}` : ""}</small>
-                      </span>
-                      <span className="lic-inline-actions">
-                        <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: false, counterpartyId: location.locationId })}>
-                          Request ITO
-                        </button>
-                        {sameProperty && (
-                          <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: true, counterpartyId: location.locationId })}>
-                            <Zap size={13} /> Quick
+              <div className="lic-tags">
+                {recipes.map((code) => (
+                  <span key={code} className="lic-tag lic-mono">{code}</span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {canTransfer && (
+            <section className="lic-drawer__section" data-testid="drawer-source-locations">
+              <h3>Stock at other locations</h3>
+              {detailFailed ? (
+                <small role="alert">Could not load the other locations.</small>
+              ) : detail == null ? (
+                <small>Loading…</small>
+              ) : otherLocations.length === 0 ? (
+                <small>No other location holds this item.</small>
+              ) : (
+                <ul className="lic-drawer__locations">
+                  {otherLocations.slice(0, 12).map((location) => {
+                    const qty = location.availableQty ?? location.onHandQty;
+                    const sameProperty = detail.locations.some((entry) => entry.locationId === locationId && entry.propertyId === location.propertyId);
+                    return (
+                      <li key={location.locationId}>
+                        <span className="lic-drawer__loc">
+                          <strong>{location.locationCode} · {location.locationName}</strong>
+                          <small className="lic-mono">{formatQty(qty)} {row.baseUom} available{location.propertyCode ? ` · Plant ${location.propertyCode}` : ""}</small>
+                        </span>
+                        <span className="lic-inline-actions">
+                          <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: false, counterpartyId: location.locationId })}>
+                            Request ITO
                           </button>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
+                          {sameProperty && (
+                            <button type="button" className="lic-btn lic-btn--soft lic-btn--sm" onClick={() => onIto({ direction: "request", quick: true, counterpartyId: location.locationId })}>
+                              <Zap size={13} /> Quick
+                            </button>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          <section className="lic-drawer__section">
+            <h3>Movement ledger</h3>
+            {ledgerError ? (
+              <small role="alert">{ledgerError}</small>
+            ) : ledger == null ? (
+              <small>Loading…</small>
+            ) : ledger.length === 0 ? (
+              <small>No movements at this location.</small>
+            ) : (
+              <ul className="lic-ledger-list">
+                {ledger.map((txn) => (
+                  <li key={txn.id}>
+                    <span className={`lic-dir lic-dir--${txn.direction === "IN" ? "in" : "out"}`}>{txn.direction === "IN" ? "+" : "−"}</span>
+                    <span>
+                      <strong>{silaLabel(txn.transactionType)}</strong>
+                      <small>{txn.referenceNumber || txn.transactionNumber} · {new Date(txn.businessDate || txn.dateCreated).toLocaleDateString()}</small>
+                    </span>
+                    <span className="lic-mono">{formatQty(txn.quantity)} {txn.baseUom}</span>
+                  </li>
+                ))}
               </ul>
             )}
           </section>
-        )}
+        </div>
 
-        <section className="lic-drawer__section">
-          <h3>Movement ledger</h3>
-          {ledgerError ? (
-            <small role="alert">{ledgerError}</small>
-          ) : ledger == null ? (
-            <small>Loading…</small>
-          ) : ledger.length === 0 ? (
-            <small>No movements at this location.</small>
-          ) : (
-            <ul className="lic-ledger-list">
-              {ledger.map((txn) => (
-                <li key={txn.id}>
-                  <span className={`lic-dir lic-dir--${txn.direction === "IN" ? "in" : "out"}`}>{txn.direction === "IN" ? "+" : "−"}</span>
-                  <span>
-                    <strong>{silaLabel(txn.transactionType)}</strong>
-                    <small>{txn.referenceNumber || txn.transactionNumber} · {new Date(txn.businessDate || txn.dateCreated).toLocaleDateString()}</small>
-                  </span>
-                  <span className="lic-mono">{formatQty(txn.quantity)} {txn.baseUom}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <footer className="lic-drawer__actions">
-          {canPostGoodsIssue && (
-            <button type="button" className="lic-btn lic-btn--ghost" onClick={() => onNavigate?.("silaGoodsIssue")}>Goods Issue (Z01)</button>
-          )}
+        <footer className="lic-drawer__actions" data-testid="drawer-actions">
           {canTransfer && (
-            <>
-              <button type="button" className="lic-btn lic-btn--primary" onClick={() => onIto({ direction: "send", quick: false })}><ArrowLeftRight size={15} /> Send ITO</button>
-              <button type="button" className="lic-btn lic-btn--soft" onClick={() => onIto({ direction: "request", quick: false })}>Request ITO</button>
-              <button type="button" className="lic-btn lic-btn--soft" onClick={() => onIto({ direction: "send", quick: true })}><Zap size={15} /> Quick ITO</button>
-            </>
+            <div className="lic-drawer__group">
+              <span className="lic-drawer__group-label">Transfer</span>
+              <div className="lic-drawer__grid lic-drawer__grid--3">
+                <button type="button" className="lic-btn lic-btn--primary" disabled={row.onHandQty <= 0} onClick={() => onIto({ direction: "send", quick: false })}><ArrowLeftRight size={15} /> Send ITO</button>
+                <button type="button" className="lic-btn lic-btn--soft" onClick={() => onIto({ direction: "request", quick: false })}>Request ITO</button>
+                <button type="button" className="lic-btn lic-btn--soft" disabled={row.onHandQty <= 0} onClick={() => onIto({ direction: "send", quick: true })}><Zap size={15} /> Quick ITO</button>
+              </div>
+            </div>
           )}
-          {canManageCount && <button type="button" className="lic-btn lic-btn--ghost" onClick={onCount}>Count</button>}
-          {bottle && <button type="button" className="lic-btn lic-btn--vision" onClick={onVision}><ScanEye size={15} /> Vision AI</button>}
-          <button type="button" className="lic-btn lic-btn--ghost" onClick={onOpenMaterial}>Full material view</button>
+          <div className="lic-drawer__group">
+            <span className="lic-drawer__group-label">Stock actions</span>
+            <div className="lic-drawer__grid">
+              {canPostGoodsIssue && (
+                <button type="button" className="lic-btn lic-btn--ghost" onClick={() => onNavigate?.("silaGoodsIssue")}>Goods Issue (Z01)</button>
+              )}
+              {canManageCount && <button type="button" className="lic-btn lic-btn--ghost" onClick={onCount}>Stock count</button>}
+              {bottle && <button type="button" className="lic-btn lic-btn--vision" onClick={onVision}><ScanEye size={15} /> Vision AI</button>}
+              <button type="button" className="lic-btn lic-btn--ghost" onClick={onOpenMaterial}>Full material view</button>
+            </div>
+          </div>
         </footer>
       </aside>
     </div>

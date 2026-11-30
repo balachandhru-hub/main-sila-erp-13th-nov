@@ -149,5 +149,29 @@ namespace Buyer.Tests.Shared
             Assert.Equal(SilaTrackerRules.DIRECTION_INBOUND, SilaTrackerRules.DirectionOfProcess("GET_SUPPLIER"));
             Assert.Equal(SilaTrackerRules.DIRECTION_OUTBOUND, SilaTrackerRules.DirectionOfProcess("POST_PO"));
         }
+
+        [Fact]
+        public void OpenTransfer_IsReceivedWithNothingPostedAndHasItsOwnKey()
+        {
+            SilaTrackerRules.Stages stages = SilaTrackerRules.OfOpenTransfer();
+
+            Assert.Equal(SilaTrackerRules.OVERALL_RECEIVED, stages.Overall);
+            Assert.Equal(SilaTrackerRules.NOT_STARTED, stages.Erp);
+            Assert.Equal(SilaTrackerRules.ACTION_NONE, stages.Action);
+            Guid id = Guid.NewGuid();
+            Assert.True(SilaTrackerRules.TryParseKey(SilaTrackerRules.Key(SilaTrackerRules.SOURCE_TRANSFER, id), out string source, out Guid parsed));
+            Assert.Equal(SilaTrackerRules.SOURCE_TRANSFER, source);
+            Assert.Equal(id, parsed);
+        }
+
+        [Fact]
+        public void CountsAndAdjustments_AreNamedByLedgerDirection()
+        {
+            Assert.Equal("PHYSICAL_COUNT_SHORTAGE", SilaTrackerRules.TransactionTypeOfLedger(Common.SILA_REF_STOCK_COUNT, Common.SILA_DIRECTION_OUT, "x"));
+            Assert.Equal("PHYSICAL_COUNT_SURPLUS", SilaTrackerRules.TransactionTypeOfLedger(Common.SILA_REF_STOCK_COUNT, Common.SILA_DIRECTION_IN, "x"));
+            Assert.Equal("NEGATIVE_STOCK_ADJUSTMENT", SilaTrackerRules.TransactionTypeOfLedger(Common.SILA_REF_ADJUSTMENT, Common.SILA_DIRECTION_OUT, "x"));
+            Assert.Equal("POSITIVE_STOCK_ADJUSTMENT", SilaTrackerRules.TransactionTypeOfLedger(Common.SILA_REF_ADJUSTMENT, Common.SILA_DIRECTION_IN, "x"));
+            Assert.Equal("GOODS_ISSUE_OUT", SilaTrackerRules.TransactionTypeOfLedger(Common.SILA_REF_GOODS_ISSUE, Common.SILA_DIRECTION_OUT, "GOODS_ISSUE_OUT"));
+        }
     }
 }

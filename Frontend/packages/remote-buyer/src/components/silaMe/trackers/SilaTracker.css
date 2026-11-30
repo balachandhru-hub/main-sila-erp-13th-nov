@@ -368,6 +368,15 @@
   color: #9b1c1c;
 }
 
+.strk-result-chip--wait .strk-result-label {
+  color: #8a5a00;
+}
+
+.strk-result-chip--wait .strk-result-info {
+  color: #8a5a00;
+  border-color: #d19a2c;
+}
+
 .strk-result-info-wrap {
   position: relative;
   display: inline-flex;

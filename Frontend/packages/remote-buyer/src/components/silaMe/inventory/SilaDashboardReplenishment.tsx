@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { EmptyState, toastService } from "@vosox/shared-ui";
 import { formatQty } from "../../../api/silaMe/silaInventoryApi";
 import {
@@ -28,6 +29,7 @@ const SilaDashboardReplenishment: React.FC<SilaDashboardReplenishmentProps> = ({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<SilaPurchaseRequestDraft | null>(null);
+  const [expanded, setExpanded] = useState(true);
 
   const transferable = useMemo(() => rows.filter((row) => row.action === "CREATE_TRANSFER" && row.sourceLocationId), [rows]);
   const chosen = transferable.filter((row) => selected.has(rowKey(row)));
@@ -81,9 +83,22 @@ const SilaDashboardReplenishment: React.FC<SilaDashboardReplenishmentProps> = ({
 
   return (
     <section className="sila-card" aria-labelledby="sinv-replenishment-title">
-      <div className="sila-card-header">
-        <h2 id="sinv-replenishment-title" className="sila-card-title">Replenishment Required</h2>
-        {canTransfer && transferable.length > 0 && (
+      <div className="sila-card-header sinv-actions-header">
+        <button
+          type="button"
+          className="sinv-actions-toggle"
+          aria-expanded={expanded}
+          aria-controls="sinv-replenishment-body"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          <h2 id="sinv-replenishment-title" className="sila-card-title">Replenishment Required</h2>
+          <span className="sinv-actions-count">
+            {rows.length === 0 ? "Nothing to replenish" : `${rows.length} ${rows.length === 1 ? "item" : "items"}`}
+          </span>
+          <span className="sinv-actions-hint">{expanded ? "Minimize" : "Expand"}</span>
+          <ChevronDown size={16} className={`sinv-actions-chevron${expanded ? " is-open" : ""}`} aria-hidden />
+        </button>
+        {expanded && canTransfer && transferable.length > 0 && (
           <button
             type="button"
             className="sila-btn sila-btn--primary sila-btn--sm"
@@ -94,6 +109,7 @@ const SilaDashboardReplenishment: React.FC<SilaDashboardReplenishmentProps> = ({
           </button>
         )}
       </div>
+      <div id="sinv-replenishment-body" hidden={!expanded}>
       {rows.length === 0 ? (
         <EmptyState title="Nothing to replenish" description="No locations currently require replenishment." />
       ) : (
@@ -190,6 +206,7 @@ const SilaDashboardReplenishment: React.FC<SilaDashboardReplenishmentProps> = ({
           </table>
         </div>
       )}
+      </div>
       {draft && (
         <SilaPurchaseRequestDialog
           draft={draft}

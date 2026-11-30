@@ -42,6 +42,8 @@ export interface SilaTrackerRow {
   action: string;
   reprocessFrom?: string | null;
   erpCallAllowed: boolean;
+  /** Plain-language state of a document that has not reached the ERP yet. */
+  note?: string | null;
   posCode?: string | null;
   outletCode?: string | null;
   quantity?: number | null;

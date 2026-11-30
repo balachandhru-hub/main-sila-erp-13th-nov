@@ -77,7 +77,8 @@ namespace Buyer.Application.Features.Queries.GetSilaInventoryDashboard
             await SilaDashboardFigures.ApplyStockAsync(_repository, buyer.Id, scope, materialFilter, result, cancellationToken);
             DateTime businessDate = (request.BusinessDate ?? DateTime.UtcNow).Date;
             await SilaDashboardFigures.ApplyMovementsAsync(_repository, buyer.Id, scopeIds, materialFilter, result, cancellationToken, businessDate);
-            bool unfiltered = request.PropertyId == null && request.LocationId == null && locationType == null;
+            bool unfiltered = request.PropertyId == null && request.LocationId == null && locationType == null
+                && (request.LocationIds == null || request.LocationIds.Count == 0) && (request.PropertyIds == null || request.PropertyIds.Count == 0);
             await SilaDashboardFigures.ApplyWorkAsync(
                 _repository, buyer.Id, scope, unfiltered && SilaAccess.HasFullAccess(request.RoleId), result, cancellationToken);
             await SilaDashboardNotes.ApplyAsync(_repository, buyer.Id, scope, materialFilter, businessDate, result, cancellationToken);
@@ -108,6 +109,13 @@ namespace Buyer.Application.Features.Queries.GetSilaInventoryDashboard
                     await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyerId, request.UserId, request.RoleId, location.Id, cancellationToken);
                     locations = locations.Where(x => x.Id == location.Id).ToList();
                 }
+            }
+
+            if (request.LocationIds is { Count: > 0 } || request.PropertyIds is { Count: > 0 })
+            {
+                HashSet<Guid> selected = (request.LocationIds ?? new List<Guid>()).ToHashSet();
+                HashSet<Guid> properties = (request.PropertyIds ?? new List<Guid>()).ToHashSet();
+                locations = locations.Where(x => selected.Contains(x.Id) || properties.Contains(x.PropertyId)).ToList();
             }
 
             if (request.PropertyId != null)

@@ -30,6 +30,10 @@ namespace Buyer.Domain.Dtos
         /// <summary>Par level at the scoped location, when maintained.</summary>
         public decimal? ParLevel { get; set; }
         public decimal? MaximumStock { get; set; }
+        /// <summary>Stock held at the other transferable locations (only when other locations were included).</summary>
+        public decimal OtherLocationsQty { get; set; }
+        /// <summary>Other transferable locations holding the material (only when other locations were included).</summary>
+        public int OtherLocationCount { get; set; }
         /// <summary>Quantity issued out of the scoped location on each of the last 7 days, oldest first.</summary>
         public List<decimal> Last7DayIssues { get; set; } = new();
     }

@@ -7,9 +7,12 @@ import {
   type SilaDashboardFilter,
   type SilaInventoryDashboard as Dashboard,
 } from "../../../api/silaMe/silaInventoryControlApi";
-import { silaLocationLabel } from "../SilaSearchableSelect";
+import SilaLocationTreePicker from "./SilaLocationTreePicker";
+import { buildLocationTree, defaultSelection, selectionToFilter } from "./silaLocationTree";
 import SilaDashboardActions from "./SilaDashboardActions";
+import SilaClusterBenchmark from "./SilaClusterBenchmark";
 import SilaDashboardReplenishment from "./SilaDashboardReplenishment";
+import { compactMoney, exactMoney } from "./silaMoneyFormat";
 import SilaStockHealthCard from "./SilaStockHealthCard";
 import "../../purchasing/Purchasing.css";
 import "../silaMeTheme.css";
@@ -26,6 +29,10 @@ interface SilaInventoryDashboardProps {
   canTransfer?: boolean;
   /** REQUEST_SILA_PURCHASE: raise purchase requests. */
   canRequestPurchase?: boolean;
+  /** Admin, cost controller, F&B director or finance manager: every property is selected by default. */
+  canViewAll?: boolean;
+  /** The buyer admin; a property GM (admin mapped to one property) starts on his property. */
+  isAdmin?: boolean;
   /**
    * Opens Live Inventory (with the header search query, to pass on as SilaLiveInventory initialSearch) or the
    * transfers screen. Without it the header search and shortcuts are hidden.
@@ -37,9 +44,10 @@ const money = (value: number, currency?: string | null): string =>
   `${currency ? `${currency} ` : ""}${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 
 /** Inventory control center of the caller's stores and outlets, narrowed by location, type and material group. */
-const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTransfer = true, canRequestPurchase = false, onNavigate }) => {
+const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTransfer = true, canRequestPurchase = false, canViewAll = true, isAdmin = false, onNavigate }) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [filter, setFilter] = useState<SilaDashboardFilter>({});
+  const [selected, setSelected] = useState<Set<string> | null>(null);
   const [groupInput, setGroupInput] = useState("");
   const [query, setQuery] = useState("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -51,22 +59,30 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
     let active = true;
     getMyLocations()
       .then((data) => {
-        if (active) setLocations(data);
+        if (!active) return;
+        setLocations(data);
+        setSelected(defaultSelection(buildLocationTree(data), data, { canViewAll, isAdmin }));
       })
       .catch(() => {
         // The picker stays empty; the dashboard itself still loads for all the caller's locations.
-        if (active) setLocations([]);
+        if (!active) return;
+        setLocations([]);
+        setSelected(new Set());
       });
     return () => {
       active = false;
     };
   }, []);
 
+  const tree = useMemo(() => buildLocationTree(locations), [locations]);
+  const scopeFilter = useMemo(() => (selected && tree.length > 0 ? selectionToFilter(tree, selected) : {}), [selected, tree]);
+
   useEffect(() => {
+    if (selected === null) return undefined;
     let active = true;
     setLoading(true);
     setError(null);
-    getInventoryDashboard(filter)
+    getInventoryDashboard({ ...filter, ...scopeFilter })
       .then((data) => {
         if (active) setDashboard(data);
       })
@@ -79,19 +95,19 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
     return () => {
       active = false;
     };
-  }, [filter, reloadKey]);
+  }, [filter, scopeFilter, selected === null, reloadKey]);
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   const currency = dashboard?.currency;
   const note = (key: string) => dashboard?.kpis.notes?.find((item) => item.key === key);
-  const kpiValue = (key: string, value: string | number) => (note(key)?.configured === false ? "Not configured" : value);
   const statValue = (key: string, value: number) => (note(key)?.configured === false ? "N/A" : value);
   const trimmedQuery = query.trim();
   const health = dashboard?.health;
   const stockItems = health ? health.healthy + health.low + health.out + health.excess : 0;
   const criticalItems = health ? health.low + health.out : 0;
   const coverage = stockItems > 0 ? Math.round(((stockItems - criticalItems) / stockItems) * 100) : null;
-  const currentLocation = locations.find((location) => location.id === filter.locationId);
+  const singleId = selected && selected.size === 1 ? [...selected][0] : undefined;
+  const currentLocation = singleId ? locations.find((location) => location.id === singleId) : undefined;
   const openTransfers = dashboard?.kpis.openTransfers ?? 0;
   const lastSync = useMemo(() => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), [dashboard]);
 
@@ -107,19 +123,9 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
           </div>
         </div>
         <div className="lic-header__right">
-          <label className="lic-outlet" title={currentLocation ? silaLocationLabel(currentLocation) : "All my locations"}>
-            <span className="lic-dot" aria-hidden />
-            <select
-              aria-label="Location"
-              value={filter.locationId ?? ""}
-              onChange={(event) => setFilter((current) => ({ ...current, locationId: event.target.value || undefined }))}
-            >
-              <option value="">All my locations</option>
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>{silaLocationLabel(location)}</option>
-              ))}
-            </select>
-          </label>
+          {tree.length > 0 && selected && (
+            <SilaLocationTreePicker tree={tree} selected={selected} onApply={setSelected} />
+          )}
           <span className={`lic-live${error ? " lic-live--idle" : ""}`} title="Based on the last successful SAP-backed inventory query">
             <span className="lic-dot" aria-hidden /> SAP {error ? "Offline" : "Live"}
           </span>
@@ -211,7 +217,18 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
             <span className="lic-kpi__label">Live outlet valuation &amp; sync</span>
             <span className="lic-kpi__stamp lic-mono">Synced {lastSync}</span>
           </div>
-          <strong className="lic-kpi__money">{dashboard ? kpiValue("STOCK_VALUE", money(dashboard.kpis.stockValue, currency)) : "—"}</strong>
+          <div className="lic-kpi__money-row">
+            <strong className="lic-kpi__money" data-testid="kpi-valuation-headline">
+              {dashboard
+                ? note("STOCK_VALUE")?.configured === false
+                  ? "Not configured"
+                  : compactMoney(dashboard.kpis.stockValue, currency)
+                : "—"}
+            </strong>
+            {dashboard && note("STOCK_VALUE")?.configured !== false && (
+              <span className="lic-kpi__exact" data-testid="kpi-valuation-exact">{exactMoney(dashboard.kpis.stockValue, currency)}</span>
+            )}
+          </div>
           <span className="lic-kpi__sub">
             {note("STOCK_VALUE")?.note ?? `On hand at Item Master cost${currentLocation ? ` · ${currentLocation.locationCode}` : ""}`}
           </span>
@@ -302,6 +319,13 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
         />
       ) : !dashboard ? null : (
         <>
+          <SilaClusterBenchmark
+            rows={dashboard.valueByLocation}
+            currency={currency}
+            selectedLocationId={singleId}
+            onSelect={(locationId) => setSelected(new Set([locationId]))}
+          />
+
           <div className="pdash-panels lic-dash__panels">
             <SilaStockHealthCard health={dashboard.health} month={dashboard.month} />
             <ChartCard
@@ -343,21 +367,6 @@ const SilaInventoryDashboard: React.FC<SilaInventoryDashboardProps> = ({ canTran
                           ? "No activity"
                           : `${bucket.count} ${bucket.count === 1 ? "movement" : "movements"}`,
                     detail: bucket.value ? money(bucket.value, currency) : bucket.note,
-                  }))}
-                />
-              </ChartCard>
-              <ChartCard
-                title="Inventory by Location"
-                empty={dashboard.valueByLocation.length === 0}
-                emptyText="No inventory value for the selected context."
-              >
-                <BarList
-                  items={dashboard.valueByLocation.map((row) => ({
-                    key: row.aggregated ? "other-locations" : row.locationId,
-                    label: row.locationName,
-                    value: row.value,
-                    display: `${money(row.value, currency)} · ${row.sharePercent}%`,
-                    detail: row.aggregated ? "Aggregated" : `${row.locationCode} · ${silaLabel(row.locationType)}`,
                   }))}
                 />
               </ChartCard>
