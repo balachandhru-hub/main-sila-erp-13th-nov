@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Minus, Pencil, Plus, Search } from "lucide-react";
+import { Minus, Pencil, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   SILA_PRICE_STATUSES,
   type SilaMaterialFacetValue,
@@ -16,6 +16,7 @@ interface SilaMaterialAdvancedFiltersProps {
   canNameGroups: boolean;
   onChange: (change: Partial<SilaMaterialFilters>) => void;
   onClearAll: () => void;
+  onClose: () => void;
   onNamed: () => void;
 }
 
@@ -110,7 +111,7 @@ const facetOptions = (facets: SilaMaterialFacetValue[] | undefined, preferDescri
  * Faceted filter side panel of the Material Master (opened by "Advanced filters"): collapsible sections, the
  * material group first with its descriptions (Beer, Whisky, Appetizer...), and a clear-all button.
  */
-const SilaMaterialAdvancedFilters: React.FC<SilaMaterialAdvancedFiltersProps> = ({ filters, facets, canNameGroups, onChange, onClearAll, onNamed }) => {
+const SilaMaterialAdvancedFilters: React.FC<SilaMaterialAdvancedFiltersProps> = ({ filters, facets, canNameGroups, onChange, onClearAll, onClose, onNamed }) => {
   const [naming, setNaming] = useState(false);
   const groups = facets?.groups ?? [];
   const groupOptions = useMemo(() => {
@@ -133,6 +134,13 @@ const SilaMaterialAdvancedFilters: React.FC<SilaMaterialAdvancedFiltersProps> = 
 
   return (
     <aside className="lic-adv" aria-label="Advanced filters" data-testid="material-advanced-filters">
+      <header className="lic-adv__head">
+        <SlidersHorizontal size={15} aria-hidden />
+        <h2>Advanced filters</h2>
+        <button type="button" className="lic-icon-btn" aria-label="Close advanced filters" title="Close" onClick={onClose}>
+          <X size={15} aria-hidden />
+        </button>
+      </header>
       <FilterSection
         id="group"
         title="Material group"

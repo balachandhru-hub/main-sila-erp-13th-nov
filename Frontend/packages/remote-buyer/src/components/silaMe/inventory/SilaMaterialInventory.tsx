@@ -268,6 +268,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
             canNameGroups={canManageMasterData}
             onChange={patch}
             onClearAll={clearAll}
+            onClose={() => setAdvanced(false)}
             onNamed={reload}
           />
         </div>

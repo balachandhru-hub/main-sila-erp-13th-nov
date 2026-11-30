@@ -4479,10 +4479,26 @@ button.lic-kpi {
 }
 
 .lic-adv {
-  padding: 0.5rem 1rem 1rem;
+  padding: 0 1rem 1rem;
   border: 1px solid var(--lic-line);
   border-radius: 1rem;
   background: #fff;
+}
+
+.lic-adv__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.85rem 0;
+  border-bottom: 2px solid #0f172a;
+  color: #0f172a;
+}
+
+.lic-adv__head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
 }
 
 .lic-adv__section {
@@ -4490,31 +4506,28 @@ button.lic-kpi {
 }
 
 .lic-adv__toggle {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
+  column-gap: 0.6rem;
   width: 100%;
-  padding: 0.85rem 0;
+  padding: 0.9rem 0;
   border: 0;
   background: none;
-  color: var(--lic-ink, #0f172a);
+  color: #0f172a;
   font-size: 0.82rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   text-align: left;
   text-transform: uppercase;
   cursor: pointer;
-}
-
-.lic-adv__toggle .lic-adv__badge {
-  margin-left: auto;
 }
 
 .lic-adv__panel {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 0 0 0.85rem;
+  padding: 0 0 0.9rem 1.6rem;
 }
 
 .lic-adv__search {
@@ -4539,8 +4552,7 @@ button.lic-kpi {
 .lic-adv__options {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
-  max-height: 16rem;
+  max-height: 15rem;
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -4548,12 +4560,14 @@ button.lic-kpi {
 }
 
 .lic-adv__options label {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.3rem 0.2rem;
+  column-gap: 0.6rem;
+  padding: 0.35rem 0.3rem;
   border-radius: 0.4rem;
   font-size: 0.84rem;
+  line-height: 1.25;
   cursor: pointer;
 }
 
@@ -4561,18 +4575,26 @@ button.lic-kpi {
   background: #f3f6fc;
 }
 
+.lic-adv__options input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #1d4ed8;
+}
+
 .lic-adv__options label span {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .lic-adv__options small {
+  min-width: 1.6rem;
   color: var(--lic-muted);
   font-size: 0.72rem;
+  text-align: right;
 }
 
 .lic-adv__empty {
+  padding: 0.35rem 0.3rem;
   color: var(--lic-muted);
   font-size: 0.8rem;
 }
@@ -4584,7 +4606,7 @@ button.lic-kpi {
 .lic-adv__clear {
   width: 100%;
   margin-top: 1rem;
-  padding: 0.6rem;
+  padding: 0.65rem;
   border: 1px solid #0f172a;
   border-radius: 0.5rem;
   background: #fff;
@@ -4593,6 +4615,11 @@ button.lic-kpi {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
+}
+
+.lic-adv__clear:hover:not(:disabled) {
+  background: #0f172a;
+  color: #fff;
 }
 
 .lic-adv__clear:disabled {
