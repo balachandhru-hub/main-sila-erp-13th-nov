@@ -1,78 +1,11 @@
-import React, { useMemo, useState } from "react";
-import { Pencil, Search, X } from "lucide-react";
+import React, { useState } from "react";
+import { Search, X } from "lucide-react";
 import { toastService } from "@vosox/shared-ui";
 import { updateMaterialGroupDescriptions, type SilaMaterialFacetValue } from "../../../api/silaMe/silaInventoryApi";
 
-interface SilaMaterialGroupFilterProps {
-  groups: SilaMaterialFacetValue[];
-  /** Comma separated material group codes. */
-  value: string;
-  canName: boolean;
-  onChange: (value: string) => void;
-  onNamed: () => void;
-}
-
-const MAX_CHIPS = 18;
-
 export const selectedGroups = (value: string): string[] => value.split(",").map((entry) => entry.trim()).filter(Boolean);
 
-/** Flexible material group filter: pick one or several groups by their description (Beer, Whisky, Appetizer...). */
-const SilaMaterialGroupFilter: React.FC<SilaMaterialGroupFilterProps> = ({ groups, value, canName, onChange, onNamed }) => {
-  const [showAll, setShowAll] = useState(false);
-  const [naming, setNaming] = useState(false);
-  const selected = useMemo(() => new Set(selectedGroups(value)), [value]);
-  const described = useMemo(() => groups.filter((group) => !!group.description), [groups]);
-  const shown = showAll ? groups : described.slice(0, MAX_CHIPS);
-
-  const toggle = (code: string) => {
-    const next = new Set(selected);
-    if (next.has(code)) next.delete(code);
-    else next.add(code);
-    onChange(Array.from(next).join(","));
-  };
-
-  return (
-    <div className="lic-mm-groups" data-testid="material-group-filter">
-      <div className="lic-mm-groups__head">
-        <span className="lic-mm-pricefilter__label">Material group</span>
-        {canName && (
-          <button type="button" className="lic-link" onClick={() => setNaming(true)}>
-            <Pencil size={12} /> Name groups
-          </button>
-        )}
-      </div>
-      <div className="lic-chips" role="group" aria-label="Material group">
-        <button type="button" className={`lic-chip${selected.size === 0 ? " is-on" : ""}`} aria-pressed={selected.size === 0} onClick={() => onChange("")}>
-          All groups
-        </button>
-        {shown.map((group) => (
-          <button
-            key={group.value}
-            type="button"
-            className={`lic-chip${selected.has(group.value) ? " is-on" : ""}`}
-            aria-pressed={selected.has(group.value)}
-            title={`${group.value}${group.sample ? ` · e.g. ${group.sample}` : ""}`}
-            onClick={() => toggle(group.value)}
-          >
-            {group.description || group.value} <small>{group.count.toLocaleString()}</small>
-          </button>
-        ))}
-        {Array.from(selected)
-          .filter((code) => !shown.some((group) => group.value === code))
-          .map((code) => (
-            <button key={code} type="button" className="lic-chip is-on" onClick={() => toggle(code)}>{code}</button>
-          ))}
-        {groups.length > shown.length || showAll ? (
-          <button type="button" className="lic-chip lic-chip--reset" onClick={() => setShowAll((current) => !current)}>
-            {showAll ? "Described only" : `All ${groups.length} groups`}
-          </button>
-        ) : null}
-      </div>
-      {naming && <GroupNamingDialog groups={groups} onClose={() => setNaming(false)} onSaved={() => { setNaming(false); onNamed(); }} />}
-    </div>
-  );
-};
-
+/** Names the material groups (Beer, Whisky, Appetizer...); the names become the group filter labels. */
 const GroupNamingDialog: React.FC<{ groups: SilaMaterialFacetValue[]; onClose: () => void; onSaved: () => void }> = ({ groups, onClose, onSaved }) => {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
@@ -138,4 +71,4 @@ const GroupNamingDialog: React.FC<{ groups: SilaMaterialFacetValue[]; onClose: (
   );
 };
 
-export default SilaMaterialGroupFilter;
+export default GroupNamingDialog;

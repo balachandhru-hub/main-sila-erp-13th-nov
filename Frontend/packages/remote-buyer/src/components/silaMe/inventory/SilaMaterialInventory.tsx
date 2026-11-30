@@ -1,23 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, LayoutGrid, List, Rows3, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, LayoutGrid, List, Rows3, Search, SlidersHorizontal, X } from "lucide-react";
 import { EmptyState, Loader } from "@vosox/shared-ui";
 import {
   getMaterialFacets,
   getMaterialsPage,
-  SILA_PRICE_STATUSES,
   type SilaMaterial,
-  type SilaMaterialFacetValue,
   type SilaMaterialFacets,
   type SilaMaterialFilters,
 } from "../../../api/silaMe/silaInventoryApi";
 import SilaMaterialDialog from "./SilaMaterialDialog";
 import SilaMaterialLocationsDialog from "./SilaMaterialLocationsDialog";
-import SilaMaterialGroupFilter from "./SilaMaterialGroupFilter";
-import SilaMaterialList, { codeWithDescription, type MaterialView } from "./SilaMaterialList";
+import SilaMaterialAdvancedFilters from "./SilaMaterialAdvancedFilters";
+import SilaMaterialList, { type MaterialView } from "./SilaMaterialList";
 import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
-import { priceStatusLabel } from "../materials/materialFormat";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 import "./SilaInventoryCommandCenter.css";
@@ -58,28 +55,6 @@ const store = (key: string, value: string | number) => {
   }
 };
 
-const facetLabel = (facet: SilaMaterialFacetValue): string =>
-  `${codeWithDescription(facet.value, facet.description)} (${facet.count.toLocaleString()})`;
-
-interface FacetSelectProps {
-  id: string;
-  label: string;
-  value: string;
-  facets: SilaMaterialFacetValue[];
-  onChange: (value: string) => void;
-}
-
-const FacetSelect: React.FC<FacetSelectProps> = ({ id, label, value, facets, onChange }) => (
-  <label className="lic-mm-select" htmlFor={id}>
-    <span>{label}</span>
-    <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">All</option>
-      {facets.map((facet) => <option key={facet.value} value={facet.value}>{facetLabel(facet)}</option>)}
-      {value && !facets.some((facet) => facet.value === value) && <option value={value}>{value}</option>}
-    </select>
-  </label>
-);
-
 /**
  * Item Master materials on the command center look. Built for large catalogs: every filter, the total and the
  * paging run on the server, so a 20,000+ material master loads one page at a time in the view the user prefers.
@@ -98,6 +73,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
   const [editing, setEditing] = useState<SilaMaterial | null>(null);
   const [locating, setLocating] = useState<SilaMaterial | null>(null);
   const [pageDraft, setPageDraft] = useState("1");
+  const [advanced, setAdvanced] = useState(false);
 
   const total = facets?.total ?? null;
   const pageCount = total === null ? null : Math.max(1, Math.ceil(total / pageSize));
@@ -181,6 +157,18 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
     setPage(Math.min(Math.max(0, target), last));
   };
 
+  const clearAll = () => {
+    setFilters({});
+    setPage(0);
+  };
+
+  const activeFilters = useMemo(
+    () =>
+      (filters.materialGroup ? filters.materialGroup.split(",").filter(Boolean).length : 0) +
+      [filters.productCategory, filters.productType, filters.priceStatus].filter(Boolean).length,
+    [filters],
+  );
+
   const hasFilters = useMemo(
     () => Object.values(filters).some((value) => value !== undefined && value !== "" && value !== false),
     [filters],
@@ -252,62 +240,38 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
           ))}
         </div>
 
-        <div className="lic-mm-filterline">
-          <div className="lic-mm-facets">
-          <FacetSelect
-            id="sinv-mat-f-category"
-            label="Product category"
-            value={filters.productCategory ?? ""}
-            facets={facets?.categories ?? []}
-            onChange={(value) => patch({ productCategory: value })}
-          />
-          <FacetSelect
-            id="sinv-mat-f-type"
-            label="Product type"
-            value={filters.productType ?? ""}
-            facets={facets?.types ?? []}
-            onChange={(value) => patch({ productType: value })}
-          />
-          </div>
-
-          <div className="lic-mm-pricefilter">
-          <span className="lic-mm-pricefilter__label" id="sinv-mat-price-label">Price status</span>
-          <div className="lic-chips" role="group" aria-labelledby="sinv-mat-price-label">
-          {[["", "All prices"], ...SILA_PRICE_STATUSES.map((status) => [status, priceStatusLabel(status)])].map(([value, label]) => (
-            <button
-              key={value || "all"}
-              type="button"
-              className={`lic-chip${(filters.priceStatus ?? "") === value ? " is-on" : ""}`}
-              aria-pressed={(filters.priceStatus ?? "") === value}
-              onClick={() => patch({ priceStatus: value })}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="lic-mm-advbar">
+          <button
+            type="button"
+            className={`lic-chip lic-mm-advbtn${advanced ? " is-on" : ""}`}
+            aria-expanded={advanced}
+            aria-controls="material-advanced-filters"
+            onClick={() => setAdvanced((current) => !current)}
+          >
+            <SlidersHorizontal size={14} aria-hidden /> Advanced filters
+            {activeFilters > 0 && <em className="lic-adv__badge">{activeFilters}</em>}
+          </button>
           {hasFilters && (
-            <button
-              type="button"
-              className="lic-chip lic-chip--reset"
-              onClick={() => {
-                setFilters({});
-                setPage(0);
-              }}
-            >
+            <button type="button" className="lic-chip lic-chip--reset" onClick={clearAll}>
               <X size={13} /> Reset
             </button>
           )}
-          </div>
-          </div>
         </div>
-        <SilaMaterialGroupFilter
-          groups={facets?.groups ?? []}
-          value={filters.materialGroup ?? ""}
-          canName={canManageMasterData}
-          onChange={(value) => patch({ materialGroup: value })}
-          onNamed={reload}
-        />
       </section>
 
+      <div className={`lic-mm-body${advanced ? " has-advanced" : ""}`}>
+      {advanced && (
+        <div id="material-advanced-filters">
+          <SilaMaterialAdvancedFilters
+            filters={filters}
+            facets={facets}
+            canNameGroups={canManageMasterData}
+            onChange={patch}
+            onClearAll={clearAll}
+            onNamed={reload}
+          />
+        </div>
+      )}
       <section className="lic-mm__list">
         {loading ? (
           <Loader size={24} message="Loading materials..." />
@@ -384,6 +348,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
           </div>
         )}
       </section>
+      </div>
 
       {canManageMasterData && <SilaMaterialErpPullPanel onPulled={reload} />}
 
