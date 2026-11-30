@@ -12,6 +12,7 @@ import {
 } from "../../../api/silaMe/silaInventoryApi";
 import SilaMaterialDialog from "./SilaMaterialDialog";
 import SilaMaterialLocationsDialog from "./SilaMaterialLocationsDialog";
+import SilaMaterialGroupFilter from "./SilaMaterialGroupFilter";
 import SilaMaterialList, { codeWithDescription, type MaterialView } from "./SilaMaterialList";
 import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
@@ -267,13 +268,6 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
             facets={facets?.types ?? []}
             onChange={(value) => patch({ productType: value })}
           />
-          <FacetSelect
-            id="sinv-mat-f-group"
-            label="Material group"
-            value={filters.materialGroup ?? ""}
-            facets={facets?.groups ?? []}
-            onChange={(value) => patch({ materialGroup: value })}
-          />
           </div>
 
           <div className="lic-mm-pricefilter">
@@ -305,6 +299,13 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
           </div>
           </div>
         </div>
+        <SilaMaterialGroupFilter
+          groups={facets?.groups ?? []}
+          value={filters.materialGroup ?? ""}
+          canName={canManageMasterData}
+          onChange={(value) => patch({ materialGroup: value })}
+          onNamed={reload}
+        />
       </section>
 
       <section className="lic-mm__list">

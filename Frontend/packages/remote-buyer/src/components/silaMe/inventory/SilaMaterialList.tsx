@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Barcode, ChevronDown, ChevronRight, MapPin, Package, Pencil, Tag } from "lucide-react";
+import { Barcode, ChevronDown, ChevronRight, MapPin, Pencil, Tag } from "lucide-react";
 import type { SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
+import MaterialThumb from "../shared/MaterialThumb";
 import { codeLabel, formatPrice, priceStatusLabel, priceStatusTone, productTypeLabel } from "../materials/materialFormat";
 
 export type MaterialView = "table" | "cards" | "compact";
@@ -80,9 +81,9 @@ const RowActions: React.FC<{ material: SilaMaterial } & MaterialListActions> = (
   </span>
 );
 
-const ItemCell: React.FC<{ material: SilaMaterial }> = ({ material }) => (
+const ItemCell: React.FC<{ material: SilaMaterial; size?: number }> = ({ material, size = 42 }) => (
   <span className="lic-ledger__item">
-    <span className="lic-class-ico"><Package size={15} aria-hidden /></span>
+    <MaterialThumb description={material.description} groupDescription={material.materialGroupDescription} size={size} />
     <span>
       <strong>{material.description || material.materialCode}</strong>
       <small className="lic-mono">{material.materialCode} · {material.baseUom}</small>
@@ -230,7 +231,7 @@ const CardsView: React.FC<MaterialListProps> = (props) => (
     {props.materials.map((material) => (
       <article key={material.id} className="lic-card lic-mm-card">
         <header>
-          <ItemCell material={material} />
+          <ItemCell material={material} size={64} />
           <StatusPill material={material} />
         </header>
         <ClassLines material={material} />

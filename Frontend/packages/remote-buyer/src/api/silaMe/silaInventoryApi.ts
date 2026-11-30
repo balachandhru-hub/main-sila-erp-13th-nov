@@ -253,6 +253,8 @@ export interface SilaMaterialFacetValue {
   value: string;
   description?: string | null;
   count: number;
+  /** A material of the value, to help to name a material group. */
+  sample?: string | null;
 }
 
 /** Matching total and the counts behind the category / type / group filters. */
@@ -322,6 +324,7 @@ export interface SilaLiveInventoryRow {
   reorderPoint?: number | null;
   lastMovementOn?: string | null;
   materialGroup?: string | null;
+  materialGroupDescription?: string | null;
   /** BEVERAGE | FOOD | MINIBAR | TOBACCO | GENERAL */
   productClass?: SilaProductClass;
   barcode?: string | null;
@@ -665,6 +668,15 @@ export const getMaterialFacets = async (filters: SilaMaterialFilters): Promise<S
     };
   } catch (error: unknown) {
     throw new Error(readError(error, "Could not load the material filters."));
+  }
+};
+
+/** Names material groups (Beer, Whisky, Appetizer...); every material of the group gets the description. */
+export const updateMaterialGroupDescriptions = async (items: Array<{ group: string; description: string }>): Promise<void> => {
+  try {
+    await axiosInstance.put(`${BASE}/materials/group-descriptions`, { items });
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not save the material group names."));
   }
 };
 

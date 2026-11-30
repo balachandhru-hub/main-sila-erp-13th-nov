@@ -1,0 +1,20 @@
+.mthumb {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #dbe5f5;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #eff5ff, #f8fafc);
+  color: #3b66b8;
+}
+.mthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+.mthumb--beverage { color: #1d4ed8; }
+.mthumb--food { color: #15803d; background: linear-gradient(145deg, #ecfdf3, #f8fafc); }
+.mthumb--minibar { color: #b45309; background: linear-gradient(145deg, #fff7ed, #f8fafc); }
