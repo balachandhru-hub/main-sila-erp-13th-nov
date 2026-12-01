@@ -41,7 +41,8 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
             SilaInputRules.MaxLength(_logger, request.MaterialGroup, SilaInputRules.NAME_LENGTH, "Material group");
             IQueryable<MaterialEntity> query = SilaMaterialQueryFilters.Base(
                 _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
-            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup);
+            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup, request.Advanced);
+            query = SilaMaterialQueryFilters.Advanced(query, _repository, buyer.Id, request.Advanced);
 
             List<MaterialEntity> materials = await query
                 .OrderBy(x => x.MaterialCode)

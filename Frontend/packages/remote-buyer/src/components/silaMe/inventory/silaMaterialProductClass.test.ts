@@ -18,12 +18,12 @@ assert.match(api, /productType\?: string \| null/);
 
 const inventory = read("SilaMaterialInventory.tsx");
 const list = read("SilaMaterialList.tsx");
-const advanced = read("SilaMaterialAdvancedFilters.tsx");
-assert.match(advanced, /Product category/);
+const advanced = read("materialFlexiSchema.ts");
+assert.match(advanced, /Material Category/);
 assert.doesNotMatch(inventory, /filled from FIVE S4/);
-assert.match(advanced, /Product type/);
-assert.match(inventory, /Advanced filters/);
-assert.match(advanced, /Material group/);
+assert.match(advanced, /Product Type/);
+assert.match(inventory, /Flexi Filter/);
+assert.match(advanced, /Material Group/);
 assert.match(list, /productTypeLabel\(material\.productType\)/);
 assert.match(list, /codeWithDescription\(material\.materialGroup, material\.materialGroupDescription\)/);
 assert.match(list, /codeWithDescription\(material\.productCategory, material\.productCategoryDescription\)/);

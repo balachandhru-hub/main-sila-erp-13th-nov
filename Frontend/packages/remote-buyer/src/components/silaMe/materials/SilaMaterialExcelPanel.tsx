@@ -7,6 +7,7 @@ import {
   previewMaterialImport,
   type SilaMaterialImportResult,
 } from "../../../api/silaMe/silaMaterialsApi";
+import type { SilaMaterialFilters } from "../../../api/silaMe/silaInventoryApi";
 import { codeLabel } from "./materialFormat";
 import "../silaMeTheme.css";
 import "./SilaMaterials.css";
@@ -14,10 +15,9 @@ import "./SilaMaterials.css";
 interface SilaMaterialExcelPanelProps {
   /** Template and import need MANAGE_SILA_MASTER_DATA; export only needs to view. */
   canImport: boolean;
-  /** Current list filters, applied to the export. */
-  search: string;
-  priceStatus: string;
-  inventoryOnly: boolean;
+  /** Current list filters; "Export Filtered Results" applies them to the whole authorized dataset, not only the visible page. */
+  filters: SilaMaterialFilters;
+  hasFilters: boolean;
   /** Called after an import was applied. */
   onImported: () => void;
 }
@@ -25,7 +25,7 @@ interface SilaMaterialExcelPanelProps {
 const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Download template, export and upload (preview, then confirm) of the material Excel file. */
-const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImport, search, priceStatus, inventoryOnly, onImported }) => {
+const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImport, filters, hasFilters, onImported }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"" | "template" | "export" | "preview" | "import">("");
   const [file, setFile] = useState<File | null>(null);
@@ -103,9 +103,15 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
             {busy === "template" ? "Downloading..." : "Download template"}
           </button>
         )}
+        {hasFilters && (
+          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
+            onClick={() => run("export", () => exportMaterials(filters))}>
+            {busy === "export" ? "Exporting..." : "Export Filtered Results"}
+          </button>
+        )}
         <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
-          onClick={() => run("export", () => exportMaterials(search, priceStatus, inventoryOnly))}>
-          {busy === "export" ? "Exporting..." : "Export Excel"}
+          onClick={() => run("export", () => exportMaterials())}>
+          {busy === "export" ? "Exporting..." : hasFilters ? "Export All Authorized Materials" : "Export Excel"}
         </button>
         {canImport && (
           <>

@@ -40,22 +40,10 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
                 throw new BadRequestCustomException("Unknown price status.", "Filter by APPROVED, MISSING or PENDING_APPROVAL.");
             }
 
-            IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
-            if (request.InventoryOnly)
-            {
-                query = query.Where(x => x.IsInventoryItem);
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.Search))
-            {
-                string term = request.Search.Trim();
-                query = query.Where(x =>
-                    (x.MaterialCode != null && x.MaterialCode.Contains(term)) ||
-                    (x.Description != null && x.Description.Contains(term)) ||
-                    (x.Barcode != null && x.Barcode == term));
-            }
-
-            query = SilaMaterialRules.FilterByPriceStatus(query, _repository, buyer.Id, priceStatus);
+            IQueryable<MaterialEntity> query = SilaMaterialQueryFilters.Base(
+                _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
+            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup, request.Advanced);
+            query = SilaMaterialQueryFilters.Advanced(query, _repository, buyer.Id, request.Advanced);
             int total = await query.CountAsync(cancellationToken);
             if (total > SilaMaterialExcel.MAX_ROWS)
             {

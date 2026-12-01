@@ -19,6 +19,8 @@ using Buyer.Application.Features.Queries.GetSilaLocations;
 using Buyer.Application.Features.Queries.GetSilaLocationUsers;
 using Buyer.Application.Features.Queries.GetSilaMaterialLocations;
 using Buyer.Application.Features.Queries.GetSilaMaterialFacets;
+using Buyer.Application.Features.Queries.GetSilaMaterialCount;
+using Buyer.Application.Features.Queries.GetSilaMaterialLookup;
 using Buyer.Application.Features.Queries.GetSilaMaterials;
 using Buyer.Application.Features.Queries.GetSilaPendingOutletRequirements;
 using Buyer.Application.Features.Shared;
@@ -250,6 +252,7 @@ namespace Buyer.API.Controllers
             [FromQuery] string? productCategory = null,
             [FromQuery] string? productType = null,
             [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null,
             [FromQuery] int index = 0,
             [FromQuery] int limit = 50)
         {
@@ -263,6 +266,7 @@ namespace Buyer.API.Controllers
                 ProductCategory = productCategory,
                 ProductType = productType,
                 MaterialGroup = materialGroup,
+                Advanced = advanced,
                 Index = index,
                 Limit = limit
             });
@@ -281,7 +285,8 @@ namespace Buyer.API.Controllers
             [FromQuery] string? priceStatus = null,
             [FromQuery] string? productCategory = null,
             [FromQuery] string? productType = null,
-            [FromQuery] string? materialGroup = null)
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null)
         {
             SilaMaterialFacetsDto result = await _mediator.Send(new GetSilaMaterialFacetsQuery
             {
@@ -291,7 +296,58 @@ namespace Buyer.API.Controllers
                 PriceStatus = priceStatus,
                 ProductCategory = productCategory,
                 ProductType = productType,
-                MaterialGroup = materialGroup
+                MaterialGroup = materialGroup,
+                Advanced = advanced
+            });
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/count")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialCount")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialCountDto))]
+        public async Task<IActionResult> MaterialCount(
+            [FromQuery] string? search,
+            [FromQuery] bool inventoryOnly = false,
+            [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null)
+        {
+            SilaMaterialCountDto result = await _mediator.Send(new GetSilaMaterialCountQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Search = search,
+                InventoryOnly = inventoryOnly,
+                PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
+                Advanced = advanced
+            });
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/lookup")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialLookup")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialLookupDto))]
+        public async Task<IActionResult> MaterialLookup(
+            [FromQuery] string field,
+            [FromQuery] string? search = null,
+            [FromQuery] int index = 0,
+            [FromQuery] int limit = 50)
+        {
+            SilaMaterialLookupDto result = await _mediator.Send(new GetSilaMaterialLookupQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Field = field,
+                Search = search,
+                Index = index,
+                Limit = limit
             });
             return Ok(result);
         }

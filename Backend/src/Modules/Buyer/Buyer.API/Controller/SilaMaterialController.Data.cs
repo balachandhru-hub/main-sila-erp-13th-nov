@@ -33,7 +33,14 @@ namespace Buyer.API.Controllers
         [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
         [SwaggerOperation("ExportSilaMaterials")]
         [SwaggerResponse(200, type: typeof(FileContentResult))]
-        public async Task<IActionResult> Export([FromQuery] string? search, [FromQuery] string? priceStatus, [FromQuery] bool inventoryOnly = false)
+        public async Task<IActionResult> Export(
+            [FromQuery] string? search,
+            [FromQuery] string? priceStatus,
+            [FromQuery] bool inventoryOnly = false,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null)
         {
             _logger.LogDebug($"Exporting materials. Search: {search}, PriceStatus: {priceStatus}");
             byte[] file = await _mediator.Send(new ExportSilaMaterialsQuery
@@ -41,7 +48,11 @@ namespace Buyer.API.Controllers
                 OrganizationId = GetOrganizationId(),
                 Search = search,
                 PriceStatus = priceStatus,
-                InventoryOnly = inventoryOnly
+                InventoryOnly = inventoryOnly,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
+                Advanced = advanced
             });
             _logger.LogDebug($"Materials exported. Bytes: {file.Length}");
             return File(file, SilaMaterialExcel.CONTENT_TYPE, $"materials-{DateTime.UtcNow:yyyyMMdd}.xlsx");

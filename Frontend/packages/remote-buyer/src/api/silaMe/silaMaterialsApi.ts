@@ -1,6 +1,7 @@
 import axios from "axios";
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
+import { materialParams, type SilaMaterialFilters } from "./silaInventoryApi";
 
 const BASE = "/api/v1/buyer/sila";
 
@@ -159,13 +160,9 @@ export const decidePriceChange = (priceChangeId: string, approve: boolean, comme
 export const downloadMaterialTemplate = (): Promise<void> =>
   download(`${BASE}/materials/excel/template`, {}, "material-template.xlsx", "Could not download the template.");
 
-export const exportMaterials = (search: string, priceStatus: string, inventoryOnly: boolean): Promise<void> =>
-  download(
-    `${BASE}/materials/excel/export`,
-    { search: search.trim() || undefined, priceStatus: priceStatus || undefined, inventoryOnly: inventoryOnly || undefined },
-    "materials.xlsx",
-    "Could not export the materials.",
-  );
+/** Exports every authorized material that matches the filters; no filters exports all of them (not just the visible page). */
+export const exportMaterials = (filters: SilaMaterialFilters = {}): Promise<void> =>
+  download(`${BASE}/materials/excel/export`, materialParams(filters), "materials.xlsx", "Could not export the materials.");
 
 const upload = (path: string, file: File, fallback: string): Promise<SilaMaterialImportResult> => {
   const form = new FormData();

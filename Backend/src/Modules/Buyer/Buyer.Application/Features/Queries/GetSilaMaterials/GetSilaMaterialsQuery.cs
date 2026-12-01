@@ -16,6 +16,8 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
         public string? ProductCategory { get; set; }
         public string? ProductType { get; set; }
         public string? MaterialGroup { get; set; }
+        /// <summary>Flexi Filter criteria: company code, plant, source, UOM, text, price and date filters.</summary>
+        public SilaMaterialAdvancedFilterDto? Advanced { get; set; }
         public int Index { get; set; }
         public int Limit { get; set; }
     }
