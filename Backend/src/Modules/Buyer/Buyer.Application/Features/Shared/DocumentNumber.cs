@@ -28,6 +28,7 @@ namespace Buyer.Application.Features.Shared
         public const string PURCHASE_REQUEST = "PR";
         public const string PHYSICAL_INVENTORY = "PI";
         public const string SUBSTITUTION = "RS";
+        public const string INGREDIENT_SWAP = "ISW";
         public const string PURCHASE_ORDER = "PO";
         public const string CREDIT_MEMO = "CM";
         public const string MENU_ITEM = "ME";
@@ -138,6 +139,7 @@ namespace Buyer.Application.Features.Shared
                 PURCHASE_REQUEST => repository.InternalPurchaseRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
                 PHYSICAL_INVENTORY => repository.PhysicalInventoryRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
                 SUBSTITUTION => repository.RecipeSubstitutionProposal.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ProposalNumber),
+                INGREDIENT_SWAP => repository.IngredientSwapRecord.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.SwapNumber),
                 PURCHASE_ORDER => repository.PurchaseOrder.FindByCondition(x => x.BuyerId == buyerId && x.ContractId != null).Select(x => x.PoNumber),
                 CREDIT_MEMO => repository.CreditMemo.FindByCondition(x => x.BuyerId == buyerId && x.CreditMemoNumber != null).Select(x => x.CreditMemoNumber!),
                 VOICE_PO => repository.SilaVoicePoSession.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.SessionNumber),
