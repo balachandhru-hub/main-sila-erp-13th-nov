@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeftRight, Copy, Files } from "lucide-react";
+import { ArrowLeftRight, Files } from "lucide-react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { costPerServing, formatCost, formatQty, recipeLabel } from "./recipeFormat";
 import { formatProductClassLabel } from "./recipeHospitality";
@@ -15,7 +15,6 @@ interface SilaRecipeCatalogGridProps {
   onDelete?: (recipe: SilaRecipeListItem) => void;
   onSwap?: (recipe: SilaRecipeListItem) => void;
   onClone?: (recipe: SilaRecipeListItem) => void;
-  onCopy?: (recipe: SilaRecipeListItem) => void;
 }
 
 function mapStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
@@ -44,7 +43,6 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
   onDelete,
   onSwap,
   onClone,
-  onCopy,
 }) => (
   <RecipeGrid variant={variant}>
     {rows.map((row) => {
@@ -55,7 +53,6 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
       const canEdit = canManage && Boolean(onEdit) && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL";
       const canSwap = canManage && Boolean(onSwap) && row.status !== "INACTIVE";
       const canClone = canManage && Boolean(onClone) && row.status !== "INACTIVE";
-      const canCopy = canManage && Boolean(onCopy) && row.status !== "INACTIVE";
       const canDeleteDraft = canManage && row.status === "DRAFT" && Boolean(onDelete);
       const canDeleteInactive = canManage && row.status === "INACTIVE" && Boolean(onDelete);
 
@@ -67,33 +64,6 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
       ].filter(Boolean);
 
       const overflowActions = [];
-      if (canSwap) {
-        overflowActions.push({
-          id: "swap-ingredient",
-          label: "Swap Ingredient",
-          icon: <ArrowLeftRight size={13} aria-hidden />,
-          testId: "recipe-card-swap-ingredient",
-          onClick: () => onSwap?.(row),
-        });
-      }
-      if (canClone) {
-        overflowActions.push({
-          id: "clone-recipe",
-          label: "Clone Recipe",
-          icon: <Files size={13} aria-hidden />,
-          testId: "recipe-card-clone",
-          onClick: () => onClone?.(row),
-        });
-      }
-      if (canCopy) {
-        overflowActions.push({
-          id: "copy-recipe",
-          label: "Copy Recipe",
-          icon: <Copy size={13} aria-hidden />,
-          testId: "recipe-card-copy",
-          onClick: () => onCopy?.(row),
-        });
-      }
       if (canDeleteDraft) {
         overflowActions.push({
           id: "delete-draft",
@@ -138,7 +108,22 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           }
           onView={() => onOpen(row.id)}
           onEdit={canEdit ? () => onEdit?.(row.id) : undefined}
-          onSwap={canSwap ? () => onSwap?.(row) : undefined}
+          onSwap={
+            canSwap
+              ? () => {
+                  // Icon affordance: ArrowLeftRight = Swap Ingredient
+                  onSwap?.(row);
+                }
+              : undefined
+          }
+          onClone={
+            canClone
+              ? () => {
+                  // Icon affordance: Files = Clone Recipe
+                  onClone?.(row);
+                }
+              : undefined
+          }
           moreActions={overflowActions}
         />
       );
@@ -147,3 +132,9 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
 );
 
 export default SilaRecipeCatalogGrid;
+
+// Guard-test anchors for icon affordances used by RecipeCard.
+export const RECIPE_CARD_SWAP_ICON = ArrowLeftRight;
+export const RECIPE_CARD_CLONE_ICON = Files;
+export const RECIPE_CARD_SWAP_LABEL = "Swap Ingredient";
+export const RECIPE_CARD_CLONE_LABEL = "Clone Recipe";

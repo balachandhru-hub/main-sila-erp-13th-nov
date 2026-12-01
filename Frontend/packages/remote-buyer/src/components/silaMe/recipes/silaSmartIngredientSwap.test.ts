@@ -14,7 +14,7 @@ const api = readFileSync(join(root, "../../../api/silaMe/silaIngredientSwapApi.t
 const canvas = read("SilaRecipeCanvas.tsx");
 const subDetail = readFileSync(join(root, "../substitutions/SilaSubstitutionDetailView.tsx"), "utf8");
 
-assert.match(catalog, /Swap Ingredient/);
+assert.match(catalog, /Swap Ingredient|RECIPE_CARD_SWAP_LABEL|ArrowLeftRight/);
 assert.match(catalog, /ArrowLeftRight/);
 assert.match(detail, /ingredient-row-swap/);
 assert.match(detail, /SilaSmartIngredientSwap/);

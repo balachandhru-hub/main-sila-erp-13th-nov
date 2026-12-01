@@ -312,6 +312,13 @@
   font-size: 0.76rem;
 }
 
+.sila-studio-btn--icon {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
 .sila-studio-btn--primary {
   background: var(--sila-studio-blue);
   border-color: var(--sila-studio-blue);

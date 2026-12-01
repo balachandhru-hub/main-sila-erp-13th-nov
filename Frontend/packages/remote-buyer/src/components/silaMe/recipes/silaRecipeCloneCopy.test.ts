@@ -19,21 +19,23 @@ const handler = readFileSync(
 );
 
 assert.match(api, /cloneRecipe/);
-assert.match(api, /copyRecipe/);
 assert.match(api, /\/recipes\/\$\{recipeId\}\/clone/);
-assert.match(api, /\/recipes\/\$\{recipeId\}\/copy/);
-assert.match(recipes, /duplicateRecipe\(row, "CLONE"\)/);
-assert.match(recipes, /duplicateRecipe\(row, "COPY"\)/);
+assert.match(recipes, /cloneRecipeRow/);
+assert.doesNotMatch(recipes, /duplicateRecipe\(row, "COPY"\)/);
 assert.match(detail, /recipe-detail-clone/);
-assert.match(detail, /recipe-detail-copy/);
+assert.doesNotMatch(detail, /recipe-detail-copy/);
+assert.match(catalog, /RECIPE_CARD_SWAP_LABEL/);
+assert.match(catalog, /RECIPE_CARD_CLONE_LABEL/);
+assert.match(catalog, /ArrowLeftRight/);
 assert.match(catalog, /Clone Recipe/);
-assert.match(catalog, /Copy Recipe/);
+assert.match(proto, /RspSwapCloneIcons/);
+assert.match(proto, /recipe-card-swap-ingredient/);
 assert.match(proto, /recipe-card-clone/);
-assert.match(proto, /recipe-card-copy/);
+assert.match(proto, /RspCompactCard[\s\S]*onSwap/);
+assert.match(proto, /RspRow[\s\S]*RspSwapCloneIcons/);
+assert.doesNotMatch(proto, /recipe-card-copy/);
 assert.match(controller, /recipes\/\{recipeId\}\/clone/);
-assert.match(controller, /recipes\/\{recipeId\}\/copy/);
 assert.match(handler, /MODE_CLONE/);
-assert.match(handler, /MODE_COPY/);
 assert.match(handler, /PosCode = null/);
 
 console.log("silaRecipeCloneCopy.test.ts: ok");

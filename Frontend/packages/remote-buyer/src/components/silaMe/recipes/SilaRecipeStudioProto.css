@@ -860,31 +860,56 @@
 
 .rsp-card__body { padding: 1rem; }
 
-.rsp-card__tools {
+.rsp-card__title-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: 0.55rem;
+  align-items: flex-start;
+  gap: 0.5rem;
 }
 
-.rsp-card__swap {
+.rsp-card__title-row .rsp-card__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.rsp-icon-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.28rem 0.55rem;
-  border: 1px solid rgba(37, 99, 235, 0.22);
-  border-radius: 999px;
-  background: rgba(239, 246, 255, 0.92);
-  color: #1d4ed8;
-  font-size: 0.72rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  cursor: pointer;
+  gap: 0.28rem;
+  flex-shrink: 0;
 }
 
-.rsp-card__swap:hover {
-  background: #eff6ff;
-  border-color: rgba(37, 99, 235, 0.4);
+.rsp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-radius: 0.55rem;
+  background: rgba(239, 246, 255, 0.95);
+  color: #1d4ed8;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rsp-icon-btn:hover {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.45);
+  color: #1e40af;
+}
+
+.rsp-icon-actions--row .rsp-icon-btn,
+.rsp-icon-actions--compact .rsp-icon-btn,
+.rsp-icon-actions--drawer .rsp-icon-btn {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.rsp-compact__head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
 }
 
 .rsp-card__title {

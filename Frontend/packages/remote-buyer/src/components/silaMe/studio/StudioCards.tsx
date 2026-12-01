@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, BookOpen, Maximize2, Minimize2, MoreVertical, PanelLeftClose, Pin, PinOff, Plus, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Files, Maximize2, Minimize2, MoreVertical, PanelLeftClose, Pin, PinOff, Plus, Trash2, UtensilsCrossed } from "lucide-react";
 import { StudioDrawer } from "./StudioWorkspacePrimitives";
 
 export interface RecipeCardOverflowAction {
@@ -32,6 +32,7 @@ export interface RecipeCardProps {
   onView: () => void;
   onEdit?: () => void;
   onSwap?: () => void;
+  onClone?: () => void;
   overflowActions?: RecipeCardOverflowAction[];
   moreActions?: RecipeCardOverflowAction[];
   compact?: boolean;
@@ -73,6 +74,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
   onView,
   onEdit,
   onSwap,
+  onClone,
   overflowActions,
   moreActions,
   compact = false,
@@ -179,8 +181,27 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                 View
               </button>
               {onSwap && (
-                <button type="button" className="sila-studio-btn sila-studio-btn--sm" onClick={onSwap} data-testid="recipe-card-swap-ingredient" title="Swap Ingredient">
-                  <ArrowLeftRight size={14} aria-hidden /> Swap
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+                  onClick={onSwap}
+                  data-testid="recipe-card-swap-ingredient"
+                  title="Swap Ingredient"
+                  aria-label="Swap Ingredient"
+                >
+                  <ArrowLeftRight size={14} aria-hidden />
+                </button>
+              )}
+              {onClone && (
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+                  onClick={onClone}
+                  data-testid="recipe-card-clone"
+                  title="Clone Recipe"
+                  aria-label="Clone Recipe"
+                >
+                  <Files size={14} aria-hidden />
                 </button>
               )}
               {onEdit && (
@@ -240,12 +261,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
           {onSwap && (
             <button
               type="button"
-              className="sila-studio-btn sila-studio-btn--sm"
+              className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
               onClick={onSwap}
               data-testid="recipe-card-swap-ingredient"
               title="Swap Ingredient"
+              aria-label="Swap Ingredient"
             >
-              <ArrowLeftRight size={14} aria-hidden /> Swap Ingredient
+              <ArrowLeftRight size={14} aria-hidden />
+            </button>
+          )}
+          {onClone && (
+            <button
+              type="button"
+              className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+              onClick={onClone}
+              data-testid="recipe-card-clone"
+              title="Clone Recipe"
+              aria-label="Clone Recipe"
+            >
+              <Files size={14} aria-hidden />
             </button>
           )}
           {onEdit && (
