@@ -123,6 +123,9 @@ namespace Buyer.Infrastructure.Contracts.IRepository
         IInvoiceExtractionRepository InvoiceExtraction { get; }
         ISilaOcrConfigurationRepository SilaOcrConfiguration { get; }
         IRecipeSubstitutionProposalRepository RecipeSubstitutionProposal { get; }
+        IApprovedIngredientSubstitutionRepository ApprovedIngredientSubstitution { get; }
+        IIngredientSwapRecordRepository IngredientSwapRecord { get; }
+        ILocationIngredientSwapSettingsRepository LocationIngredientSwapSettings { get; }
         IStockCountPhotoRepository StockCountPhoto { get; }
         IInventoryEvidenceRepository InventoryEvidence { get; }
         ISilaUserPreferenceRepository SilaUserPreference { get; }

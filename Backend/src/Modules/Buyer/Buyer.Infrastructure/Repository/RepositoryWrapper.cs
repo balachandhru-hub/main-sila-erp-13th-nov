@@ -33,6 +33,9 @@ namespace Buyer.Infrastructure.Repository
         private IInvoiceExtractionRepository? _invoiceExtraction;
         private ISilaOcrConfigurationRepository? _silaOcrConfiguration;
         private IRecipeSubstitutionProposalRepository? _recipeSubstitutionProposal;
+        private IApprovedIngredientSubstitutionRepository? _approvedIngredientSubstitution;
+        private IIngredientSwapRecordRepository? _ingredientSwapRecord;
+        private ILocationIngredientSwapSettingsRepository? _locationIngredientSwapSettings;
         private IStockCountPhotoRepository? _stockCountPhoto;
         private IInventoryEvidenceRepository? _inventoryEvidence;
         private ISilaUserPreferenceRepository? _silaUserPreference;
@@ -1493,6 +1496,33 @@ namespace Buyer.Infrastructure.Repository
             {
                 _silaUserPreference ??= new SilaUserPreferenceRepository(_context);
                 return _silaUserPreference;
+            }
+        }
+
+        public IApprovedIngredientSubstitutionRepository ApprovedIngredientSubstitution
+        {
+            get
+            {
+                _approvedIngredientSubstitution ??= new ApprovedIngredientSubstitutionRepository(_context);
+                return _approvedIngredientSubstitution;
+            }
+        }
+
+        public IIngredientSwapRecordRepository IngredientSwapRecord
+        {
+            get
+            {
+                _ingredientSwapRecord ??= new IngredientSwapRecordRepository(_context);
+                return _ingredientSwapRecord;
+            }
+        }
+
+        public ILocationIngredientSwapSettingsRepository LocationIngredientSwapSettings
+        {
+            get
+            {
+                _locationIngredientSwapSettings ??= new LocationIngredientSwapSettingsRepository(_context);
+                return _locationIngredientSwapSettings;
             }
         }
 

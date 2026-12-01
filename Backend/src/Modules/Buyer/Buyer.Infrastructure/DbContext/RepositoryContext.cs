@@ -134,6 +134,9 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<InvoiceExtraction> InvoiceExtraction { get; set; }
         public DbSet<SilaOcrConfiguration> SilaOcrConfiguration { get; set; }
         public DbSet<RecipeSubstitutionProposal> RecipeSubstitutionProposal { get; set; }
+        public DbSet<ApprovedIngredientSubstitution> ApprovedIngredientSubstitution { get; set; }
+        public DbSet<IngredientSwapRecord> IngredientSwapRecord { get; set; }
+        public DbSet<LocationIngredientSwapSettings> LocationIngredientSwapSettings { get; set; }
         public DbSet<StockCountPhoto> StockCountPhoto { get; set; }
         public DbSet<InventoryEvidence> InventoryEvidence { get; set; }
         public DbSet<SilaUserPreference> SilaUserPreference { get; set; }
@@ -497,6 +500,15 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => new { a.BuyerId, a.ProposalNumber }).IsUnique();
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => new { a.BuyerId, a.OriginalMaterialId, a.ReplacementMaterialId });
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => new { a.BuyerId, a.ApprovalStatus });
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.SwapNumber }).IsUnique();
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.RecipeId });
+            _ = modelBuilder.Entity<LocationIngredientSwapSettings>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<LocationIngredientSwapSettings>().HasIndex(a => new { a.BuyerId, a.LocationId }).IsUnique();
             _ = modelBuilder.Entity<StockCountPhoto>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<InventoryEvidence>().HasIndex(a => new { a.BuyerId, a.ReferenceType, a.ReferenceId });
             _ = modelBuilder.Entity<SilaUserPreference>().HasIndex(a => new { a.BuyerId, a.UserId, a.Scope }).IsUnique();

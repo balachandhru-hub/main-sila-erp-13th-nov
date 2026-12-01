@@ -350,6 +350,42 @@ export const createRecipe = async (request: SilaRecipeWrite): Promise<string> =>
   }
 };
 
+export type SilaRecipeCloneMode = "CLONE" | "COPY";
+
+export interface SilaRecipeCloneRequest {
+  name?: string | null;
+  version?: number | null;
+}
+
+/**
+ * Creates a new DRAFT recipe from an existing one.
+ * CLONE keeps outlet menu prices; COPY clears outlet prices. Both clear POS bindings.
+ */
+export const cloneRecipe = async (
+  recipeId: string,
+  mode: SilaRecipeCloneMode = "CLONE",
+  request: SilaRecipeCloneRequest = {},
+): Promise<string> => {
+  const path = mode === "COPY" ? `${BASE}/recipes/${recipeId}/copy` : `${BASE}/recipes/${recipeId}/clone`;
+  try {
+    const response = await axiosInstance.post(path, {
+      mode,
+      name: request.name ?? null,
+      version: request.version ?? null,
+    });
+    const id = readSuccessId(response.data);
+    if (!id) {
+      throw new Error(`Recipe was ${mode === "COPY" ? "copied" : "cloned"} but the server did not return a persisted id.`);
+    }
+    return id;
+  } catch (error: unknown) {
+    throw new Error(readError(error, mode === "COPY" ? "Could not copy the recipe." : "Could not clone the recipe."));
+  }
+};
+
+export const copyRecipe = async (recipeId: string, request: SilaRecipeCloneRequest = {}): Promise<string> =>
+  cloneRecipe(recipeId, "COPY", request);
+
 /** Saves a recipe; an approved or rejected recipe becomes a new draft version (the active version keeps selling). */
 export const updateRecipe = async (recipeId: string, request: SilaRecipeWrite): Promise<void> => {
   try {

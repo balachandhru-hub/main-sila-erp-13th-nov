@@ -1,3 +1,4 @@
+using Buyer.Application.Features.Commands.CloneSilaRecipe;
 using Buyer.Application.Features.Commands.CreateSilaRecipe;
 using Buyer.Application.Features.Commands.DeactivateSilaRecipe;
 using Buyer.Application.Features.Commands.DeleteSilaInactiveRecipe;
@@ -133,6 +134,52 @@ namespace Buyer.API.Controllers
             });
             _logger.LogDebug($"Recipe updated. RecipeId: {recipeId}");
             return Ok(new SuccessResponseDto { Id = recipeId.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe saved." });
+        }
+
+        [HttpPost]
+        [Route("api/v1/buyer/sila/recipes/{recipeId}/clone")]
+        [ApiAuthorization(Name = "MANAGE_SILA_RECIPE")]
+        [SwaggerOperation("CloneSilaRecipe")]
+        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
+        public async Task<IActionResult> CloneRecipe([FromRoute] Guid recipeId, [FromBody] SilaRecipeCloneDto? request)
+        {
+            _logger.LogDebug($"Cloning recipe. RecipeId: {recipeId}");
+            SilaRecipeCloneDto body = request ?? new SilaRecipeCloneDto();
+            body.Mode = CloneSilaRecipeCommandHandler.MODE_CLONE;
+            Guid id = await _mediator.Send(new CloneSilaRecipeCommand
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                RecipeId = recipeId,
+                Mode = CloneSilaRecipeCommandHandler.MODE_CLONE,
+                Request = body
+            });
+            _logger.LogDebug($"Recipe cloned. SourceId: {recipeId}, NewId: {id}");
+            return Ok(new SuccessResponseDto { Id = id.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe cloned as a new draft." });
+        }
+
+        [HttpPost]
+        [Route("api/v1/buyer/sila/recipes/{recipeId}/copy")]
+        [ApiAuthorization(Name = "MANAGE_SILA_RECIPE")]
+        [SwaggerOperation("CopySilaRecipe")]
+        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
+        public async Task<IActionResult> CopyRecipe([FromRoute] Guid recipeId, [FromBody] SilaRecipeCloneDto? request)
+        {
+            _logger.LogDebug($"Copying recipe. RecipeId: {recipeId}");
+            SilaRecipeCloneDto body = request ?? new SilaRecipeCloneDto();
+            body.Mode = CloneSilaRecipeCommandHandler.MODE_COPY;
+            Guid id = await _mediator.Send(new CloneSilaRecipeCommand
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                RecipeId = recipeId,
+                Mode = CloneSilaRecipeCommandHandler.MODE_COPY,
+                Request = body
+            });
+            _logger.LogDebug($"Recipe copied. SourceId: {recipeId}, NewId: {id}");
+            return Ok(new SuccessResponseDto { Id = id.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe copied as a new draft." });
         }
 
         [HttpPost]

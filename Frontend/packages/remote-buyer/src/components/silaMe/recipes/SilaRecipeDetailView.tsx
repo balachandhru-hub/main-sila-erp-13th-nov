@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, DollarSign, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, DollarSign, Files, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
 import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
 import {
   approveRecipe,
+  cloneRecipe,
   deleteInactiveRecipe,
   deleteRecipeDraft,
   getRecipe,
@@ -51,6 +52,7 @@ import {
   StudioSubNavigation,
   type StudioSubNavItem,
 } from "../studio";
+import SilaSmartIngredientSwap from "./swap/SilaSmartIngredientSwap";
 import "./SilaRecipeStudio.css";
 
 interface SilaRecipeDetailViewProps {
@@ -59,9 +61,10 @@ interface SilaRecipeDetailViewProps {
   onBack: () => void;
   onEdit: (recipe: SilaRecipeDetail) => void;
   onChanged: () => void;
+  onOpenCreated?: (recipeId: string) => void;
 }
 
-type Busy = "submit" | "approve" | "reject" | "delete-draft" | "delete-inactive" | null;
+type Busy = "submit" | "approve" | "reject" | "delete-draft" | "delete-inactive" | "clone" | null;
 type DetailTabId =
   | "overview"
   | "ingredients"
@@ -78,6 +81,7 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
   onBack,
   onEdit,
   onChanged,
+  onOpenCreated,
 }) => {
   const [recipe, setRecipe] = useState<SilaRecipeDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,6 +92,7 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
   const [confirmDeleteInactive, setConfirmDeleteInactive] = useState(false);
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<DetailTabId>("overview");
+  const [swapMaterialId, setSwapMaterialId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,6 +130,23 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
       }
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "The action failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cloneCurrent = async () => {
+    if (!recipe || busy !== null) return;
+    setBusy("clone");
+    try {
+      const newId = await cloneRecipe(recipe.id, "CLONE", { version: recipe.viewVersion });
+      toastService.success("Recipe cloned as a new draft.");
+      onChanged();
+      if (onOpenCreated) {
+        onOpenCreated(newId);
+      }
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not clone the recipe.");
     } finally {
       setBusy(null);
     }
@@ -257,6 +279,18 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                 disabled={busy !== null}
               >
                 {needsRevision ? `Edit Recipe (Revision v${recipe.version + 1})` : "Edit Recipe"}
+              </button>
+            )}
+            {canManage && recipe.status !== "INACTIVE" && (
+              <button
+                type="button"
+                className="sila-studio-btn sila-studio-btn--secondary sila-studio-btn--icon"
+                onClick={cloneCurrent}
+                disabled={busy !== null}
+                data-testid="recipe-detail-clone"
+                aria-label={busy === "clone" ? "Cloning" : "Clone"}
+              >
+                <Files size={15} aria-hidden />
               </button>
             )}
             {submittable && (
@@ -417,6 +451,17 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                       ? "COST PENDING"
                       : formatCost(ingredient.cost, ingredient.currency || recipe.currency)}
                   </p>
+                  {canManage && ingredient.materialId && recipe.status !== "INACTIVE" && (
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+                      onClick={() => setSwapMaterialId(ingredient.materialId!)}
+                      data-testid="ingredient-row-swap"
+                      aria-label={`Swap ${ingredient.itemName}`}
+                    >
+                      <ArrowLeftRight size={14} aria-hidden />
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
@@ -730,6 +775,21 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
           {recipe.recipeCode}
         </p>
       </Modal>
+
+      {swapMaterialId && (
+        <SilaSmartIngredientSwap
+          recipeId={recipe.id}
+          recipeName={recipe.name}
+          initialMaterialId={swapMaterialId}
+          canManage={canManage}
+          onClose={() => setSwapMaterialId(null)}
+          onApplied={() => {
+            setSwapMaterialId(null);
+            load();
+            onChanged();
+          }}
+        />
+      )}
     </StudioShell>
   );
 };

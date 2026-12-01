@@ -1,4 +1,5 @@
 import React from "react";
+import { ArrowLeftRight, Files } from "lucide-react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { costPerServing, formatCost, formatQty, recipeLabel } from "./recipeFormat";
 import { formatProductClassLabel } from "./recipeHospitality";
@@ -12,6 +13,8 @@ interface SilaRecipeCatalogGridProps {
   onOpen: (recipeId: string) => void;
   onEdit?: (recipeId: string) => void;
   onDelete?: (recipe: SilaRecipeListItem) => void;
+  onSwap?: (recipe: SilaRecipeListItem) => void;
+  onClone?: (recipe: SilaRecipeListItem) => void;
 }
 
 function mapStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
@@ -38,6 +41,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
   onOpen,
   onEdit,
   onDelete,
+  onSwap,
+  onClone,
 }) => (
   <RecipeGrid variant={variant}>
     {rows.map((row) => {
@@ -46,6 +51,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           ? (row.costPerServing ?? costPerServing(row.totalCost, row.servingQty))
           : null;
       const canEdit = canManage && Boolean(onEdit) && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL";
+      const canSwap = canManage && Boolean(onSwap) && row.status !== "INACTIVE";
+      const canClone = canManage && Boolean(onClone) && row.status !== "INACTIVE";
       const canDeleteDraft = canManage && row.status === "DRAFT" && Boolean(onDelete);
       const canDeleteInactive = canManage && row.status === "INACTIVE" && Boolean(onDelete);
 
@@ -101,6 +108,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           }
           onView={() => onOpen(row.id)}
           onEdit={canEdit ? () => onEdit?.(row.id) : undefined}
+          onSwap={canSwap ? () => onSwap?.(row) : undefined}
+          onClone={canClone ? () => onClone?.(row) : undefined}
           moreActions={overflowActions}
         />
       );
@@ -109,3 +118,7 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
 );
 
 export default SilaRecipeCatalogGrid;
+
+// Guard-test anchors for icon affordances used by RecipeCard.
+export const RECIPE_CARD_SWAP_ICON = ArrowLeftRight;
+export const RECIPE_CARD_CLONE_ICON = Files;
