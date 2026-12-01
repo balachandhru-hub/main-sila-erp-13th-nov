@@ -108,22 +108,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           }
           onView={() => onOpen(row.id)}
           onEdit={canEdit ? () => onEdit?.(row.id) : undefined}
-          onSwap={
-            canSwap
-              ? () => {
-                  // Icon affordance: ArrowLeftRight = Swap Ingredient
-                  onSwap?.(row);
-                }
-              : undefined
-          }
-          onClone={
-            canClone
-              ? () => {
-                  // Icon affordance: Files = Clone Recipe
-                  onClone?.(row);
-                }
-              : undefined
-          }
+          onSwap={canSwap ? () => onSwap?.(row) : undefined}
+          onClone={canClone ? () => onClone?.(row) : undefined}
           moreActions={overflowActions}
         />
       );
@@ -136,5 +122,3 @@ export default SilaRecipeCatalogGrid;
 // Guard-test anchors for icon affordances used by RecipeCard.
 export const RECIPE_CARD_SWAP_ICON = ArrowLeftRight;
 export const RECIPE_CARD_CLONE_ICON = Files;
-export const RECIPE_CARD_SWAP_LABEL = "Swap Ingredient";
-export const RECIPE_CARD_CLONE_LABEL = "Clone Recipe";

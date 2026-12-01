@@ -14,8 +14,8 @@ const api = readFileSync(join(root, "../../../api/silaMe/silaIngredientSwapApi.t
 const canvas = read("SilaRecipeCanvas.tsx");
 const subDetail = readFileSync(join(root, "../substitutions/SilaSubstitutionDetailView.tsx"), "utf8");
 
-assert.match(catalog, /Swap Ingredient|RECIPE_CARD_SWAP_LABEL|ArrowLeftRight/);
 assert.match(catalog, /ArrowLeftRight/);
+assert.match(catalog, /recipe-card-swap-ingredient|RECIPE_CARD_SWAP_ICON|onSwap/);
 assert.match(detail, /ingredient-row-swap/);
 assert.match(detail, /SilaSmartIngredientSwap/);
 assert.match(recipes, /Bulk Ingredient Swap/);
@@ -32,7 +32,7 @@ assert.match(api, /\$\{root\}\/recommend/);
 assert.match(api, /\$\{root\}\/bulk/);
 assert.match(api, /confirmProactiveSwap/);
 assert.match(api, /\/api\/v1\/buyer\/sila\/ingredient-swap/);
-assert.match(canvas, /Swap/);
+assert.match(canvas, /recipe-canvas-swap|ArrowLeftRight/);
 assert.match(subDetail, /Yes, Swap & Submit for Approval/);
 
 console.log("silaSmartIngredientSwap.test.ts: ok");

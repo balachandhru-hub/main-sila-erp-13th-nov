@@ -610,8 +610,7 @@ const RspSwapCloneIcons: React.FC<{
         <button
           type="button"
           className="rsp-icon-btn"
-          title="Swap Ingredient"
-          aria-label={`Swap ingredient on ${row.name}`}
+          aria-label={`Swap on ${row.name}`}
           data-testid="recipe-card-swap-ingredient"
           onClick={stopClick(() => onSwap?.(row))}
         >
@@ -622,7 +621,6 @@ const RspSwapCloneIcons: React.FC<{
         <button
           type="button"
           className="rsp-icon-btn"
-          title="Clone Recipe"
           aria-label={`Clone ${row.name}`}
           data-testid="recipe-card-clone"
           onClick={stopClick(() => onClone?.(row))}

@@ -734,3 +734,10 @@
   background: #eaf4fc;
   color: #0085c8;
 }
+
+.sila-btn--icon {
+  width: 2rem;
+  min-width: 2rem;
+  padding-inline: 0;
+  justify-content: center;
+}

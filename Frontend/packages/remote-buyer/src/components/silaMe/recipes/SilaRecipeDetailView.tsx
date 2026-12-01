@@ -288,8 +288,7 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                 onClick={cloneCurrent}
                 disabled={busy !== null}
                 data-testid="recipe-detail-clone"
-                title={busy === "clone" ? "Cloning..." : "Clone Recipe"}
-                aria-label={busy === "clone" ? "Cloning recipe" : "Clone Recipe"}
+                aria-label={busy === "clone" ? "Cloning" : "Clone"}
               >
                 <Files size={15} aria-hidden />
               </button>
@@ -458,7 +457,6 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                       className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
                       onClick={() => setSwapMaterialId(ingredient.materialId!)}
                       data-testid="ingredient-row-swap"
-                      title="Swap Ingredient"
                       aria-label={`Swap ${ingredient.itemName}`}
                     >
                       <ArrowLeftRight size={14} aria-hidden />

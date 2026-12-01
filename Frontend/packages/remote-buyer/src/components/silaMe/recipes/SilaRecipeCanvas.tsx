@@ -158,8 +158,15 @@ const SortableRow: React.FC<SortableRowProps> = ({
           </>
         )}
         {line.material && (
-          <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" disabled={locked} onClick={() => onReplace(line.key)} title="Swap ingredient">
-            <ArrowLeftRight size={14} aria-hidden /> Swap
+          <button
+            type="button"
+            className="sila-btn sila-btn--ghost sila-btn--sm sila-btn--icon"
+            disabled={locked}
+            onClick={() => onReplace(line.key)}
+            aria-label={`Swap ${code}`}
+            data-testid="recipe-canvas-swap"
+          >
+            <ArrowLeftRight size={14} aria-hidden />
           </button>
         )}
         <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" disabled={locked} onClick={() => onDuplicate(line.key)}>Duplicate</button>

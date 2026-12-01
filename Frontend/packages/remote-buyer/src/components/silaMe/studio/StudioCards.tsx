@@ -186,8 +186,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                   className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
                   onClick={onSwap}
                   data-testid="recipe-card-swap-ingredient"
-                  title="Swap Ingredient"
-                  aria-label="Swap Ingredient"
+                  aria-label="Swap"
                 >
                   <ArrowLeftRight size={14} aria-hidden />
                 </button>
@@ -198,8 +197,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                   className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
                   onClick={onClone}
                   data-testid="recipe-card-clone"
-                  title="Clone Recipe"
-                  aria-label="Clone Recipe"
+                  aria-label="Clone"
                 >
                   <Files size={14} aria-hidden />
                 </button>
@@ -264,8 +262,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
               className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
               onClick={onSwap}
               data-testid="recipe-card-swap-ingredient"
-              title="Swap Ingredient"
-              aria-label="Swap Ingredient"
+              aria-label="Swap"
             >
               <ArrowLeftRight size={14} aria-hidden />
             </button>
@@ -276,8 +273,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
               className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
               onClick={onClone}
               data-testid="recipe-card-clone"
-              title="Clone Recipe"
-              aria-label="Clone Recipe"
+              aria-label="Clone"
             >
               <Files size={14} aria-hidden />
             </button>
