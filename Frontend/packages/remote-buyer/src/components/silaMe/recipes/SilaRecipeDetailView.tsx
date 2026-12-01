@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowLeftRight, DollarSign, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Copy, DollarSign, Files, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
 import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
 import {
   approveRecipe,
+  cloneRecipe,
   deleteInactiveRecipe,
   deleteRecipeDraft,
   getRecipe,
   rejectRecipe,
   submitRecipe,
+  type SilaRecipeCloneMode,
   type SilaRecipeDetail,
 } from "../../../api/silaMe/silaRecipeApi";
 import { formatDateTime } from "../../cart/lineFormat";
@@ -60,9 +62,10 @@ interface SilaRecipeDetailViewProps {
   onBack: () => void;
   onEdit: (recipe: SilaRecipeDetail) => void;
   onChanged: () => void;
+  onOpenCreated?: (recipeId: string) => void;
 }
 
-type Busy = "submit" | "approve" | "reject" | "delete-draft" | "delete-inactive" | null;
+type Busy = "submit" | "approve" | "reject" | "delete-draft" | "delete-inactive" | "clone" | "copy" | null;
 type DetailTabId =
   | "overview"
   | "ingredients"
@@ -79,6 +82,7 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
   onBack,
   onEdit,
   onChanged,
+  onOpenCreated,
 }) => {
   const [recipe, setRecipe] = useState<SilaRecipeDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -127,6 +131,23 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
       }
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "The action failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const duplicate = async (mode: SilaRecipeCloneMode) => {
+    if (!recipe || busy !== null) return;
+    setBusy(mode === "COPY" ? "copy" : "clone");
+    try {
+      const newId = await cloneRecipe(recipe.id, mode, { version: recipe.viewVersion });
+      toastService.success(mode === "COPY" ? "Recipe copied as a new draft." : "Recipe cloned as a new draft.");
+      onChanged();
+      if (onOpenCreated) {
+        onOpenCreated(newId);
+      }
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : mode === "COPY" ? "Could not copy the recipe." : "Could not clone the recipe.");
     } finally {
       setBusy(null);
     }
@@ -260,6 +281,30 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
               >
                 {needsRevision ? `Edit Recipe (Revision v${recipe.version + 1})` : "Edit Recipe"}
               </button>
+            )}
+            {canManage && recipe.status !== "INACTIVE" && (
+              <>
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--secondary"
+                  onClick={() => duplicate("CLONE")}
+                  disabled={busy !== null}
+                  data-testid="recipe-detail-clone"
+                  title="Create a new draft with the same ingredients and outlet prices (POS cleared)"
+                >
+                  <Files size={14} aria-hidden /> {busy === "clone" ? "Cloning..." : "Clone Recipe"}
+                </button>
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--secondary"
+                  onClick={() => duplicate("COPY")}
+                  disabled={busy !== null}
+                  data-testid="recipe-detail-copy"
+                  title="Create a new draft with the same ingredients (outlet prices cleared)"
+                >
+                  <Copy size={14} aria-hidden /> {busy === "copy" ? "Copying..." : "Copy Recipe"}
+                </button>
+              </>
             )}
             {submittable && (
               <button

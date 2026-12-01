@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Copy, Files } from "lucide-react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { costPerServing, formatCost, formatQty, recipeLabel } from "./recipeFormat";
 import { formatProductClassLabel } from "./recipeHospitality";
@@ -14,6 +14,8 @@ interface SilaRecipeCatalogGridProps {
   onEdit?: (recipeId: string) => void;
   onDelete?: (recipe: SilaRecipeListItem) => void;
   onSwap?: (recipe: SilaRecipeListItem) => void;
+  onClone?: (recipe: SilaRecipeListItem) => void;
+  onCopy?: (recipe: SilaRecipeListItem) => void;
 }
 
 function mapStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
@@ -41,6 +43,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
   onEdit,
   onDelete,
   onSwap,
+  onClone,
+  onCopy,
 }) => (
   <RecipeGrid variant={variant}>
     {rows.map((row) => {
@@ -50,6 +54,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           : null;
       const canEdit = canManage && Boolean(onEdit) && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL";
       const canSwap = canManage && Boolean(onSwap) && row.status !== "INACTIVE";
+      const canClone = canManage && Boolean(onClone) && row.status !== "INACTIVE";
+      const canCopy = canManage && Boolean(onCopy) && row.status !== "INACTIVE";
       const canDeleteDraft = canManage && row.status === "DRAFT" && Boolean(onDelete);
       const canDeleteInactive = canManage && row.status === "INACTIVE" && Boolean(onDelete);
 
@@ -68,6 +74,24 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           icon: <ArrowLeftRight size={13} aria-hidden />,
           testId: "recipe-card-swap-ingredient",
           onClick: () => onSwap?.(row),
+        });
+      }
+      if (canClone) {
+        overflowActions.push({
+          id: "clone-recipe",
+          label: "Clone Recipe",
+          icon: <Files size={13} aria-hidden />,
+          testId: "recipe-card-clone",
+          onClick: () => onClone?.(row),
+        });
+      }
+      if (canCopy) {
+        overflowActions.push({
+          id: "copy-recipe",
+          label: "Copy Recipe",
+          icon: <Copy size={13} aria-hidden />,
+          testId: "recipe-card-copy",
+          onClick: () => onCopy?.(row),
         });
       }
       if (canDeleteDraft) {

@@ -6,6 +6,7 @@ import {
   ChefHat,
   ChevronDown,
   ChevronRight,
+  Copy,
   Eye,
   Filter,
   Grid3x3,
@@ -18,6 +19,7 @@ import {
   TrendingUp,
   Trash2,
   ArrowLeftRight,
+  Files,
   X,
 } from "lucide-react";
 import { getRecipe } from "../../../api/silaMe/silaRecipeApi";
@@ -567,6 +569,8 @@ interface RspCatalogProps {
   onEdit: (row: SilaRecipeListItem) => void;
   onDelete: (row: SilaRecipeListItem) => void;
   onSwap?: (row: SilaRecipeListItem) => void;
+  onClone?: (row: SilaRecipeListItem) => void;
+  onCopy?: (row: SilaRecipeListItem) => void;
 }
 
 const canEditRow = (row: SilaRecipeListItem, canManage: boolean) =>
@@ -590,6 +594,8 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
   onEdit,
   onDelete,
   onSwap,
+  onClone,
+  onCopy,
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
@@ -598,6 +604,7 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
     action();
   };
   const canSwap = Boolean(onSwap) && canManage && row.status !== "INACTIVE";
+  const canDuplicate = canManage && row.status !== "INACTIVE" && (Boolean(onClone) || Boolean(onCopy));
   return (
     <article
       className="rsp-glass rsp-card"
@@ -634,6 +641,30 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
               <ArrowLeftRight size={14} aria-hidden="true" />
             </button>
           ) : null}
+          {canDuplicate && onClone ? (
+            <button
+              type="button"
+              className="rsp-quick-btn"
+              title="Clone Recipe"
+              aria-label={`Clone ${row.name}`}
+              data-testid="recipe-card-clone"
+              onClick={stop(() => onClone(row))}
+            >
+              <Files size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          {canDuplicate && onCopy ? (
+            <button
+              type="button"
+              className="rsp-quick-btn"
+              title="Copy Recipe"
+              aria-label={`Copy ${row.name}`}
+              data-testid="recipe-card-copy"
+              onClick={stop(() => onCopy(row))}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          ) : null}
           {canDeleteRow(row, canManage) ? (
             <button
               type="button"
@@ -659,16 +690,42 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
             </React.Fragment>
           ))}
         </p>
-        {canSwap ? (
-          <button
-            type="button"
-            className="rsp-card__swap"
-            title="Swap Ingredient"
-            data-testid="recipe-card-swap-ingredient-label"
-            onClick={stop(() => onSwap?.(row))}
-          >
-            <ArrowLeftRight size={12} aria-hidden="true" /> Swap Ingredient
-          </button>
+        {canSwap || canDuplicate ? (
+          <div className="rsp-card__tools">
+            {canSwap ? (
+              <button
+                type="button"
+                className="rsp-card__swap"
+                title="Swap Ingredient"
+                data-testid="recipe-card-swap-ingredient-label"
+                onClick={stop(() => onSwap?.(row))}
+              >
+                <ArrowLeftRight size={12} aria-hidden="true" /> Swap Ingredient
+              </button>
+            ) : null}
+            {onClone ? (
+              <button
+                type="button"
+                className="rsp-card__swap"
+                title="Clone Recipe (keeps outlet prices)"
+                data-testid="recipe-card-clone-label"
+                onClick={stop(() => onClone(row))}
+              >
+                <Files size={12} aria-hidden="true" /> Clone Recipe
+              </button>
+            ) : null}
+            {onCopy ? (
+              <button
+                type="button"
+                className="rsp-card__swap"
+                title="Copy Recipe (clears outlet prices)"
+                data-testid="recipe-card-copy-label"
+                onClick={stop(() => onCopy(row))}
+              >
+                <Copy size={12} aria-hidden="true" /> Copy Recipe
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <div className="rsp-card__foot">
@@ -784,16 +841,16 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem; onOpen: (row: SilaReci
 };
 
 export const RspCatalog: React.FC<RspCatalogProps> = (props) => {
-  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap } = props;
+  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap, onClone, onCopy } = props;
   return (
     <div className={cx("rsp-grid", viewMode === "compact" && "rsp-grid--compact", viewMode === "list" && "rsp-grid--list")} role="list" data-testid="recipe-catalog">
       {rows.map((row) =>
         viewMode === "list" ? (
-          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} />
+          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onClone={onClone} onCopy={onCopy} />
         ) : viewMode === "compact" ? (
           <RspCompactCard key={row.id} row={row} onOpen={onOpen} />
         ) : (
-          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} />
+          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onClone={onClone} onCopy={onCopy} />
         ),
       )}
     </div>
@@ -847,10 +904,12 @@ interface RspQuickViewProps {
   onClose: () => void;
   onOpenFull: (row: SilaRecipeListItem) => void;
   onEdit: (row: SilaRecipeListItem) => void;
+  onClone?: (row: SilaRecipeListItem) => void;
+  onCopy?: (row: SilaRecipeListItem) => void;
   onOpenPos?: () => void;
 }
 
-export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onClose, onOpenFull, onEdit, onOpenPos }) => {
+export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onClose, onOpenFull, onEdit, onClone, onCopy, onOpenPos }) => {
   const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [visible, setVisible] = useState(false);
@@ -999,6 +1058,16 @@ export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onCl
             <ArrowUpRight size={13} aria-hidden="true" /> Open full recipe
           </button>
           <div className="rsp-drawer__head-right">
+            {canManage && row.status !== "INACTIVE" && onClone ? (
+              <button type="button" className="rsp-btn rsp-btn--glass" onClick={() => onClone(row)} data-testid="recipe-quick-view-clone">
+                <Files size={13} aria-hidden="true" /> Clone
+              </button>
+            ) : null}
+            {canManage && row.status !== "INACTIVE" && onCopy ? (
+              <button type="button" className="rsp-btn rsp-btn--glass" onClick={() => onCopy(row)} data-testid="recipe-quick-view-copy">
+                <Copy size={13} aria-hidden="true" /> Copy
+              </button>
+            ) : null}
             {canEditRow(row, canManage) ? (
               <button type="button" className="rsp-btn rsp-btn--primary" onClick={() => onEdit(row)}>
                 <Pencil size={13} aria-hidden="true" /> Edit recipe

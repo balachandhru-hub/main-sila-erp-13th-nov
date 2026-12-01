@@ -3,9 +3,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { BookOpen, FileSpreadsheet, LayoutGrid, Plus, Sparkles } from "lucide-react";
 import { EmptyState, Loader, Modal, toastService } from "@vosox/shared-ui";
 import {
+  cloneRecipe,
   deleteInactiveRecipe,
   deleteRecipeDraft,
   getRecipes,
+  type SilaRecipeCloneMode,
   type SilaRecipeListItem,
 } from "../../../api/silaMe/silaRecipeApi";
 import {
@@ -155,6 +157,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   );
   const [swapRecipe, setSwapRecipe] = useState<SilaRecipeListItem | null>(null);
   const [studioTool, setStudioTool] = useState<"bulk-swap" | "rules" | "intelligence" | "history" | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const culinaryFlags = aiStatus?.featureFlags ?? DEFAULT_CULINARY_FEATURE_FLAGS;
   const effectiveRoute = useMemo(() => {
@@ -312,6 +315,30 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     navigate(silaRecipeEditPath(id));
   };
 
+  const duplicateRecipe = async (row: SilaRecipeListItem, mode: SilaRecipeCloneMode) => {
+    if (!canManage) {
+      toastService.error("You do not have permission to create or edit recipes.");
+      return;
+    }
+    if (row.status === "INACTIVE") {
+      toastService.error("Inactive recipes cannot be cloned or copied.");
+      return;
+    }
+    if (duplicatingId) return;
+    setDuplicatingId(row.id);
+    try {
+      const newId = await cloneRecipe(row.id, mode);
+      toastService.success(mode === "COPY" ? "Recipe copied as a new draft." : "Recipe cloned as a new draft.");
+      setQuickRow(null);
+      await load();
+      goEdit(newId);
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : mode === "COPY" ? "Could not copy the recipe." : "Could not clone the recipe.");
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
   const setMode = (mode: CatalogViewOption) => {
     setViewMode(mode);
     saveStudioViewMode(mode);
@@ -453,6 +480,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         onBack={goCatalog}
         onEdit={(recipe) => goEdit(recipe.id)}
         onChanged={load}
+        onOpenCreated={(id) => goEdit(id)}
       />
     );
   }
@@ -876,6 +904,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 onEdit={(row) => goEdit(row.id)}
                 onDelete={setDeleteTarget}
                 onSwap={canManage ? setSwapRecipe : undefined}
+                onClone={canManage ? (row) => duplicateRecipe(row, "CLONE") : undefined}
+                onCopy={canManage ? (row) => duplicateRecipe(row, "COPY") : undefined}
               />
               <RspFooter
                 shown={sortedRows.length}
@@ -901,6 +931,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           setQuickRow(null);
           goEdit(row.id);
         }}
+        onClone={canManage ? (row) => duplicateRecipe(row, "CLONE") : undefined}
+        onCopy={canManage ? (row) => duplicateRecipe(row, "COPY") : undefined}
         onOpenPos={() => {
           setQuickRow(null);
           openPosPanel("failed-pos");

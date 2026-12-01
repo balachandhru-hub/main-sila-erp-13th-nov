@@ -860,11 +860,17 @@
 
 .rsp-card__body { padding: 1rem; }
 
+.rsp-card__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
 .rsp-card__swap {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  margin-top: 0.55rem;
   padding: 0.28rem 0.55rem;
   border: 1px solid rgba(37, 99, 235, 0.22);
   border-radius: 999px;
