@@ -37,7 +37,8 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterialFacets
             IQueryable<MaterialEntity> baseQuery = SilaMaterialQueryFilters.Base(
                 _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
 
-            int total = await SilaMaterialQueryFilters.ByClass(baseQuery, request.ProductCategory, request.ProductType, request.MaterialGroup)
+            IQueryable<MaterialEntity> filtered = SilaMaterialQueryFilters.ByClass(baseQuery, request.ProductCategory, request.ProductType, request.MaterialGroup, request.Advanced);
+            int total = await SilaMaterialQueryFilters.Advanced(filtered, _repository, buyer.Id, request.Advanced)
                 .CountAsync(cancellationToken);
 
             List<SilaMaterialFacetValueDto> categories = (await baseQuery
@@ -66,11 +67,11 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterialFacets
             List<SilaMaterialFacetValueDto> groups = (await baseQuery
                 .Where(x => x.MaterialGroup != null && x.MaterialGroup != "")
                 .GroupBy(x => x.MaterialGroup)
-                .Select(g => new { Value = g.Key, Description = g.Max(x => x.MaterialGroupDescription), Count = g.Count() })
+                .Select(g => new { Value = g.Key, Description = g.Max(x => x.MaterialGroupDescription), Sample = g.Max(x => x.Description), Count = g.Count() })
                 .OrderByDescending(x => x.Count)
                 .Take(MAX_GROUPS)
                 .ToListAsync(cancellationToken))
-                .Select(x => new SilaMaterialFacetValueDto { Value = x.Value, Description = x.Description, Count = x.Count })
+                .Select(x => new SilaMaterialFacetValueDto { Value = x.Value, Description = x.Description, Count = x.Count, Sample = x.Sample })
                 .ToList();
 
             return new SilaMaterialFacetsDto { Total = total, Categories = categories, Types = types, Groups = groups };

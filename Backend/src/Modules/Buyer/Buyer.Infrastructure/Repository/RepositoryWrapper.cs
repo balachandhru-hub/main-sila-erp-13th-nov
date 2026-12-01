@@ -34,6 +34,8 @@ namespace Buyer.Infrastructure.Repository
         private ISilaOcrConfigurationRepository? _silaOcrConfiguration;
         private IRecipeSubstitutionProposalRepository? _recipeSubstitutionProposal;
         private IStockCountPhotoRepository? _stockCountPhoto;
+        private IInventoryEvidenceRepository? _inventoryEvidence;
+        private ISilaUserPreferenceRepository? _silaUserPreference;
         private ISilaDocumentSequenceRepository? _silaDocumentSequence;
         private IMaterialUomConversionRepository? _materialUomConversion;
         private IInventoryLocationRepository? _inventoryLocation;
@@ -1473,6 +1475,24 @@ namespace Buyer.Infrastructure.Repository
             {
                 _recipeSubstitutionProposal ??= new RecipeSubstitutionProposalRepository(_context);
                 return _recipeSubstitutionProposal;
+            }
+        }
+
+        public IInventoryEvidenceRepository InventoryEvidence
+        {
+            get
+            {
+                _inventoryEvidence ??= new InventoryEvidenceRepository(_context);
+                return _inventoryEvidence;
+            }
+        }
+
+        public ISilaUserPreferenceRepository SilaUserPreference
+        {
+            get
+            {
+                _silaUserPreference ??= new SilaUserPreferenceRepository(_context);
+                return _silaUserPreference;
             }
         }
 

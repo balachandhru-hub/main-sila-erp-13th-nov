@@ -19,6 +19,7 @@ import {
   Truck,
   Wallet,
   BarChart3,
+  FileBarChart,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -41,6 +42,7 @@ import SilaAlerts from "../stockCount/SilaAlerts";
 import SilaShortageReport from "../control/SilaShortageReport";
 import SilaPhysicalInventoryRequests from "../control/SilaPhysicalInventoryRequests";
 import SilaRecommendations from "../purchasing/SilaRecommendations";
+import SilaInventoryReports from "./SilaInventoryReports";
 import "../silaMeTheme.css";
 import "../recipes/SilaRecipes.css";
 import "../pos/SilaPosStudio.css";
@@ -60,7 +62,8 @@ export type InventoryStudioTab =
   | "shortage-report"
   | "physical-inventory"
   | "alerts"
-  | "recommendations";
+  | "recommendations"
+  | "reports";
 
 const TAB_FROM_NAV: Record<string, InventoryStudioTab> = {
   silaInventoryStudio: "overview",
@@ -76,12 +79,13 @@ const TAB_FROM_NAV: Record<string, InventoryStudioTab> = {
   silaPhysicalInventory: "physical-inventory",
   silaAlerts: "alerts",
   silaRecommendations: "recommendations",
+  silaInventoryReports: "reports",
 };
 
 export const inventoryStudioTabFromNav = (navKey: string): InventoryStudioTab =>
   TAB_FROM_NAV[navKey] ?? "overview";
 
-type InventoryStudioGroupKey = "overview" | "stock" | "movements" | "control" | "insights";
+type InventoryStudioGroupKey = "overview" | "stock" | "movements" | "control" | "insights" | "reports";
 
 const TAB_META: Record<InventoryStudioTab, { label: string; hint: string; icon: LucideIcon }> = {
   overview: { label: "Overview", hint: "Everything that needs attention", icon: LayoutGrid },
@@ -97,6 +101,7 @@ const TAB_META: Record<InventoryStudioTab, { label: string; hint: string; icon: 
   "physical-inventory": { label: "Physical Inventory", hint: "Request and schedule physical inventory documents", icon: ClipboardList },
   alerts: { label: "Alerts", hint: "Low stock, expiry and variance alerts", icon: Bell },
   recommendations: { label: "Recommendations", hint: "AI replenishment and purchasing suggestions", icon: Sparkles },
+  reports: { label: "Reports", hint: "Mandatory inventory reports and custom reports with Excel export", icon: FileBarChart },
 };
 
 const GROUPS: { key: InventoryStudioGroupKey; label: string; hint: string; icon: LucideIcon; tabs: InventoryStudioTab[] }[] = [
@@ -111,6 +116,7 @@ const GROUPS: { key: InventoryStudioGroupKey; label: string; hint: string; icon:
     tabs: ["stock-counts", "enquiries", "shortage-report", "physical-inventory", "alerts"],
   },
   { key: "insights", label: "Recommendations", hint: "AI replenishment", icon: Sparkles, tabs: ["recommendations"] },
+  { key: "reports", label: "Reports", hint: "Mandatory and custom reports", icon: FileBarChart, tabs: ["reports"] },
 ];
 
 const groupOfTab = (tab: InventoryStudioTab): InventoryStudioGroupKey =>
@@ -158,6 +164,7 @@ const SilaInventoryStudio: React.FC<SilaInventoryStudioProps> = ({
     if (can.approveCount) keys.push("shortage-report");
     keys.push("physical-inventory", "alerts");
     if (showRecommendations) keys.push("recommendations");
+    keys.push("reports");
     return keys.map((key) => ({ key, label: TAB_META[key].label }));
   }, [can.approveCount, can.postAdjustment, can.postGoodsIssue, showRecommendations]);
 
@@ -477,6 +484,7 @@ const SilaInventoryStudio: React.FC<SilaInventoryStudioProps> = ({
             }}
           />
         )}
+        {tab === "reports" && <SilaInventoryReports />}
         {tab === "recommendations" && showRecommendations && (
           <SilaRecommendations readOnly={readOnlyRecommendations} />
         )}

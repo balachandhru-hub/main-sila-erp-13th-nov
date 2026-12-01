@@ -23,7 +23,7 @@ assert.match(inventory, /First page/);
 assert.match(inventory, /Last page/);
 assert.match(inventory, /Page number/);
 assert.match(inventory, /localStorage/, "the chosen view is remembered");
-assert.match(inventory, /getMaterialFacets/);
+assert.match(inventory, /getMaterialCount/);
 
 const list = read("SilaMaterialList.tsx");
 assert.match(list, /lic-icon-btn/);

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
-import { Barcode, ChevronDown, ChevronRight, MapPin, Package, Pencil, Tag } from "lucide-react";
+import { Barcode, ChevronDown, ChevronRight, MapPin, Pencil, Tag } from "lucide-react";
 import type { SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
+import MaterialThumb from "../shared/MaterialThumb";
+import { codeWithDescription } from "./silaMaterialLabel";
 import { codeLabel, formatPrice, priceStatusLabel, priceStatusTone, productTypeLabel } from "../materials/materialFormat";
 
 export type MaterialView = "table" | "cards" | "compact";
@@ -22,13 +24,7 @@ const PILL_TONE: Record<string, string> = { success: "green", warning: "amber", 
 
 const pillTone = (status: string | null | undefined): string => PILL_TONE[priceStatusTone(status)] ?? "slate";
 
-/** "0203 · Spirits": the code with its description, or either one alone. */
-export const codeWithDescription = (code?: string | null, description?: string | null): string => {
-  const value = code?.trim();
-  const text = description?.trim();
-  if (value && text && text.toLowerCase() !== value.toLowerCase()) return `${value} · ${text}`;
-  return value || text || "—";
-};
+export { codeWithDescription };
 
 const typeText = (material: SilaMaterial): string =>
   material.productTypeDescription
@@ -80,9 +76,9 @@ const RowActions: React.FC<{ material: SilaMaterial } & MaterialListActions> = (
   </span>
 );
 
-const ItemCell: React.FC<{ material: SilaMaterial }> = ({ material }) => (
+const ItemCell: React.FC<{ material: SilaMaterial; size?: number }> = ({ material, size = 42 }) => (
   <span className="lic-ledger__item">
-    <span className="lic-class-ico"><Package size={15} aria-hidden /></span>
+    <MaterialThumb description={material.description} groupDescription={material.materialGroupDescription} size={size} />
     <span>
       <strong>{material.description || material.materialCode}</strong>
       <small className="lic-mono">{material.materialCode} · {material.baseUom}</small>
@@ -230,7 +226,7 @@ const CardsView: React.FC<MaterialListProps> = (props) => (
     {props.materials.map((material) => (
       <article key={material.id} className="lic-card lic-mm-card">
         <header>
-          <ItemCell material={material} />
+          <ItemCell material={material} size={64} />
           <StatusPill material={material} />
         </header>
         <ClassLines material={material} />

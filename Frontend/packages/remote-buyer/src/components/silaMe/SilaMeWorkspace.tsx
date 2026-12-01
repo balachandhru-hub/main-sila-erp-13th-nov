@@ -183,6 +183,7 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaStockHealth":
       case "silaRecipeAvailability":
       case "silaInventoryAnalytics":
+      case "silaInventoryReports":
       case "silaTransfers":
       case "silaGoodsIssue":
       case "silaAdjustments":

@@ -102,6 +102,7 @@ export default defineConfig(({ command, mode }) => {
       // Dev stays same-origin so the access_token cookie is not dropped as third-party.
       // The API sets Domain=.chervicaon.com; strip that so the cookie belongs to localhost.
       proxy: command === 'serve' ? {
+        ...(env.VITE_LOCAL_IDENTITY_API ? { '/api/v1/identity': proxyTo(env.VITE_LOCAL_IDENTITY_API.replace(/\/$/, '')) } : {}),
         '/api/v1/buyer': proxyTo(buyerApi),
         '/api': proxyTo(otherApi),
         '/buyermessageHub': { ...proxyTo(otherApi), ws: true },

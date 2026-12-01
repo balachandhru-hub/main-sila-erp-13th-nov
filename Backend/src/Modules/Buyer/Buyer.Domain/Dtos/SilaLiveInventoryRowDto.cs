@@ -22,6 +22,7 @@ namespace Buyer.Domain.Dtos
         /// <summary>Last ledger movement at the scoped location (or newest across locations).</summary>
         public DateTime? LastMovementOn { get; set; }
         public string? MaterialGroup { get; set; }
+        public string? MaterialGroupDescription { get; set; }
         /// <summary>BEVERAGE | FOOD | MINIBAR | TOBACCO | GENERAL, derived from the Item Master and the location.</summary>
         public string ProductClass { get; set; } = "GENERAL";
         public string? Barcode { get; set; }

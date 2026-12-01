@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { productTypeLabel } from "../materials/materialFormat";
-import { codeWithDescription } from "./SilaMaterialList";
+import { codeWithDescription } from "./silaMaterialLabel";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(join(dir, rel), "utf8");
@@ -18,10 +18,12 @@ assert.match(api, /productType\?: string \| null/);
 
 const inventory = read("SilaMaterialInventory.tsx");
 const list = read("SilaMaterialList.tsx");
-assert.match(inventory, /Product category/);
+const advanced = read("materialFlexiSchema.ts");
+assert.match(advanced, /Material Category/);
 assert.doesNotMatch(inventory, /filled from FIVE S4/);
-assert.match(inventory, /Product type/);
-assert.match(inventory, /Material group/);
+assert.match(advanced, /Product Type/);
+assert.match(inventory, /Flexi Filter/);
+assert.match(advanced, /Material Group/);
 assert.match(list, /productTypeLabel\(material\.productType\)/);
 assert.match(list, /codeWithDescription\(material\.materialGroup, material\.materialGroupDescription\)/);
 assert.match(list, /codeWithDescription\(material\.productCategory, material\.productCategoryDescription\)/);

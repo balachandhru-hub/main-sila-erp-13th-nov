@@ -1,0 +1,105 @@
+.scc {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #cfe0ff;
+  border-radius: 1rem;
+  background: linear-gradient(180deg, #f5f9ff, #fff);
+}
+
+.scc__title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.scc__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.scc__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.scc__stepper button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  border: 1px solid #bcd0f2;
+  border-radius: 0.9rem;
+  background: #fff;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+
+.scc__stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.scc__num,
+.scc__stepper input {
+  min-width: 4rem;
+  width: 5rem;
+  height: 2.8rem;
+  border: 1px solid #d5e0f3;
+  border-radius: 0.9rem;
+  background: #fff;
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 2.8rem;
+  color: #0f172a;
+}
+
+.scc__stepper input {
+  line-height: normal;
+}
+
+.scc__sum {
+  display: grid;
+  text-align: right;
+}
+
+.scc__sum small {
+  color: #64748b;
+}
+
+.scc__sum .is-pos {
+  color: #15803d;
+}
+
+.scc__sum .is-neg {
+  color: #b91c1c;
+}
+
+.scc__open {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.scc__open label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.scc__open input[type="range"] {
+  width: 100%;
+}
+
+.scc__open small {
+  color: #64748b;
+}

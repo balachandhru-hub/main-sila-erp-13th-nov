@@ -18,6 +18,7 @@ export const SILA_ME_NAV_PATHS = {
   silaStockHealth: "sila-stock-health",
   silaRecipeAvailability: "sila-recipe-availability",
   silaInventoryAnalytics: "sila-inventory-analytics",
+  silaInventoryReports: "sila-inventory-reports",
   silaTransfers: "sila-transfers",
   silaGoodsIssue: "sila-goods-issue",
   silaAdjustments: "sila-adjustments",
@@ -114,6 +115,7 @@ export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabiliti
         { key: "silaTransactions", label: "Inventory Transactions" },
         // Stock health, transfers, counts, alerts, etc. live inside Inventory Studio.
         { key: "silaInventoryStudio", label: "Inventory Studio" },
+        { key: "silaInventoryReports", label: "Reports" },
       ] : [],
     },
     {

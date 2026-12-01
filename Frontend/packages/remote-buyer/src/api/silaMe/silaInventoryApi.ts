@@ -246,13 +246,44 @@ export interface SilaMaterialFilters {
   priceStatus?: string;
   productCategory?: string;
   productType?: string;
+  /** Comma separated codes for group / category / type; the match is any of them (OR). */
   materialGroup?: string;
+  /** Comma separated values of the Flexi Filter fields; different fields combine with AND. */
+  companyCode?: string;
+  plant?: string;
+  source?: string;
+  baseUom?: string;
+  noPlant?: boolean;
+  /** Comma separated field names whose values are excluded instead of included. */
+  exclude?: string;
+  materialCode?: string;
+  materialCodeOp?: string;
+  description?: string;
+  descriptionOp?: string;
+  minPrice?: string;
+  maxPrice?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  modifiedFrom?: string;
+  modifiedTo?: string;
 }
+
+/** A value of a Flexi Filter lookup (material group, plant, company code...). */
+export interface SilaMaterialLookupValue {
+  value: string;
+  description?: string | null;
+  count?: number;
+  sample?: string | null;
+}
+
+export type SilaMaterialLookupField = "materialGroup" | "productCategory" | "productType" | "companyCode" | "plant" | "source" | "baseUom";
 
 export interface SilaMaterialFacetValue {
   value: string;
   description?: string | null;
   count: number;
+  /** A material of the value, to help to name a material group. */
+  sample?: string | null;
 }
 
 /** Matching total and the counts behind the category / type / group filters. */
@@ -322,6 +353,7 @@ export interface SilaLiveInventoryRow {
   reorderPoint?: number | null;
   lastMovementOn?: string | null;
   materialGroup?: string | null;
+  materialGroupDescription?: string | null;
   /** BEVERAGE | FOOD | MINIBAR | TOBACCO | GENERAL */
   productClass?: SilaProductClass;
   barcode?: string | null;
@@ -624,13 +656,30 @@ export const searchMaterials = async (search: string): Promise<SilaMaterial[]> =
   }
 };
 
-const materialParams = (filters: SilaMaterialFilters) => ({
+/** The query parameters of every material list call, so the page, the count and the export share one filter. */
+export const materialParams = (filters: SilaMaterialFilters) => ({
   search: filters.search?.trim() || undefined,
   inventoryOnly: filters.inventoryOnly || undefined,
   priceStatus: filters.priceStatus || undefined,
   productCategory: filters.productCategory || undefined,
   productType: filters.productType || undefined,
   materialGroup: filters.materialGroup || undefined,
+  companyCode: filters.companyCode || undefined,
+  plant: filters.plant || undefined,
+  source: filters.source || undefined,
+  baseUom: filters.baseUom || undefined,
+  noPlant: filters.noPlant || undefined,
+  exclude: filters.exclude || undefined,
+  materialCode: filters.materialCode?.trim() || undefined,
+  materialCodeOp: filters.materialCodeOp || undefined,
+  description: filters.description?.trim() || undefined,
+  descriptionOp: filters.descriptionOp || undefined,
+  minPrice: filters.minPrice || undefined,
+  maxPrice: filters.maxPrice || undefined,
+  createdFrom: filters.createdFrom || undefined,
+  createdTo: filters.createdTo || undefined,
+  modifiedFrom: filters.modifiedFrom || undefined,
+  modifiedTo: filters.modifiedTo || undefined,
 });
 
 /** One page of Item Master materials; `index` is the row offset. */
@@ -665,6 +714,46 @@ export const getMaterialFacets = async (filters: SilaMaterialFilters): Promise<S
     };
   } catch (error: unknown) {
     throw new Error(readError(error, "Could not load the material filters."));
+  }
+};
+
+/** The number of materials matching every filter (no facet lists): the live preview of "Apply Filters". */
+export const getMaterialCount = async (filters: SilaMaterialFilters, signal?: AbortSignal): Promise<number> => {
+  try {
+    const response = await axiosInstance.get<{ total?: number }>(`${BASE}/materials/count`, { params: materialParams(filters), signal });
+    return response.data?.total ?? 0;
+  } catch (error: unknown) {
+    if (axios.isCancel(error)) throw error;
+    throw new Error(readError(error, "Could not count the materials."));
+  }
+};
+
+/** One page of the values a Flexi Filter dropdown can pick from, searched on the server by code or description. */
+export const lookupMaterialField = async (
+  field: SilaMaterialLookupField,
+  search: string,
+  index: number,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<{ items: SilaMaterialLookupValue[]; total: number }> => {
+  try {
+    const response = await axiosInstance.get<{ items?: SilaMaterialLookupValue[]; total?: number }>(`${BASE}/materials/lookup`, {
+      params: { field, search: search.trim() || undefined, index, limit },
+      signal,
+    });
+    return { items: list(response.data?.items), total: response.data?.total ?? 0 };
+  } catch (error: unknown) {
+    if (axios.isCancel(error)) throw error;
+    throw new Error(readError(error, "Could not load the filter values."));
+  }
+};
+
+/** Names material groups (Beer, Whisky, Appetizer...); every material of the group gets the description. */
+export const updateMaterialGroupDescriptions = async (items: Array<{ group: string; description: string }>): Promise<void> => {
+  try {
+    await axiosInstance.put(`${BASE}/materials/group-descriptions`, { items });
+  } catch (error: unknown) {
+    throw new Error(readError(error, "Could not save the material group names."));
   }
 };
 

@@ -29,6 +29,15 @@ namespace Buyer.Application.Features.Shared
         {
             SilaInputRules.MaxLength(logger, request.Reason, SilaInputRules.COMMENT_LENGTH, "reason");
             SilaInputRules.SaneDate(logger, request.RequiredBy, "required-by date", 1, 1);
+            SilaInputRules.MaxLength(logger, request.RequestedForName, SilaInputRules.NAME_LENGTH, "requested person");
+            SilaInputRules.MaxLength(logger, request.ReceivingPersonName, SilaInputRules.NAME_LENGTH, "receiving person");
+        }
+
+        /// <summary>A person name typed on a transfer: trimmed, single line, null when empty.</summary>
+        public static string? PersonName(string? value)
+        {
+            string? text = value?.ReplaceLineEndings(" ").Trim();
+            return string.IsNullOrEmpty(text) ? null : text;
         }
 
         /// <summary>A comment sent with a transfer action is at most 500 characters.</summary>

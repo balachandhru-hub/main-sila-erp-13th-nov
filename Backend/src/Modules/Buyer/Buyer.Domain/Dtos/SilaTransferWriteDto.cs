@@ -23,6 +23,12 @@ namespace Buyer.Domain.Dtos
         /// </summary>
         public bool RequireSamePlant { get; set; }
 
+        /// <summary>Name of the person requesting (or sending) the stock; optional.</summary>
+        public string? RequestedForName { get; set; }
+
+        /// <summary>Name of the person who will receive the stock; optional.</summary>
+        public string? ReceivingPersonName { get; set; }
+
         public List<SilaTransferLineWriteDto> Items { get; set; } = new();
     }
 }

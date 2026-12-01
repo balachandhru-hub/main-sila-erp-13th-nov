@@ -36,6 +36,10 @@ export interface SilaTransferWrite {
   addToLocation?: boolean;
   /** When true, reject cross-plant create (311 Storage Location Transfer only). */
   requireSamePlant?: boolean;
+  /** The person the stock is requested for or sent on behalf of. */
+  requestedForName?: string | null;
+  /** The person who takes the stock over at the destination. */
+  receivingPersonName?: string | null;
 }
 
 /** Approved or received quantity (base unit) of a transfer line. */
@@ -149,6 +153,8 @@ export interface SilaTransferDetail {
   receivedOn?: string | null;
   /** Quick transfer of stock the requester already took. */
   alreadyCollected?: boolean;
+  requestedForName?: string | null;
+  receivingPersonName?: string | null;
   /** Why the source disputed the handover. */
   disputeReason?: string | null;
   sapMaterialDocument?: string | null;
@@ -385,9 +391,10 @@ export const receiveTransfer = async (
   transferId: string,
   items: SilaTransferLineQuantity[],
   comment: string | null,
+  receivingPersonName?: string | null,
 ): Promise<void> => {
   try {
-    await axiosInstance.post(`${BASE}/transfers/${transferId}/receive`, { items, comment });
+    await axiosInstance.post(`${BASE}/transfers/${transferId}/receive`, { items, comment, receivingPersonName: receivingPersonName || null });
   } catch (error: unknown) {
     throw new Error(readError(error, "Could not receive the transfer."));
   }

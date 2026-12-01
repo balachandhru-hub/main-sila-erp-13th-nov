@@ -49,6 +49,12 @@ namespace Buyer.Domain.Entities
 
         public string? Comment { get; set; }
 
+        /// <summary>Name of the person the stock is requested for / who is sending it (free text, optional).</summary>
+        public string? RequestedForName { get; set; }
+
+        /// <summary>Name of the person who receives the stock at the destination (free text, optional).</summary>
+        public string? ReceivingPersonName { get; set; }
+
         public ICollection<InternalTransferOrderItem> Items { get; set; } = new List<InternalTransferOrderItem>();
 
         // SILA ME release 2

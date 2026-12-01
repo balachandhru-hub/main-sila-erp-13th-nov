@@ -12,6 +12,9 @@ import {
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDateTime } from "../../cart/lineFormat";
 import SilaAdjustmentForm from "./SilaAdjustmentForm";
+import PostingDocActions, { PostingModalHeader } from "../shared/PostingDocActions";
+import { adjustmentDocument } from "../shared/postingDocBuilders";
+import { EvidenceGallery } from "../shared/EvidencePicker";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import { movementLabel } from "./movementFormat";
 import "../silaMeTheme.css";
@@ -73,8 +76,13 @@ const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClo
       onClose={onClose}
       size="lg"
       headerProps={{
-        heading: adjustment ? `Adjustment ${adjustment.adjustmentNumber}` : "Stock adjustment",
-        subHeading: adjustment ? `${movementLabel(adjustment.adjustmentType)} · ${adjustment.locationName ?? "—"}` : undefined,
+        customHeader: (
+          <PostingModalHeader
+            heading={adjustment ? `Adjustment ${adjustment.adjustmentNumber}` : "Stock adjustment"}
+            subHeading={adjustment ? `${movementLabel(adjustment.adjustmentType)} · ${adjustment.locationName ?? "—"}` : undefined}
+            actions={adjustment ? <PostingDocActions build={() => adjustmentDocument(adjustment)} excel /> : undefined}
+          />
+        ),
       }}
       footerProps={{
         secondaryButton: { text: "Close", onClick: onClose },
@@ -159,6 +167,7 @@ const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClo
                 </tbody>
               </table>
             </div>
+            <EvidenceGallery referenceType="ADJUSTMENT" referenceId={adjustment.id} />
             {canReverse && (
               <div className="sila-btn-group smov-actions">
                 <button

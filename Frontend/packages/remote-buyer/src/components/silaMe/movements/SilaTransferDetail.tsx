@@ -16,6 +16,9 @@ import {
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import { formatValue, movementBadgeClass, movementLabel, relationshipLabel } from "./movementFormat";
+import PostingDocActions, { PostingModalHeader } from "../shared/PostingDocActions";
+import { transferDocument } from "../shared/postingDocBuilders";
+import { EvidenceGallery } from "../shared/EvidencePicker";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import TransferApprovals from "./TransferApprovals";
 import "../silaMeTheme.css";
@@ -73,6 +76,7 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
   const [mode, setMode] = useState<ActionMode | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [comment, setComment] = useState("");
+  const [receivingPerson, setReceivingPerson] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -101,6 +105,7 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
     if (!transfer) return;
     setMode(next);
     setComment("");
+    setReceivingPerson(transfer.receivingPersonName ?? "");
     setActionError(null);
     const start: Record<string, string> = {};
     transfer.items.forEach((item) => {
@@ -161,7 +166,7 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
       if (mode === "APPROVE") await approveTransfer(transfer.id, lines, note);
       if (mode === "REJECT") await rejectTransfer(transfer.id, comment.trim());
       if (mode === "DISPATCH") await dispatchTransfer(transfer.id, note);
-      if (mode === "RECEIVE") await receiveTransfer(transfer.id, lines, note);
+      if (mode === "RECEIVE") await receiveTransfer(transfer.id, lines, note, receivingPerson.trim() || null);
       if (mode === "CANCEL") await cancelTransfer(transfer.id, note);
       if (mode === "CONFIRM_HANDOVER") await confirmTransferHandover(transfer.id, note);
       if (mode === "DISPUTE") await disputeTransfer(transfer.id, comment.trim());
@@ -201,8 +206,13 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
       onClose={saving ? () => undefined : onClose}
       size="xl"
       headerProps={{
-        heading: transfer ? `Transfer ${transfer.itoNumber}` : "Transfer",
-        subHeading: transfer ? `${transfer.fromLocationName ?? "—"} → ${transfer.toLocationName ?? "—"}` : undefined,
+        customHeader: (
+          <PostingModalHeader
+            heading={transfer ? `Transfer ${transfer.itoNumber}` : "Transfer"}
+            subHeading={transfer ? `${transfer.fromLocationName ?? "—"} → ${transfer.toLocationName ?? "—"}` : undefined}
+            actions={transfer ? <PostingDocActions build={() => transferDocument(transfer)} excel /> : undefined}
+          />
+        ),
       }}
       footerProps={footer}
     >
@@ -259,6 +269,18 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 <dt className="sila-meta-label">Requested by</dt>
                 <dd className="sila-meta-value">{transfer.requestedByName || transfer.requestedBy}</dd>
               </div>
+              {transfer.requestedForName && (
+                <div className="sila-meta-item">
+                  <dt className="sila-meta-label">Requested for</dt>
+                  <dd className="sila-meta-value">{transfer.requestedForName}</dd>
+                </div>
+              )}
+              {transfer.receivingPersonName && (
+                <div className="sila-meta-item">
+                  <dt className="sila-meta-label">Receiving person</dt>
+                  <dd className="sila-meta-value">{transfer.receivingPersonName}</dd>
+                </div>
+              )}
               <div className="sila-meta-item">
                 <dt className="sila-meta-label">Requested on</dt>
                 <dd className="sila-meta-value">{formatDateTime(transfer.requestedOn)}</dd>
@@ -370,6 +392,20 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 {mode === "DISPUTE" && (
                   <p className="sila-help">No stock moves. The transfer is marked as a discrepancy and an alert is raised for review.</p>
                 )}
+                {mode === "RECEIVE" && (
+                  <div className="sila-field">
+                    <label className="sila-label" htmlFor="smov-transfer-receiver">Receiving person</label>
+                    <input
+                      id="smov-transfer-receiver"
+                      className="sila-input"
+                      value={receivingPerson}
+                      maxLength={120}
+                      placeholder="Name of the person receiving the stock"
+                      disabled={saving}
+                      onChange={(event) => setReceivingPerson(event.target.value)}
+                    />
+                  </div>
+                )}
                 <div className="sila-field">
                   <label className="sila-label" htmlFor="smov-transfer-comment">
                     {mode === "DISPUTE" ? "Dispute reason" : "Comment"}
@@ -400,6 +436,8 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 ))}
               </div>
             ) : null}
+
+            <EvidenceGallery referenceType="ITO" referenceId={transfer.id} />
 
             <TransferApprovals approvals={transfer.approvals ?? []} uom={transfer.items.length === 1 ? transfer.items[0].uom : undefined} />
 

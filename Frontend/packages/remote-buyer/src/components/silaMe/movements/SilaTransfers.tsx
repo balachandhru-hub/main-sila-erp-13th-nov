@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EmptyState, Loader, PageHeader, Pagination } from "@vosox/shared-ui";
+import { EmptyState, Loader, PageHeader, Pagination, toastService } from "@vosox/shared-ui";
+import { FileSpreadsheet } from "lucide-react";
+import { downloadTransfersExcel } from "../../../api/silaMe/silaReportsApi";
 import { getLocations, getMyLocations, type SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
 import {
@@ -53,6 +55,7 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
   const [openId, setOpenId] = useState<string | null>(initialTransferId);
   const [filters, setFilters] = useState<SilaTransferFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +111,23 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
     setPage(1);
   };
 
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      await downloadTransfersExcel({
+        fromDate: filters.fromDate || undefined,
+        toDate: filters.toDate || undefined,
+        mode: filters.mode || undefined,
+        fromLocationId: filters.fromLocationId || undefined,
+        toLocationId: filters.toLocationId || undefined,
+      });
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not download the transfers.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const closeForm = useCallback(() => setForm(null), []);
   const closeDetail = useCallback(() => setOpenId(null), []);
 
@@ -127,6 +147,9 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
         description="One internal transfer order (ITO) for every location relationship. Standard and quick transfers share the same document and ledger."
         actions={
           <div className="sila-btn-group">
+            <button type="button" className="sila-btn sila-btn--secondary" disabled={exporting} onClick={exportExcel} title="Download the transfers as an Excel sheet">
+              <FileSpreadsheet size={15} aria-hidden /> {exporting ? "Preparing..." : "Excel"}
+            </button>
             <button
               type="button"
               className="sila-btn sila-btn--secondary"

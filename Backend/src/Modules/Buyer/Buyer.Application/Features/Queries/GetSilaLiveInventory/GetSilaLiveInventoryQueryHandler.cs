@@ -202,6 +202,7 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
                     AvailableQty = onHand,
                     LastMovementOn = rows.Where(x => x.LastMovementOn != null).Select(x => x.LastMovementOn).DefaultIfEmpty().Max(),
                     MaterialGroup = string.IsNullOrWhiteSpace(material.MaterialGroup) ? null : material.MaterialGroup.Trim(),
+                    MaterialGroupDescription = string.IsNullOrWhiteSpace(material.MaterialGroupDescription) ? null : material.MaterialGroupDescription.Trim(),
                     ProductClass = SilaProductClassifier.Infer(material, scopedLocation?.StoreCategory, scopedLocation?.LocationName),
                     Barcode = string.IsNullOrWhiteSpace(material.Barcode) ? null : material.Barcode.Trim(),
                     UnitCost = material.UnitCost,

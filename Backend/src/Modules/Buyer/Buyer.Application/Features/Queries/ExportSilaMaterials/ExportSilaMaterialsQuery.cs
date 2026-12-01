@@ -1,3 +1,4 @@
+using Buyer.Domain.Dtos;
 using MediatR;
 
 namespace Buyer.Application.Features.Queries.ExportSilaMaterials
@@ -10,5 +11,9 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
         public string? Search { get; set; }
         public string? PriceStatus { get; set; }
         public bool InventoryOnly { get; set; }
+        public string? ProductCategory { get; set; }
+        public string? ProductType { get; set; }
+        public string? MaterialGroup { get; set; }
+        public SilaMaterialAdvancedFilterDto? Advanced { get; set; }
     }
 }
