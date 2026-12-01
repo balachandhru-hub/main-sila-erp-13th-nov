@@ -136,6 +136,7 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<RecipeSubstitutionProposal> RecipeSubstitutionProposal { get; set; }
         public DbSet<StockCountPhoto> StockCountPhoto { get; set; }
         public DbSet<InventoryEvidence> InventoryEvidence { get; set; }
+        public DbSet<SilaUserPreference> SilaUserPreference { get; set; }
         public DbSet<SilaDocumentSequence> SilaDocumentSequence { get; set; }
         public DbSet<InvoiceItem> InvoiceItem { get; set; }
         public DbSet<CreditMemo> CreditMemo { get; set; }
@@ -498,6 +499,7 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => new { a.BuyerId, a.Status });
             _ = modelBuilder.Entity<StockCountPhoto>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<InventoryEvidence>().HasIndex(a => new { a.BuyerId, a.ReferenceType, a.ReferenceId });
+            _ = modelBuilder.Entity<SilaUserPreference>().HasIndex(a => new { a.BuyerId, a.UserId, a.Scope }).IsUnique();
             _ = modelBuilder.Entity<SilaDocumentSequence>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<SilaDocumentSequence>().HasIndex(a => new { a.BuyerId, a.Prefix }).IsUnique();
             _ = modelBuilder.Entity<InternalTransferOrder>().HasIndex(a => new { a.BuyerId, a.ItoNumber }).IsUnique();
