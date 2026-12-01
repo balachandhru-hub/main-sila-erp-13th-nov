@@ -36,6 +36,10 @@ import SilaRecipeExcelPanel from "./SilaRecipeExcelPanel";
 import SilaRecipeLegacyUpload from "./SilaRecipeLegacyUpload";
 import SilaRecipePosPanel, { type SilaRecipePosPanelMode } from "./SilaRecipePosPanel";
 import SilaRecipeWorkspaceShell from "./SilaRecipeWorkspaceShell";
+import SilaSmartIngredientSwap from "./swap/SilaSmartIngredientSwap";
+import SilaBulkIngredientSwap from "./swap/SilaBulkIngredientSwap";
+import SilaIngredientIntelligencePanel from "./swap/SilaIngredientIntelligence";
+import SilaSubstitutionRulesPanel from "./swap/SilaSubstitutionRulesPanel";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
 import { PRODUCT_CLASSES } from "./recipeHospitality";
 import {
@@ -149,6 +153,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   const [showCulinaryOptions, setShowCulinaryOptions] = useState<boolean>(() =>
     route.kind !== "overview" && isCulinaryWorkspaceRoute(route),
   );
+  const [swapRecipe, setSwapRecipe] = useState<SilaRecipeListItem | null>(null);
+  const [studioTool, setStudioTool] = useState<"bulk-swap" | "rules" | "intelligence" | "history" | null>(null);
 
   const culinaryFlags = aiStatus?.featureFlags ?? DEFAULT_CULINARY_FEATURE_FLAGS;
   const effectiveRoute = useMemo(() => {
@@ -354,6 +360,22 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
 
   const withPrototypeSkin = (node: React.ReactNode) => <div className="rsp-page rsp-skin">{node}</div>;
 
+  if (studioTool === "bulk-swap") {
+    return withPrototypeSkin(<SilaBulkIngredientSwap canManage={canManage} onBack={() => setStudioTool(null)} />);
+  }
+  if (studioTool === "rules") {
+    return withPrototypeSkin(<SilaSubstitutionRulesPanel canManage={canManage} onBack={() => setStudioTool(null)} />);
+  }
+  if (studioTool === "intelligence" || studioTool === "history") {
+    return withPrototypeSkin(
+      <SilaIngredientIntelligencePanel
+        canManage={canManage}
+        onBack={() => setStudioTool(null)}
+        onOpenSubstitutions={onNavigate ? () => onNavigate("silaSubstitutions") : undefined}
+      />,
+    );
+  }
+
   // --- Legacy Recipe Upload (isolated migration workspace) ---
   if (effectiveRoute.kind === "legacy-upload") {
     return withPrototypeSkin(
@@ -479,6 +501,19 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
               onConfirm={confirmRecipeImport}
               onImported={load}
             />
+            <hr className="rsp-menu__divider" />
+            <RspMenuItem tone="slate" onClick={() => setStudioTool("bulk-swap")}>
+              Bulk Ingredient Swap
+            </RspMenuItem>
+            <RspMenuItem tone="slate" onClick={() => setStudioTool("rules")}>
+              Substitution Rules
+            </RspMenuItem>
+            <RspMenuItem tone="slate" onClick={() => setStudioTool("history")}>
+              Swap History
+            </RspMenuItem>
+            <RspMenuItem tone="slate" onClick={() => setStudioTool("intelligence")}>
+              Ingredient Intelligence
+            </RspMenuItem>
             <hr className="rsp-menu__divider" />
             <RspMenuItem
               testId="recipe-legacy-upload-entry"
@@ -840,6 +875,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 onOpen={setQuickRow}
                 onEdit={(row) => goEdit(row.id)}
                 onDelete={setDeleteTarget}
+                onSwap={canManage ? setSwapRecipe : undefined}
               />
               <RspFooter
                 shown={sortedRows.length}
@@ -870,6 +906,19 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           openPosPanel("failed-pos");
         }}
       />
+
+      {swapRecipe && (
+        <SilaSmartIngredientSwap
+          recipeId={swapRecipe.id}
+          recipeName={swapRecipe.name}
+          canManage={canManage}
+          onClose={() => setSwapRecipe(null)}
+          onApplied={() => {
+            setSwapRecipe(null);
+            load();
+          }}
+        />
+      )}
 
       <Modal
         isOpen={Boolean(deleteTarget)}

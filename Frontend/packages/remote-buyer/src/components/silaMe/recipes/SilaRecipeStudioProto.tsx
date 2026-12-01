@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   TrendingUp,
   Trash2,
+  ArrowLeftRight,
   X,
 } from "lucide-react";
 import { getRecipe } from "../../../api/silaMe/silaRecipeApi";
@@ -106,13 +107,13 @@ export const RspButton: React.FC<RspButtonProps> = ({ tone, testId, disabled, ti
 export const RspMenuItem: React.FC<{
   testId?: string;
   tone?: "sky" | "teal" | "emerald" | "slate";
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   onClick: () => void;
   children: React.ReactNode;
 }> = ({ testId, tone = "slate", icon, onClick, children }) => (
   <button type="button" role="menuitem" className="rsp-menu__item" data-testid={testId} onClick={onClick}>
     <span className={`rsp-menu__icon rsp-menu__icon--${tone}`} aria-hidden="true">
-      {icon}
+      {icon ?? <ArrowLeftRight size={14} strokeWidth={2} />}
     </span>
     <span>{children}</span>
   </button>
@@ -565,6 +566,7 @@ interface RspCatalogProps {
   onOpen: (row: SilaRecipeListItem) => void;
   onEdit: (row: SilaRecipeListItem) => void;
   onDelete: (row: SilaRecipeListItem) => void;
+  onSwap?: (row: SilaRecipeListItem) => void;
 }
 
 const canEditRow = (row: SilaRecipeListItem, canManage: boolean) =>
@@ -587,6 +589,7 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
   onOpen,
   onEdit,
   onDelete,
+  onSwap,
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
@@ -594,6 +597,7 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
     event.stopPropagation();
     action();
   };
+  const canSwap = Boolean(onSwap) && canManage && row.status !== "INACTIVE";
   return (
     <article
       className="rsp-glass rsp-card"
@@ -616,6 +620,18 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
           {canEditRow(row, canManage) ? (
             <button type="button" className="rsp-quick-btn" title="Edit recipe" aria-label={`Edit ${row.name}`} onClick={stop(() => onEdit(row))}>
               <Pencil size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          {canSwap ? (
+            <button
+              type="button"
+              className="rsp-quick-btn"
+              title="Swap Ingredient"
+              aria-label={`Swap ingredient on ${row.name}`}
+              data-testid="recipe-card-swap-ingredient"
+              onClick={stop(() => onSwap?.(row))}
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" />
             </button>
           ) : null}
           {canDeleteRow(row, canManage) ? (
@@ -643,6 +659,17 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & Omit<RspCatalogProps, "row
             </React.Fragment>
           ))}
         </p>
+        {canSwap ? (
+          <button
+            type="button"
+            className="rsp-card__swap"
+            title="Swap Ingredient"
+            data-testid="recipe-card-swap-ingredient-label"
+            onClick={stop(() => onSwap?.(row))}
+          >
+            <ArrowLeftRight size={12} aria-hidden="true" /> Swap Ingredient
+          </button>
+        ) : null}
       </div>
       <div className="rsp-card__foot">
         <div>
@@ -757,16 +784,16 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem; onOpen: (row: SilaReci
 };
 
 export const RspCatalog: React.FC<RspCatalogProps> = (props) => {
-  const { rows, viewMode, canManage, onOpen, onEdit, onDelete } = props;
+  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap } = props;
   return (
     <div className={cx("rsp-grid", viewMode === "compact" && "rsp-grid--compact", viewMode === "list" && "rsp-grid--list")} role="list" data-testid="recipe-catalog">
       {rows.map((row) =>
         viewMode === "list" ? (
-          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} />
+          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} />
         ) : viewMode === "compact" ? (
           <RspCompactCard key={row.id} row={row} onOpen={onOpen} />
         ) : (
-          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} />
+          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} />
         ),
       )}
     </div>

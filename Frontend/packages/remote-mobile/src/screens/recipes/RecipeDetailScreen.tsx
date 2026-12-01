@@ -20,6 +20,7 @@ import { useMyLocation } from '../../location';
 import { useGo } from '../../navigation';
 import { errorText, useLoad } from '../../useLoad';
 import RecipePicture from './RecipePicture';
+import MobileIngredientSwap from './MobileIngredientSwap';
 import {
   loadIngredientAvailability,
   rememberRecipe,
@@ -46,6 +47,7 @@ const RecipeDetailScreen: React.FC<{ approvalMode?: boolean }> = ({ approvalMode
   const [stockLoading, setStockLoading] = useState(false);
   const [comment, setComment] = useState('');
   const [favorited, setFavorited] = useState(false);
+  const [swapIngredient, setSwapIngredient] = useState<{ materialId: string; name: string } | null>(null);
 
   useEffect(() => {
     if (recipeId) rememberRecipe(recipeId);
@@ -170,6 +172,15 @@ const RecipeDetailScreen: React.FC<{ approvalMode?: boolean }> = ({ approvalMode
                       </span>
                     </span>
                     <span className="sm-meta">{ingredient.itemCode}</span>
+                    {can.manageRecipe && ingredient.materialId && recipe.data.status !== 'INACTIVE' && (
+                      <button
+                        type="button"
+                        className="sm-btn"
+                        onClick={() => setSwapIngredient({ materialId: ingredient.materialId!, name: ingredient.itemName })}
+                      >
+                        Swap
+                      </button>
+                    )}
                   </li>
                 ))}
                 {recipe.data.ingredients.length === 0 && <Empty text="No ingredients" />}
@@ -378,6 +389,17 @@ const RecipeDetailScreen: React.FC<{ approvalMode?: boolean }> = ({ approvalMode
           </>
         )}
       </div>
+      {swapIngredient && recipe.data && (
+        <MobileIngredientSwap
+          recipeId={recipe.data.id}
+          materialId={swapIngredient.materialId}
+          materialName={swapIngredient.name}
+          locationId={location?.id}
+          canManage={can.manageRecipe}
+          onClose={() => setSwapIngredient(null)}
+          onDone={() => recipe.reload()}
+        />
+      )}
     </>
   );
 };

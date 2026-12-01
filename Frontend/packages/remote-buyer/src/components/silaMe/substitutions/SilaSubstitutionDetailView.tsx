@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ArrowLeftRight } from "lucide-react";
 import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
 import { dismissSubstitution, getSubstitution, type SilaSubstitutionDetail } from "../../../api/silaMe/silaSubstitutionApi";
+import { confirmProactiveSwap } from "../../../api/silaMe/silaIngredientSwapApi";
 import { formatDateTime } from "../../cart/lineFormat";
 import { formatCost, formatQty } from "../recipes/recipeFormat";
 import SilaSubstitutionReview from "./SilaSubstitutionReview";
@@ -41,6 +43,19 @@ const SilaSubstitutionDetailView: React.FC<SilaSubstitutionDetailViewProps> = ({
   useEffect(() => {
     load();
   }, [load]);
+
+  const oneClickSwap = async () => {
+    setSaving(true);
+    try {
+      const result = await confirmProactiveSwap(proposalId, { scope: "PERMANENT", submitForApproval: true });
+      toastService.success(`Yes — ${result.swapNumber}: version ${result.revisedRecipeVersion} submitted for approval.`);
+      onChanged();
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not submit the swap for approval.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const dismiss = async () => {
     setSaving(true);
@@ -128,15 +143,24 @@ const SilaSubstitutionDetailView: React.FC<SilaSubstitutionDetailViewProps> = ({
           {open && canDecide && (
             <div className="ssub-actions">
               <button type="button" className="sila-btn sila-btn--secondary" onClick={() => setDismissOpen(true)} disabled={saving}>
-                No
+                Reject recommendation
+              </button>
+              <button
+                type="button"
+                className="sila-btn sila-btn--secondary"
+                onClick={() => setReviewing(true)}
+                disabled={detail.hasPendingVersion || detail.suggestions.length === 0 || saving}
+              >
+                Review alternatives
               </button>
               <button
                 type="button"
                 className="sila-btn sila-btn--primary"
-                onClick={() => setReviewing(true)}
-                disabled={detail.hasPendingVersion || detail.suggestions.length === 0}
+                onClick={oneClickSwap}
+                disabled={detail.hasPendingVersion || detail.suggestions.length === 0 || saving}
+                data-testid="yes-swap-submit-approval"
               >
-                Yes, review the change
+                <ArrowLeftRight size={14} aria-hidden /> {saving ? "Submitting..." : "Yes, Swap & Submit for Approval"}
               </button>
             </div>
           )}

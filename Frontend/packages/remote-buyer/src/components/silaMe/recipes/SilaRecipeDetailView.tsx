@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, DollarSign, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, DollarSign, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
 import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
 import {
   approveRecipe,
@@ -51,6 +51,7 @@ import {
   StudioSubNavigation,
   type StudioSubNavItem,
 } from "../studio";
+import SilaSmartIngredientSwap from "./swap/SilaSmartIngredientSwap";
 import "./SilaRecipeStudio.css";
 
 interface SilaRecipeDetailViewProps {
@@ -88,6 +89,7 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
   const [confirmDeleteInactive, setConfirmDeleteInactive] = useState(false);
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<DetailTabId>("overview");
+  const [swapMaterialId, setSwapMaterialId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -417,6 +419,16 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                       ? "COST PENDING"
                       : formatCost(ingredient.cost, ingredient.currency || recipe.currency)}
                   </p>
+                  {canManage && ingredient.materialId && recipe.status !== "INACTIVE" && (
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--sm"
+                      onClick={() => setSwapMaterialId(ingredient.materialId!)}
+                      data-testid="ingredient-row-swap"
+                    >
+                      <ArrowLeftRight size={14} aria-hidden /> Swap
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
@@ -730,6 +742,21 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
           {recipe.recipeCode}
         </p>
       </Modal>
+
+      {swapMaterialId && (
+        <SilaSmartIngredientSwap
+          recipeId={recipe.id}
+          recipeName={recipe.name}
+          initialMaterialId={swapMaterialId}
+          canManage={canManage}
+          onClose={() => setSwapMaterialId(null)}
+          onApplied={() => {
+            setSwapMaterialId(null);
+            load();
+            onChanged();
+          }}
+        />
+      )}
     </StudioShell>
   );
 };
