@@ -205,7 +205,8 @@ namespace Buyer.API.Extensions
             });
             _ = services.AddHttpClient(Common.HTTP_CLIENT_CULINARY_ENGINE, client =>
             {
-                client.Timeout = TimeSpan.FromSeconds(150);
+                // Must exceed Local Ollama generate/refine budgets (FE axios 210s).
+                client.Timeout = TimeSpan.FromSeconds(210);
             });
             _ = services.AddHttpClient(Common.HTTP_CLIENT_OCR, client =>
             {

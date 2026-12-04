@@ -20,10 +20,13 @@ const localBuyerApi = (env) =>
 
 const cloudApi = (env) => env.VITE_DEV_API_PROXY || 'https://sila-api.chervicaon.com';
 
-const proxyTo = (target) => ({
+const proxyTo = (target, options = {}) => ({
   target,
   changeOrigin: true,
   secure: false,
+  // Culinary Local AI generate/refine can exceed the default node-http-proxy idle cutoff.
+  timeout: options.timeout ?? 0,
+  proxyTimeout: options.proxyTimeout ?? 0,
   configure: (proxy) => {
     proxy.on('proxyRes', (proxyRes) => {
       const cookies = proxyRes.headers['set-cookie'];
@@ -103,7 +106,7 @@ export default defineConfig(({ command, mode }) => {
       // The API sets Domain=.chervicaon.com; strip that so the cookie belongs to localhost.
       proxy: command === 'serve' ? {
         ...(env.VITE_LOCAL_IDENTITY_API ? { '/api/v1/identity': proxyTo(env.VITE_LOCAL_IDENTITY_API.replace(/\/$/, '')) } : {}),
-        '/api/v1/buyer': proxyTo(buyerApi),
+        '/api/v1/buyer': proxyTo(buyerApi, { timeout: 240000, proxyTimeout: 240000 }),
         '/api': proxyTo(otherApi),
         '/buyermessageHub': { ...proxyTo(otherApi), ws: true },
         '/suppliermessageHub': { ...proxyTo(otherApi), ws: true },

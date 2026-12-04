@@ -123,14 +123,16 @@ class LocalOllamaAdapter(AiProviderAdapter):
                         "content": json.dumps(request.user_payload, ensure_ascii=False, default=str),
                         "images": [request.image_base64],
                     }
+                # Ollama constrained decoding against a full JSON Schema is extremely slow on CPU.
+                # Ask for JSON and rely on SILA schema validation / repair after the response.
                 body = {
                     "model": model_name,
                     "messages": ollama_messages,
                     "stream": False,
-                    "format": request.output_json_schema or "json",
+                    "format": "json",
                     "options": {
                         "temperature": request.temperature,
-                        "num_predict": request.max_output_tokens,
+                        "num_predict": min(int(request.max_output_tokens or 1024), 1600),
                     },
                 }
                 resp = await client.post(url, json=body)

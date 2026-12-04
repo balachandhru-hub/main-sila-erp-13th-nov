@@ -9,6 +9,9 @@ from decimal import Decimal
 from typing import Literal, Type, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
+from app.engines.validation import coerce_raw_recipe_json
+from app.schemas.recipe_ai import StructuredRecipePayload
+
 OperatingMode = Literal["LOCAL", "GEMINI", "CLAUDE", "HYBRID"]
 ProviderKind = Literal["LOCAL", "GEMINI", "CLAUDE"]
 FallbackPolicy = Literal["NONE", "LOCAL_ONLY", "CONFIGURED_ORDER"]
@@ -21,7 +24,7 @@ class ProviderPolicy(BaseModel):
     tenant_id: str
     local_enabled: bool = True
     local_endpoint: str | None = None
-    local_model: str = "qwen2.5:7b-instruct"
+    local_model: str = "qwen2.5:1.5b-instruct"
     gemini_enabled: bool = False
     gemini_model: str = "gemini-2.5-flash"
     gemini_api_key_present: bool = False
@@ -31,7 +34,7 @@ class ProviderPolicy(BaseModel):
     claude_api_key_present: bool = False
     claude_api_key: str | None = Field(default=None, repr=False)
     tenant_external_ai_allowed: bool = False
-    timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
+    timeout_seconds: float = Field(default=90.0, gt=0.0, le=180.0)
     max_retries: int = Field(default=1, ge=0, le=3)
     fallback_policy: FallbackPolicy = "NONE"
     fallback_order: list[ProviderKind] = Field(default_factory=lambda: ["LOCAL", "GEMINI", "CLAUDE"])
@@ -165,7 +168,15 @@ class AiProviderRouter:
                     else:
                         coro = adapter.invoke_structured(current_req, model_name, policy.timeout_seconds)
                     raw = await asyncio.wait_for(coro, timeout=policy.timeout_seconds)
-                    validated = output_schema.model_validate(raw.raw_json)
+                    candidate = raw.raw_json
+                    if output_schema is StructuredRecipePayload:
+                        try:
+                            candidate = coerce_raw_recipe_json(candidate)
+                            raw.raw_json = candidate
+                        except Exception:
+                            # Fall through to schema validation with the original payload.
+                            candidate = raw.raw_json
+                    validated = output_schema.model_validate(candidate)
                     raw.latency_ms = int((time.monotonic() - start) * 1000)
                     raw.used_fallback = idx > 0
                     raw.validation_retries = retries_used

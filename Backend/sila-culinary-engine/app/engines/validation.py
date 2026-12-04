@@ -32,6 +32,142 @@ _DAIRY_TOKENS = ("butter", "cream", "milk", "cheese", "paneer", "yogurt", "ghee"
 _NUT_TOKENS = ("cashew", "almond", "walnut", "pistachio", "hazelnut", "pecan", "peanut")
 
 
+def coerce_raw_recipe_json(raw: object) -> dict:
+    """
+    Normalize common Local-LLM recipe JSON shapes into StructuredRecipePayload keys.
+    Small Ollama models often emit recipe_name / ingredients[] / steps[] instead of header/instructions.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("Recipe JSON must be an object.")
+
+    data = dict(raw)
+    if isinstance(data.get("payload"), dict) and ("header" in data["payload"] or "ingredients" in data["payload"]):
+        data = dict(data["payload"])
+    if isinstance(data.get("recipe"), dict) and ("header" in data["recipe"] or "ingredients" in data["recipe"]):
+        data = dict(data["recipe"])
+
+    header = data.get("header")
+    if not isinstance(header, dict):
+        header = {}
+    else:
+        header = dict(header)
+
+    name = (
+        header.get("proposed_name")
+        or data.get("proposed_name")
+        or data.get("recipe_name")
+        or data.get("dish_name")
+        or data.get("name")
+        or data.get("title")
+        or "Untitled Recipe"
+    )
+    header.setdefault("proposed_name", str(name).strip() or "Untitled Recipe")
+    if data.get("description") and not header.get("description"):
+        header["description"] = str(data.get("description") or "")[:2000]
+    if data.get("cuisine") and not header.get("cuisine"):
+        header["cuisine"] = str(data.get("cuisine") or "International")[:120]
+    if data.get("category") and not header.get("category"):
+        header["category"] = str(data.get("category") or "Main Course")[:120]
+    if data.get("servings") and not header.get("base_servings"):
+        header["base_servings"] = data.get("servings")
+    if data.get("prep_time") and not header.get("prep_duration_minutes"):
+        header["prep_duration_minutes"] = data.get("prep_time")
+    if data.get("cook_time") and not header.get("cook_duration_minutes"):
+        header["cook_duration_minutes"] = data.get("cook_time")
+    if data.get("cooking_method") and not header.get("cooking_method"):
+        header["cooking_method"] = str(data.get("cooking_method") or "")[:160]
+    header.setdefault("chef_verification_required", True)
+    header.setdefault("nutrition_status", "UNAVAILABLE_OR_UNVERIFIED")
+    data["header"] = header
+
+    ingredients = data.get("ingredients")
+    if not isinstance(ingredients, list) or not ingredients:
+        # Some models nest under recipe.ingredients or ingredient_list
+        alt = data.get("ingredient_list") or data.get("ingredientList") or []
+        ingredients = alt if isinstance(alt, list) else []
+    normalized_ingredients: list[dict] = []
+    for idx, item in enumerate(ingredients):
+        if isinstance(item, str):
+            normalized_ingredients.append(
+                {
+                    "temp_ref": f"ING-{idx + 1}",
+                    "description": item.strip()[:250] or f"Ingredient {idx + 1}",
+                    "quantity": 1,
+                    "recipe_uom": "EA",
+                }
+            )
+            continue
+        if not isinstance(item, dict):
+            continue
+        line = dict(item)
+        line.setdefault("temp_ref", str(line.get("id") or f"ING-{idx + 1}")[:40])
+        desc = line.get("description") or line.get("name") or line.get("ingredient") or line.get("item")
+        line["description"] = str(desc or f"Ingredient {idx + 1}").strip()[:250]
+        if line.get("quantity") is None:
+            line["quantity"] = line.get("qty") if line.get("qty") is not None else 1
+        uom = line.get("recipe_uom") or line.get("uom") or line.get("unit") or "EA"
+        line["recipe_uom"] = str(uom).strip()[:30] or "EA"
+        normalized_ingredients.append(line)
+    if not normalized_ingredients:
+        normalized_ingredients = [
+            {
+                "temp_ref": "ING-1",
+                "description": "Chef to confirm primary ingredients",
+                "quantity": 1,
+                "recipe_uom": "EA",
+                "preparation_notes": "Local AI returned incomplete ingredient structure; chef verification required.",
+            }
+        ]
+    data["ingredients"] = normalized_ingredients
+
+    instructions = data.get("instructions")
+    if not isinstance(instructions, list) or not instructions:
+        instructions = data.get("steps") or data.get("method") or data.get("preparation_steps") or []
+    if isinstance(instructions, str):
+        instructions = [s.strip() for s in re.split(r"\n+|(?<=\.)\s+", instructions) if s.strip()]
+    normalized_instructions: list[dict] = []
+    for idx, item in enumerate(instructions if isinstance(instructions, list) else []):
+        if isinstance(item, str):
+            text = item.strip()
+            if not text:
+                continue
+            normalized_instructions.append(
+                {
+                    "step_number": idx + 1,
+                    "instruction": text[:2000],
+                }
+            )
+            continue
+        if not isinstance(item, dict):
+            continue
+        step = dict(item)
+        step.setdefault("step_number", int(step.get("number") or idx + 1))
+        text = step.get("instruction") or step.get("text") or step.get("step") or step.get("description")
+        step["instruction"] = str(text or f"Step {idx + 1}").strip()[:2000]
+        normalized_instructions.append(step)
+    if not normalized_instructions:
+        # Last-resort: pull any leftover narrative fields into a single chef-review step.
+        narrative = (
+            data.get("method_text")
+            or data.get("directions")
+            or data.get("procedure")
+            or header.get("description")
+            or "Chef to write preparation steps."
+        )
+        normalized_instructions = [
+            {
+                "step_number": 1,
+                "instruction": str(narrative)[:2000],
+                "quality_checkpoint": "Local AI returned incomplete instruction structure; chef verification required.",
+            }
+        ]
+    data["instructions"] = normalized_instructions
+    data.setdefault("sub_recipes", [])
+    data.setdefault("assumptions", [])
+    data.setdefault("warnings", ["Local AI output was shape-normalized before schema validation."])
+    return data
+
+
 def enrich_and_validate_recipe(payload: StructuredRecipePayload) -> tuple[StructuredRecipePayload, list[ValidationWarning]]:
     """
     Validates & normalizes a generated or edited StructuredRecipePayload (§16, §17, §27, §44).

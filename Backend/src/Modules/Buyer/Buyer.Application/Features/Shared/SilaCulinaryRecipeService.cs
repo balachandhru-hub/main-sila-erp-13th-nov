@@ -1189,23 +1189,36 @@ namespace Buyer.Application.Features.Shared
             string? geminiKey = cfg.AllowExternalAi && cfg.GeminiEnabled ? UnprotectOrNull(cfg.ProtectedGeminiApiKey) : null;
             string? claudeKey = cfg.AllowExternalAi && cfg.ClaudeEnabled ? UnprotectOrNull(cfg.ProtectedClaudeApiKey) : null;
 
+            string operatingMode = string.IsNullOrWhiteSpace(cfg.OperatingMode)
+                ? "LOCAL"
+                : cfg.OperatingMode.Trim().ToUpperInvariant();
+            bool isLocal = operatingMode == SilaCulinaryAiSettings.MODE_LOCAL;
+            // Local CPU Ollama needs headroom, but huge token budgets stall recipe generation.
+            int timeoutSeconds = Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 90 : cfg.RequestTimeoutSeconds, 1, isLocal ? 180 : 120);
+            int maxTokensDefault = isLocal ? 1200 : 3000;
+            int maxTokensCeiling = isLocal ? 1600 : 16384;
+            int maxOutputTokens = Math.Clamp(
+                cfg.MaxOutputTokens <= 0 ? maxTokensDefault : cfg.MaxOutputTokens,
+                256,
+                maxTokensCeiling);
+
             // Must match sila-culinary-engine ProviderRuntimeConfig field names.
             return new
             {
                 tenant_id = buyerId.ToString("D"),
-                operating_mode = string.IsNullOrWhiteSpace(cfg.OperatingMode) ? "LOCAL" : cfg.OperatingMode.Trim().ToUpperInvariant(),
+                operating_mode = operatingMode,
                 tenant_external_ai_allowed = cfg.AllowExternalAi,
                 local_enabled = cfg.LocalEnabled,
                 local_endpoint = cfg.LocalEndpoint,
-                local_model = string.IsNullOrWhiteSpace(cfg.LocalModel) ? "qwen2.5:7b-instruct" : cfg.LocalModel,
+                local_model = string.IsNullOrWhiteSpace(cfg.LocalModel) ? "qwen2.5:1.5b-instruct" : cfg.LocalModel,
                 gemini_enabled = cfg.GeminiEnabled,
                 gemini_model = string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-2.5-flash" : cfg.GeminiModel,
                 gemini_api_key = geminiKey,
                 claude_enabled = cfg.ClaudeEnabled,
                 claude_model = string.IsNullOrWhiteSpace(cfg.ClaudeModel) ? "claude-sonnet-4-20250514" : cfg.ClaudeModel,
                 claude_api_key = claudeKey,
-                timeout_seconds = Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 45 : cfg.RequestTimeoutSeconds, 1, 120),
-                max_output_tokens = Math.Clamp(cfg.MaxOutputTokens <= 0 ? 3000 : cfg.MaxOutputTokens, 256, 16384),
+                timeout_seconds = timeoutSeconds,
+                max_output_tokens = maxOutputTokens,
                 temperature = Math.Clamp(cfg.Temperature < 0 ? 0.2m : cfg.Temperature, 0m, 1m),
                 max_retries = Math.Clamp(cfg.RetryCount < 0 ? 1 : cfg.RetryCount, 0, 3),
                 fallback_policy = string.IsNullOrWhiteSpace(cfg.FallbackPolicy) ? "NONE" : cfg.FallbackPolicy.Trim().ToUpperInvariant(),
@@ -1355,7 +1368,8 @@ namespace Buyer.Application.Features.Shared
         {
             HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_ENGINE);
             using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 150)));
+            // Local Ollama recipe generation can exceed 2 minutes on CPU hosts.
+            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 210)));
 
             string url = $"{GetCulinaryEngineBaseUrl()}{path}";
             string json = JsonSerializer.Serialize(body, SnakeJson);
