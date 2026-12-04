@@ -380,7 +380,19 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={localEnabled} onChange={(e) => setLocalEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={localEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setLocalEnabled(on);
+                if (!on && geminiEnabled && (operatingMode === "LOCAL" || operatingMode === "HYBRID")) {
+                  setAllowExternalAi(true);
+                  setOperatingMode("GEMINI");
+                }
+              }}
+            />
             Enable Local AI provider
           </label>
           <div className="sila-field">
@@ -413,7 +425,14 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               onChange={(e) => {
                 const on = e.target.checked;
                 setGeminiEnabled(on);
-                if (on) setAllowExternalAi(true);
+                if (on) {
+                  setAllowExternalAi(true);
+                  // Activating Gemini Flash for AI Recipe Builder requires Operating Mode = GEMINI
+                  // (mode LOCAL + Local disabled yields "No authorized AI provider").
+                  if (operatingMode === "LOCAL" || !localEnabled) {
+                    setOperatingMode("GEMINI");
+                  }
+                }
               }}
             />
             Enable Gemini provider

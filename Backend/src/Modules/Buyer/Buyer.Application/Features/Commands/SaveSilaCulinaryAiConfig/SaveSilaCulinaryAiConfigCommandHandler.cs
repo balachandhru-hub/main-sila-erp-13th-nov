@@ -79,7 +79,39 @@ namespace Buyer.Application.Features.Commands.SaveSilaCulinaryAiConfig
             entity.MonthlyCostBudgetUsd = Math.Round(input.MonthlyCostBudgetUsd, 2);
             entity.RetryCount = input.RetryCount;
             entity.FallbackPolicy = SilaCulinaryAiSettings.NormalizeFallback(input.FallbackPolicy);
-            entity.TaskRoutingJson = SilaCulinaryAiSettings.SerializeTaskRouting(input.TaskRouting);
+
+            // Keep Operating Mode aligned with the provider the admin actually activated.
+            // Common failure: Gemini Flash enabled + Local disabled while mode stayed LOCAL →
+            // recipe generation returns "No authorized AI provider".
+            bool geminiReady = entity.AllowExternalAi && entity.GeminiEnabled
+                && !string.IsNullOrWhiteSpace(entity.ProtectedGeminiApiKey);
+            bool claudeReady = entity.AllowExternalAi && entity.ClaudeEnabled
+                && !string.IsNullOrWhiteSpace(entity.ProtectedClaudeApiKey);
+            if (entity.OperatingMode == SilaCulinaryAiSettings.MODE_LOCAL && !entity.LocalEnabled)
+            {
+                if (geminiReady)
+                {
+                    entity.OperatingMode = SilaCulinaryAiSettings.MODE_GEMINI;
+                }
+                else if (claudeReady)
+                {
+                    entity.OperatingMode = SilaCulinaryAiSettings.MODE_CLAUDE;
+                }
+            }
+
+            Dictionary<string, string> routing = SilaCulinaryAiSettings.NormalizeTaskRouting(input.TaskRouting);
+            if (entity.OperatingMode == SilaCulinaryAiSettings.MODE_GEMINI && geminiReady)
+            {
+                foreach (string task in SilaCulinaryAiSettings.SupportedTasks)
+                {
+                    if (string.Equals(routing.GetValueOrDefault(task), SilaCulinaryAiSettings.MODE_LOCAL, StringComparison.OrdinalIgnoreCase)
+                        && !entity.LocalEnabled)
+                    {
+                        routing[task] = SilaCulinaryAiSettings.MODE_GEMINI;
+                    }
+                }
+            }
+            entity.TaskRoutingJson = SilaCulinaryAiSettings.SerializeTaskRouting(routing);
             entity.FeatureFlagsJson = SilaCulinaryAiSettings.SerializeFeatureFlags(input.FeatureFlags);
             if (input.MaterialConfig != null)
             {

@@ -89,6 +89,26 @@ class AiProviderAdapter(ABC):
         raise NotImplementedError
 
 
+def _provider_ready(policy: ProviderPolicy, kind: ProviderKind) -> tuple[ProviderKind, str] | None:
+    if kind == "LOCAL":
+        if policy.local_enabled and (policy.local_endpoint or "").strip():
+            return ("LOCAL", policy.local_model)
+        return None
+    if kind == "GEMINI":
+        if policy.tenant_external_ai_allowed and policy.gemini_enabled and (
+            policy.gemini_api_key_present or bool(policy.gemini_api_key)
+        ):
+            return ("GEMINI", policy.gemini_model)
+        return None
+    if kind == "CLAUDE":
+        if policy.tenant_external_ai_allowed and policy.claude_enabled and (
+            policy.claude_api_key_present or bool(policy.claude_api_key)
+        ):
+            return ("CLAUDE", policy.claude_model)
+        return None
+    return None
+
+
 def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[tuple[ProviderKind, str]]:
     """
     Determine ordered providers respecting tenant privacy and explicit enablement.
@@ -103,7 +123,9 @@ def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[
         candidates = ["CLAUDE"]
     elif policy.operating_mode == "HYBRID":
         preferred = policy.task_routing.get(task_name, "LOCAL")
-        candidates = [preferred]
+        if preferred not in ("LOCAL", "GEMINI", "CLAUDE"):
+            preferred = "LOCAL"
+        candidates = [preferred]  # type: ignore[list-item]
 
     if policy.fallback_policy == "LOCAL_ONLY" and "LOCAL" not in candidates:
         candidates.append("LOCAL")
@@ -115,15 +137,17 @@ def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[
 
     authorized: list[tuple[ProviderKind, str]] = []
     for kind in candidates:
-        if kind == "LOCAL":
-            if policy.local_enabled and (policy.local_endpoint or "").strip():
-                authorized.append(("LOCAL", policy.local_model))
-        elif kind == "GEMINI":
-            if policy.tenant_external_ai_allowed and policy.gemini_enabled and (policy.gemini_api_key_present or bool(policy.gemini_api_key)):
-                authorized.append(("GEMINI", policy.gemini_model))
-        elif kind == "CLAUDE":
-            if policy.tenant_external_ai_allowed and policy.claude_enabled and (policy.claude_api_key_present or bool(policy.claude_api_key)):
-                authorized.append(("CLAUDE", policy.claude_model))
+        ready = _provider_ready(policy, kind)
+        if ready is not None:
+            authorized.append(ready)
+
+    # Rescue path: Operating Mode left on LOCAL while Local is disabled, but Gemini/Claude
+    # is fully authorized (common after enabling Gemini Flash without changing mode).
+    if not authorized:
+        for kind in ("GEMINI", "CLAUDE", "LOCAL"):
+            ready = _provider_ready(policy, kind)  # type: ignore[arg-type]
+            if ready is not None and ready not in authorized:
+                authorized.append(ready)
     return authorized
 
 
