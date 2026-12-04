@@ -44,7 +44,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
   const [localEndpoint, setLocalEndpoint] = useState("http://127.0.0.1:11434");
   const [localModel, setLocalModel] = useState("llama3.1:8b");
   const [geminiEnabled, setGeminiEnabled] = useState(false);
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [claudeEnabled, setClaudeEnabled] = useState(false);
@@ -75,7 +75,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
     setLocalEndpoint(data.localEndpoint ?? "http://127.0.0.1:11434");
     setLocalModel(data.localModel ?? "llama3.1:8b");
     setGeminiEnabled(data.geminiEnabled);
-    setGeminiModel(data.geminiModel ?? "gemini-2.5-flash");
+    setGeminiModel(data.geminiModel ?? "gemini-3.5-flash-lite");
     // Keep the password field empty when a key is already saved — avoids sending the masked
     // placeholder on Test/Save. Badge still shows the masked hint.
     setGeminiApiKey("");

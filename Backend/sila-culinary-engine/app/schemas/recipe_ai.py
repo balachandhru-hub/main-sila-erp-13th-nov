@@ -209,7 +209,7 @@ class ProviderRuntimeConfig(BaseModel):
     local_endpoint: str | None = None
     local_model: str = "qwen2.5:1.5b-instruct"
     gemini_enabled: bool = False
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str | None = None
     claude_enabled: bool = False
     claude_model: str = "claude-sonnet-4-20250514"

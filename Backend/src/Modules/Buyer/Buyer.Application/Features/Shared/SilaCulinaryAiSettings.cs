@@ -273,7 +273,7 @@ namespace Buyer.Application.Features.Shared
             // CPU-friendly default for Cloud Agent / laptop Local AI. Larger models remain selectable.
             LocalModel = "qwen2.5:1.5b-instruct",
             GeminiEnabled = false,
-            GeminiModel = "gemini-2.5-flash",
+            GeminiModel = "gemini-3.5-flash-lite",
             ClaudeEnabled = false,
             ClaudeModel = "claude-sonnet-4-20250514",
             RequestTimeoutSeconds = 90,

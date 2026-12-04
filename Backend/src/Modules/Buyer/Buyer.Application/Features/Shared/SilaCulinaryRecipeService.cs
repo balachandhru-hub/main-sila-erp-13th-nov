@@ -71,17 +71,20 @@ namespace Buyer.Application.Features.Shared
 
     public class SilaCulinaryRecipeService : ISilaCulinaryRecipeService
     {
+        // Culinary engine (Pydantic Decimal) emits numeric fields as JSON strings; allow round-trip.
         private static readonly JsonSerializerOptions SnakeJson = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            PropertyNameCaseInsensitive = true
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString
         };
 
         private static readonly JsonSerializerOptions CamelJson = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = true
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString
         };
 
         private static readonly Regex SecretPattern = new(
@@ -1194,13 +1197,18 @@ namespace Buyer.Application.Features.Shared
                 : cfg.OperatingMode.Trim().ToUpperInvariant();
             bool isLocal = operatingMode == SilaCulinaryAiSettings.MODE_LOCAL;
             // Local CPU Ollama needs headroom, but huge token budgets stall recipe generation.
+            // External Gemini/Claude need a larger budget so structured recipe JSON is not truncated mid-object.
             int timeoutSeconds = Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 90 : cfg.RequestTimeoutSeconds, 1, isLocal ? 180 : 120);
-            int maxTokensDefault = isLocal ? 1200 : 3000;
+            int maxTokensDefault = isLocal ? 1200 : 8192;
             int maxTokensCeiling = isLocal ? 1600 : 16384;
             int maxOutputTokens = Math.Clamp(
                 cfg.MaxOutputTokens <= 0 ? maxTokensDefault : cfg.MaxOutputTokens,
                 256,
                 maxTokensCeiling);
+            if (!isLocal && maxOutputTokens < 4096)
+            {
+                maxOutputTokens = 4096;
+            }
 
             // Must match sila-culinary-engine ProviderRuntimeConfig field names.
             return new
@@ -1212,7 +1220,7 @@ namespace Buyer.Application.Features.Shared
                 local_endpoint = cfg.LocalEndpoint,
                 local_model = string.IsNullOrWhiteSpace(cfg.LocalModel) ? "qwen2.5:1.5b-instruct" : cfg.LocalModel,
                 gemini_enabled = cfg.GeminiEnabled,
-                gemini_model = string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-2.5-flash" : cfg.GeminiModel,
+                gemini_model = string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-3.5-flash-lite" : cfg.GeminiModel,
                 gemini_api_key = geminiKey,
                 claude_enabled = cfg.ClaudeEnabled,
                 claude_model = string.IsNullOrWhiteSpace(cfg.ClaudeModel) ? "claude-sonnet-4-20250514" : cfg.ClaudeModel,

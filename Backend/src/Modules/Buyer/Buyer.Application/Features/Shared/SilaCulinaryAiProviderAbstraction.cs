@@ -86,7 +86,7 @@ namespace Buyer.Application.Features.Shared
                 {
                     geminiResult.ModelChecked = !string.IsNullOrWhiteSpace(request.ModelOverride)
                         ? request.ModelOverride.Trim()
-                        : (config.GeminiModel ?? "gemini-2.5-flash");
+                        : (config.GeminiModel ?? "gemini-3.5-flash-lite");
                 }
                 return geminiResult;
             }
