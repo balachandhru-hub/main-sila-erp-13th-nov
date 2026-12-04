@@ -8,7 +8,7 @@ export type AiBuilderQuickAction = "generate" | "stock" | "document" | "photo";
 
 interface CulinaryAiRecipeBuilderLandingProps {
   prompt: string;
-  onPromptChange: (value: string);
+  onPromptChange: (value: string) => void;
   portions: number;
   onPortionsChange: (value: number) => void;
   targetCost: string;
