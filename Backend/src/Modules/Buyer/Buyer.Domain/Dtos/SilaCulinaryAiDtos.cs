@@ -193,6 +193,12 @@ namespace Buyer.Domain.Dtos
         public string Provider { get; set; } = "LOCAL";
         public string? LocalEndpointOverride { get; set; }
         public string? ModelOverride { get; set; }
+        /// <summary>Draft UI value for Tenant External AI Consent (test only; does not persist).</summary>
+        public bool? AllowExternalAiOverride { get; set; }
+        /// <summary>Draft UI value for provider enabled toggle (test only).</summary>
+        public bool? ProviderEnabledOverride { get; set; }
+        /// <summary>Unsaved API key typed in the form (test only; never logged).</summary>
+        public string? ApiKeyOverride { get; set; }
     }
 
     public class SilaCulinaryAiConnectionTestResultDto

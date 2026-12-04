@@ -82,6 +82,20 @@ namespace Buyer.Tests.Shared
 
             Assert.False(res.Success);
             Assert.Equal("EXTERNAL_AI_DISABLED", res.StatusCode);
+
+            SilaCulinaryAiConnectionTestResultDto withDraftConsent = await gateway.TestConnectionAsync(
+                config,
+                new SilaCulinaryAiConnectionTestRequestDto
+                {
+                    Provider = "GEMINI",
+                    AllowExternalAiOverride = true,
+                    ProviderEnabledOverride = true,
+                    ApiKeyOverride = "test-gemini-key",
+                },
+                CancellationToken.None);
+
+            // Draft consent unlocks the privacy gate; credential/network may still fail in unit tests.
+            Assert.NotEqual("EXTERNAL_AI_DISABLED", withDraftConsent.StatusCode);
         }
     }
 }

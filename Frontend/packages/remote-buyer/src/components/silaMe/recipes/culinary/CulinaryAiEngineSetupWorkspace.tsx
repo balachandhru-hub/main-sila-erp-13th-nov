@@ -163,14 +163,57 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
   const handleTest = async (provider: "LOCAL" | "GEMINI" | "CLAUDE") => {
     setTestingProvider(provider);
     try {
-      const result = await testCulinaryAiConnection(provider);
+      let consentForTest = allowExternalAi;
+      let providerEnabledForTest =
+        provider === "LOCAL" ? localEnabled : provider === "GEMINI" ? geminiEnabled : claudeEnabled;
+
+      // External provider tests need consent + enablement. Apply draft form overrides so users
+      // can test before Save, and auto-enable the obvious toggles when they click Test.
+      if (provider === "GEMINI" || provider === "CLAUDE") {
+        if (!consentForTest) {
+          consentForTest = true;
+          setAllowExternalAi(true);
+          toastService.info(
+            "Tenant External AI Consent was turned on for this test. Save configuration to keep it."
+          );
+        }
+        if (!providerEnabledForTest) {
+          providerEnabledForTest = true;
+          if (provider === "GEMINI") setGeminiEnabled(true);
+          else setClaudeEnabled(true);
+        }
+      }
+
+      const result = await testCulinaryAiConnection(provider, {
+        localEndpointOverride: provider === "LOCAL" ? localEndpoint.trim() || null : undefined,
+        modelOverride:
+          provider === "LOCAL"
+            ? localModel.trim() || null
+            : provider === "GEMINI"
+              ? geminiModel.trim() || null
+              : claudeModel.trim() || null,
+        allowExternalAiOverride: provider === "LOCAL" ? undefined : consentForTest,
+        providerEnabledOverride: providerEnabledForTest,
+        apiKeyOverride:
+          provider === "GEMINI"
+            ? geminiApiKey.trim() || null
+            : provider === "CLAUDE"
+              ? claudeApiKey.trim() || null
+              : undefined,
+      });
       setTestResult(result);
       if (result.success) {
         toastService.success(result.message);
       } else {
         toastService.error(result.message);
       }
-      await load();
+      // Reload persisted status (last test timestamps) without wiping unsaved form consent/keys.
+      const [loaded, idx] = await Promise.all([
+        getCulinaryAiConfig(),
+        getMaterialIndexStatus().catch(() => null),
+      ]);
+      setConfig(loaded);
+      setIndexStatus(idx);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Connection test failed.");
     } finally {
@@ -248,7 +291,15 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
                 className="sila-select"
                 disabled={readOnly}
                 value={operatingMode}
-                onChange={(e) => setOperatingMode(e.target.value as CulinaryAiMode)}
+                onChange={(e) => {
+                  const next = e.target.value as CulinaryAiMode;
+                  setOperatingMode(next);
+                  if (next === "GEMINI" || next === "CLAUDE" || next === "HYBRID") {
+                    setAllowExternalAi(true);
+                  }
+                  if (next === "GEMINI" || next === "HYBRID") setGeminiEnabled(true);
+                  if (next === "CLAUDE" || next === "HYBRID") setClaudeEnabled(true);
+                }}
               >
                 <option value="LOCAL">Local AI only</option>
                 <option value="GEMINI">Google Gemini</option>
@@ -271,7 +322,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               </select>
             </div>
           </div>
-          <label className="cs2-checkbox-row" style={{ marginTop: 12 }}>
+          <label className="cs2-checkbox-row" id="cs2-ai-external-consent" style={{ marginTop: 12 }}>
             <input
               type="checkbox"
               disabled={readOnly}
@@ -279,7 +330,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               onChange={(e) => setAllowExternalAi(e.target.checked)}
             />
             <span>
-              <strong>Tenant External AI Consent:</strong> Explicitly permit sending non-credential culinary prompts to configured external LLM providers (Gemini / Claude).
+              <strong>Tenant External AI Consent:</strong> Explicitly permit sending non-credential culinary prompts to configured external LLM providers (Gemini / Claude). Required before Test Gemini / Test Claude. Clicking those tests can turn this on for you — Save to keep it.
             </span>
           </label>
         </section>
@@ -353,7 +404,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={geminiEnabled} onChange={(e) => setGeminiEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={geminiEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setGeminiEnabled(on);
+                if (on) setAllowExternalAi(true);
+              }}
+            />
             Enable Gemini provider
           </label>
           <div className="sila-field">
@@ -384,7 +444,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={claudeEnabled} onChange={(e) => setClaudeEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={claudeEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setClaudeEnabled(on);
+                if (on) setAllowExternalAi(true);
+              }}
+            />
             Enable Claude provider
           </label>
           <div className="sila-field">

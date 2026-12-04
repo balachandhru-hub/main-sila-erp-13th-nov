@@ -61,36 +61,56 @@ namespace Buyer.Application.Features.Shared
 
             if (provider == SilaCulinaryAiSettings.MODE_GEMINI)
             {
-                if (!config.AllowExternalAi)
+                bool allowExternal = request.AllowExternalAiOverride ?? config.AllowExternalAi;
+                bool geminiEnabled = request.ProviderEnabledOverride ?? config.GeminiEnabled;
+                if (!allowExternal)
                 {
-                    return Failed(provider, "EXTERNAL_AI_DISABLED", "External AI providers are blocked by tenant privacy policy. Enable 'Allow external AI providers' to test Gemini.", now);
+                    return Failed(
+                        provider,
+                        "EXTERNAL_AI_DISABLED",
+                        "External AI providers are blocked by tenant privacy policy. Turn on Tenant External AI Consent, then Test Gemini again (Save to keep the consent).",
+                        now);
                 }
-                if (!config.GeminiEnabled)
+                if (!geminiEnabled)
                 {
-                    return Failed(provider, "PROVIDER_DISABLED", "Gemini provider is disabled.", now);
+                    return Failed(provider, "PROVIDER_DISABLED", "Gemini provider is disabled. Enable Gemini provider, then retry the test.", now);
                 }
-                string? apiKey = UnprotectOrNull(config.ProtectedGeminiApiKey);
+                string? apiKey = FirstNonEmpty(request.ApiKeyOverride, UnprotectOrNull(config.ProtectedGeminiApiKey));
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
-                    return Failed(provider, "MISSING_CREDENTIALS", "No Gemini API credential is saved on the server.", now);
+                    return Failed(provider, "MISSING_CREDENTIALS", "No Gemini API credential is available. Paste a key in AI Setup (or Save one), then retry.", now);
                 }
-                return await TestGeminiAsync(apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
+                SilaCulinaryAiConnectionTestResultDto geminiResult = await TestGeminiAsync(
+                    apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
+                if (geminiResult.Success && string.IsNullOrWhiteSpace(geminiResult.ModelChecked))
+                {
+                    geminiResult.ModelChecked = !string.IsNullOrWhiteSpace(request.ModelOverride)
+                        ? request.ModelOverride.Trim()
+                        : (config.GeminiModel ?? "gemini-2.5-flash");
+                }
+                return geminiResult;
             }
 
             if (provider == SilaCulinaryAiSettings.MODE_CLAUDE)
             {
-                if (!config.AllowExternalAi)
+                bool allowExternal = request.AllowExternalAiOverride ?? config.AllowExternalAi;
+                bool claudeEnabled = request.ProviderEnabledOverride ?? config.ClaudeEnabled;
+                if (!allowExternal)
                 {
-                    return Failed(provider, "EXTERNAL_AI_DISABLED", "External AI providers are blocked by tenant privacy policy. Enable 'Allow external AI providers' to test Claude.", now);
+                    return Failed(
+                        provider,
+                        "EXTERNAL_AI_DISABLED",
+                        "External AI providers are blocked by tenant privacy policy. Turn on Tenant External AI Consent, then Test Claude again (Save to keep the consent).",
+                        now);
                 }
-                if (!config.ClaudeEnabled)
+                if (!claudeEnabled)
                 {
-                    return Failed(provider, "PROVIDER_DISABLED", "Claude provider is disabled.", now);
+                    return Failed(provider, "PROVIDER_DISABLED", "Claude provider is disabled. Enable Claude provider, then retry the test.", now);
                 }
-                string? apiKey = UnprotectOrNull(config.ProtectedClaudeApiKey);
+                string? apiKey = FirstNonEmpty(request.ApiKeyOverride, UnprotectOrNull(config.ProtectedClaudeApiKey));
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
-                    return Failed(provider, "MISSING_CREDENTIALS", "No Claude API credential is saved on the server.", now);
+                    return Failed(provider, "MISSING_CREDENTIALS", "No Claude API credential is available. Paste a key in AI Setup (or Save one), then retry.", now);
                 }
                 return await TestClaudeAsync(apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
             }
@@ -271,6 +291,18 @@ namespace Buyer.Application.Features.Shared
                 // Ignore non-JSON bodies (e.g. plain health checks).
             }
             return names;
+        }
+
+        private static string? FirstNonEmpty(params string?[] values)
+        {
+            foreach (string? value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value) && !SilaCulinaryAiSettings.IsMaskedPlaceholder(value))
+                {
+                    return value.Trim();
+                }
+            }
+            return null;
         }
 
         private static SilaCulinaryAiConnectionTestResultDto Failed(

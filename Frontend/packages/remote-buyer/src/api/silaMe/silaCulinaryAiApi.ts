@@ -276,13 +276,32 @@ export const saveCulinaryAiConfig = async (
   }
 };
 
+export interface CulinaryAiConnectionTestOptions {
+  localEndpointOverride?: string | null;
+  modelOverride?: string | null;
+  /** Draft Tenant External AI Consent from the form (test only). */
+  allowExternalAiOverride?: boolean;
+  /** Draft provider-enabled toggle from the form (test only). */
+  providerEnabledOverride?: boolean;
+  /** Unsaved API key typed in the form (test only). */
+  apiKeyOverride?: string | null;
+}
+
 export const testCulinaryAiConnection = async (
-  provider: "LOCAL" | "GEMINI" | "CLAUDE"
+  provider: "LOCAL" | "GEMINI" | "CLAUDE",
+  options: CulinaryAiConnectionTestOptions = {}
 ): Promise<SilaCulinaryAiConnectionTestResult> => {
   try {
     const res = await axiosInstance.post<SilaCulinaryAiConnectionTestResult>(
       `${BASE}/test-connection`,
-      { provider }
+      {
+        provider,
+        localEndpointOverride: options.localEndpointOverride ?? undefined,
+        modelOverride: options.modelOverride ?? undefined,
+        allowExternalAiOverride: options.allowExternalAiOverride,
+        providerEnabledOverride: options.providerEnabledOverride,
+        apiKeyOverride: options.apiKeyOverride?.trim() || undefined,
+      }
     );
     return res.data;
   } catch (err) {
