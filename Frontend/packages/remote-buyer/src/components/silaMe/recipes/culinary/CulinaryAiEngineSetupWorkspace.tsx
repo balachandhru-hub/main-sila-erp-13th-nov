@@ -76,11 +76,13 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
     setLocalModel(data.localModel ?? "llama3.1:8b");
     setGeminiEnabled(data.geminiEnabled);
     setGeminiModel(data.geminiModel ?? "gemini-2.5-flash");
-    setGeminiApiKey(data.geminiKeyMasked ?? "");
+    // Keep the password field empty when a key is already saved — avoids sending the masked
+    // placeholder on Test/Save. Badge still shows the masked hint.
+    setGeminiApiKey("");
     setClearGeminiKey(false);
     setClaudeEnabled(data.claudeEnabled);
     setClaudeModel(data.claudeModel ?? "claude-sonnet-4-5");
-    setClaudeApiKey(data.claudeKeyMasked ?? "");
+    setClaudeApiKey("");
     setClearClaudeKey(false);
     setRequestTimeoutSeconds(data.requestTimeoutSeconds);
     setMaxOutputTokens(data.maxOutputTokens);
@@ -422,7 +424,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
           </div>
           <div className="sila-field" style={{ marginTop: 8 }}>
             <label className="sila-label" htmlFor="cs2-gem-key">API Credential (Masked on Reload)</label>
-            <input id="cs2-gem-key" type="password" autoComplete="new-password" className="sila-input" disabled={readOnly} value={geminiApiKey} onChange={(e) => { setGeminiApiKey(e.target.value); setClearGeminiKey(false); }} />
+            <input
+              id="cs2-gem-key"
+              type="password"
+              autoComplete="new-password"
+              className="sila-input"
+              disabled={readOnly}
+              value={geminiApiKey}
+              placeholder={config.geminiKeyConfigured ? `Saved key ${config.geminiKeyMasked || ""} — paste to replace` : "Paste Google AI Studio key (AIza…)"}
+              onChange={(e) => { setGeminiApiKey(e.target.value); setClearGeminiKey(false); }}
+            />
           </div>
           <div className="cs2-actions-row" style={{ marginTop: 12 }}>
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" disabled={readOnly || testingProvider !== null} onClick={() => handleTest("GEMINI")}>
@@ -462,7 +473,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
           </div>
           <div className="sila-field" style={{ marginTop: 8 }}>
             <label className="sila-label" htmlFor="cs2-cld-key">API Credential (Masked on Reload)</label>
-            <input id="cs2-cld-key" type="password" autoComplete="new-password" className="sila-input" disabled={readOnly} value={claudeApiKey} onChange={(e) => { setClaudeApiKey(e.target.value); setClearClaudeKey(false); }} />
+            <input
+              id="cs2-cld-key"
+              type="password"
+              autoComplete="new-password"
+              className="sila-input"
+              disabled={readOnly}
+              value={claudeApiKey}
+              placeholder={config.claudeKeyConfigured ? `Saved key ${config.claudeKeyMasked || ""} — paste to replace` : "Paste Anthropic API key"}
+              onChange={(e) => { setClaudeApiKey(e.target.value); setClearClaudeKey(false); }}
+            />
           </div>
           <div className="cs2-actions-row" style={{ marginTop: 12 }}>
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" disabled={readOnly || testingProvider !== null} onClick={() => handleTest("CLAUDE")}>
