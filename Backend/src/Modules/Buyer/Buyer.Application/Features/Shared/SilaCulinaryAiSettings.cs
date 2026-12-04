@@ -88,9 +88,9 @@ namespace Buyer.Application.Features.Shared
         {
             _ = NormalizeMode(input.OperatingMode);
             _ = NormalizeFallback(input.FallbackPolicy);
-            if (input.RequestTimeoutSeconds < 5 || input.RequestTimeoutSeconds > 120)
+            if (input.RequestTimeoutSeconds < 5 || input.RequestTimeoutSeconds > 180)
             {
-                throw new BadRequestCustomException("Invalid timeout.", "Timeout must be between 5 and 120 seconds.");
+                throw new BadRequestCustomException("Invalid timeout.", "Timeout must be between 5 and 180 seconds.");
             }
             if (input.MaxOutputTokens < 128 || input.MaxOutputTokens > 16384)
             {
@@ -270,12 +270,13 @@ namespace Buyer.Application.Features.Shared
             AllowExternalAi = false,
             LocalEnabled = true,
             LocalEndpoint = "http://127.0.0.1:11434",
-            LocalModel = "qwen2.5:7b-instruct",
+            // CPU-friendly default for Cloud Agent / laptop Local AI. Larger models remain selectable.
+            LocalModel = "qwen2.5:1.5b-instruct",
             GeminiEnabled = false,
-            GeminiModel = "gemini-2.5-flash",
+            GeminiModel = "gemini-3.5-flash-lite",
             ClaudeEnabled = false,
             ClaudeModel = "claude-sonnet-4-20250514",
-            RequestTimeoutSeconds = 30,
+            RequestTimeoutSeconds = 90,
             MaxOutputTokens = 2048,
             Temperature = 0.20m,
             DailyRequestLimit = 200,

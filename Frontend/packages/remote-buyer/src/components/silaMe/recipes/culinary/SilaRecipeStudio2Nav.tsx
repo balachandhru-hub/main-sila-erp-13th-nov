@@ -109,7 +109,7 @@ const SilaRecipeStudio2Nav: React.FC<SilaRecipeStudio2NavProps> = ({
         { id: "legacy-upload", label: "Legacy Recipe Upload", routeKind: "legacy-upload" },
         {
           id: "ai-planner",
-          label: "AI Recipe Planner",
+          label: "AI Recipe Builder",
           routeKind: "ai-planner",
           statusBadge: flags.recipePlannerPreviewEnabled ? "Preview" : "Not Enabled",
           statusTone: flags.recipePlannerPreviewEnabled ? "info" : "neutral",

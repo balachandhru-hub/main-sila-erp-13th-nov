@@ -382,7 +382,8 @@ export const generateCulinaryRecipe = async (
 ): Promise<CulinaryRecipeDraftDetail> => {
   try {
     const res = await axiosInstance.post<CulinaryRecipeDraftDetail>(`${BASE}/generate`, request, {
-      timeout: 120000,
+      // Local Ollama generation can exceed 2 minutes on CPU hosts.
+      timeout: 210000,
       signal,
     });
     return res.data;
@@ -399,7 +400,7 @@ export const refineCulinaryRecipe = async (
   try {
     const res = await axiosInstance.post<CulinaryRefineResponse>(`${BASE}/refine`, request, {
       params: draftId ? { draftId } : undefined,
-      timeout: 120000,
+      timeout: 210000,
       signal,
     });
     return res.data;

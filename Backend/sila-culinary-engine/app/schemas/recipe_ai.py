@@ -207,15 +207,15 @@ class ProviderRuntimeConfig(BaseModel):
     tenant_external_ai_allowed: bool = False
     local_enabled: bool = True
     local_endpoint: str | None = None
-    local_model: str = "qwen2.5:7b-instruct"
+    local_model: str = "qwen2.5:1.5b-instruct"
     gemini_enabled: bool = False
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str | None = None
     claude_enabled: bool = False
     claude_model: str = "claude-sonnet-4-20250514"
     claude_api_key: str | None = None
-    timeout_seconds: float = Field(default=45.0, gt=0.0, le=120.0)
-    max_output_tokens: int = Field(default=3000, ge=256, le=16384)
+    timeout_seconds: float = Field(default=90.0, gt=0.0, le=180.0)
+    max_output_tokens: int = Field(default=1200, ge=256, le=16384)
     temperature: float = Field(default=0.2, ge=0.0, le=1.0)
     max_retries: int = Field(default=1, ge=0, le=3)
     fallback_policy: Literal["NONE", "LOCAL_ONLY", "CONFIGURED_ORDER"] = "NONE"

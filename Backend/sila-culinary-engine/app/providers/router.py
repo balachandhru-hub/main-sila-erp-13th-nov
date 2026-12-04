@@ -9,6 +9,9 @@ from decimal import Decimal
 from typing import Literal, Type, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
+from app.engines.validation import coerce_raw_recipe_json
+from app.schemas.recipe_ai import StructuredRecipePayload
+
 OperatingMode = Literal["LOCAL", "GEMINI", "CLAUDE", "HYBRID"]
 ProviderKind = Literal["LOCAL", "GEMINI", "CLAUDE"]
 FallbackPolicy = Literal["NONE", "LOCAL_ONLY", "CONFIGURED_ORDER"]
@@ -21,9 +24,9 @@ class ProviderPolicy(BaseModel):
     tenant_id: str
     local_enabled: bool = True
     local_endpoint: str | None = None
-    local_model: str = "qwen2.5:7b-instruct"
+    local_model: str = "qwen2.5:1.5b-instruct"
     gemini_enabled: bool = False
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_api_key_present: bool = False
     gemini_api_key: str | None = Field(default=None, repr=False)
     claude_enabled: bool = False
@@ -31,7 +34,7 @@ class ProviderPolicy(BaseModel):
     claude_api_key_present: bool = False
     claude_api_key: str | None = Field(default=None, repr=False)
     tenant_external_ai_allowed: bool = False
-    timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
+    timeout_seconds: float = Field(default=90.0, gt=0.0, le=180.0)
     max_retries: int = Field(default=1, ge=0, le=3)
     fallback_policy: FallbackPolicy = "NONE"
     fallback_order: list[ProviderKind] = Field(default_factory=lambda: ["LOCAL", "GEMINI", "CLAUDE"])
@@ -86,6 +89,26 @@ class AiProviderAdapter(ABC):
         raise NotImplementedError
 
 
+def _provider_ready(policy: ProviderPolicy, kind: ProviderKind) -> tuple[ProviderKind, str] | None:
+    if kind == "LOCAL":
+        if policy.local_enabled and (policy.local_endpoint or "").strip():
+            return ("LOCAL", policy.local_model)
+        return None
+    if kind == "GEMINI":
+        if policy.tenant_external_ai_allowed and policy.gemini_enabled and (
+            policy.gemini_api_key_present or bool(policy.gemini_api_key)
+        ):
+            return ("GEMINI", policy.gemini_model)
+        return None
+    if kind == "CLAUDE":
+        if policy.tenant_external_ai_allowed and policy.claude_enabled and (
+            policy.claude_api_key_present or bool(policy.claude_api_key)
+        ):
+            return ("CLAUDE", policy.claude_model)
+        return None
+    return None
+
+
 def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[tuple[ProviderKind, str]]:
     """
     Determine ordered providers respecting tenant privacy and explicit enablement.
@@ -100,7 +123,9 @@ def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[
         candidates = ["CLAUDE"]
     elif policy.operating_mode == "HYBRID":
         preferred = policy.task_routing.get(task_name, "LOCAL")
-        candidates = [preferred]
+        if preferred not in ("LOCAL", "GEMINI", "CLAUDE"):
+            preferred = "LOCAL"
+        candidates = [preferred]  # type: ignore[list-item]
 
     if policy.fallback_policy == "LOCAL_ONLY" and "LOCAL" not in candidates:
         candidates.append("LOCAL")
@@ -112,15 +137,17 @@ def resolve_candidate_providers(policy: ProviderPolicy, task_name: str) -> list[
 
     authorized: list[tuple[ProviderKind, str]] = []
     for kind in candidates:
-        if kind == "LOCAL":
-            if policy.local_enabled and (policy.local_endpoint or "").strip():
-                authorized.append(("LOCAL", policy.local_model))
-        elif kind == "GEMINI":
-            if policy.tenant_external_ai_allowed and policy.gemini_enabled and (policy.gemini_api_key_present or bool(policy.gemini_api_key)):
-                authorized.append(("GEMINI", policy.gemini_model))
-        elif kind == "CLAUDE":
-            if policy.tenant_external_ai_allowed and policy.claude_enabled and (policy.claude_api_key_present or bool(policy.claude_api_key)):
-                authorized.append(("CLAUDE", policy.claude_model))
+        ready = _provider_ready(policy, kind)
+        if ready is not None:
+            authorized.append(ready)
+
+    # Rescue path: Operating Mode left on LOCAL while Local is disabled, but Gemini/Claude
+    # is fully authorized (common after enabling Gemini Flash without changing mode).
+    if not authorized:
+        for kind in ("GEMINI", "CLAUDE", "LOCAL"):
+            ready = _provider_ready(policy, kind)  # type: ignore[arg-type]
+            if ready is not None and ready not in authorized:
+                authorized.append(ready)
     return authorized
 
 
@@ -165,7 +192,15 @@ class AiProviderRouter:
                     else:
                         coro = adapter.invoke_structured(current_req, model_name, policy.timeout_seconds)
                     raw = await asyncio.wait_for(coro, timeout=policy.timeout_seconds)
-                    validated = output_schema.model_validate(raw.raw_json)
+                    candidate = raw.raw_json
+                    if output_schema is StructuredRecipePayload:
+                        try:
+                            candidate = coerce_raw_recipe_json(candidate)
+                            raw.raw_json = candidate
+                        except Exception:
+                            # Fall through to schema validation with the original payload.
+                            candidate = raw.raw_json
+                    validated = output_schema.model_validate(candidate)
                     raw.latency_ms = int((time.monotonic() - start) * 1000)
                     raw.used_fallback = idx > 0
                     raw.validation_retries = retries_used

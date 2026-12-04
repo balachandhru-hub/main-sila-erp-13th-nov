@@ -827,7 +827,7 @@ const CulinarySuitePreviewScreen: React.FC = () => {
 
   return (
     <>
-      <ScreenHeader title="AI Recipe Planner" eyebrow="Phase 1A Mobile" back backTo="recipes" />
+      <ScreenHeader title="AI Recipe Builder" eyebrow="SILA Culinary Intelligence" back backTo="recipes" />
       <div className="sm-screen" data-testid="mobile-culinary-suite-preview">
         {!flags.culinarySuiteEnabled ? (
           <section className="sm-card">

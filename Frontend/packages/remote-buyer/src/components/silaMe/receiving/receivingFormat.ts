@@ -36,11 +36,10 @@ const LABELS: Record<string, string> = {
   AWAITING_PAYMENT: "Awaiting payment",
   PARTIALLY_PAID: "Partially paid",
   PAID: "Paid",
-  OVERDUE: "Overdue",
+  // OVERDUE already defined above under purchase-order statuses
   ERP_ACCEPTED: "Accepted by SAP",
   FAILED_LOCAL: "Local finalization failed",
-  // ERP posting
-  PENDING: "Pending",
+  // ERP posting (PENDING already defined above)
   FAILED: "Failed",
   SKIPPED: "Skipped",
   UNKNOWN: "Unknown — reconcile",

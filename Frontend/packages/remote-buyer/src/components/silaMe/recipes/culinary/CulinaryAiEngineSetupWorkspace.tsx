@@ -44,7 +44,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
   const [localEndpoint, setLocalEndpoint] = useState("http://127.0.0.1:11434");
   const [localModel, setLocalModel] = useState("llama3.1:8b");
   const [geminiEnabled, setGeminiEnabled] = useState(false);
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [clearGeminiKey, setClearGeminiKey] = useState(false);
   const [claudeEnabled, setClaudeEnabled] = useState(false);
@@ -75,12 +75,14 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
     setLocalEndpoint(data.localEndpoint ?? "http://127.0.0.1:11434");
     setLocalModel(data.localModel ?? "llama3.1:8b");
     setGeminiEnabled(data.geminiEnabled);
-    setGeminiModel(data.geminiModel ?? "gemini-2.5-flash");
-    setGeminiApiKey(data.geminiKeyMasked ?? "");
+    setGeminiModel(data.geminiModel ?? "gemini-3.5-flash-lite");
+    // Keep the password field empty when a key is already saved — avoids sending the masked
+    // placeholder on Test/Save. Badge still shows the masked hint.
+    setGeminiApiKey("");
     setClearGeminiKey(false);
     setClaudeEnabled(data.claudeEnabled);
     setClaudeModel(data.claudeModel ?? "claude-sonnet-4-5");
-    setClaudeApiKey(data.claudeKeyMasked ?? "");
+    setClaudeApiKey("");
     setClearClaudeKey(false);
     setRequestTimeoutSeconds(data.requestTimeoutSeconds);
     setMaxOutputTokens(data.maxOutputTokens);
@@ -163,14 +165,57 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
   const handleTest = async (provider: "LOCAL" | "GEMINI" | "CLAUDE") => {
     setTestingProvider(provider);
     try {
-      const result = await testCulinaryAiConnection(provider);
+      let consentForTest = allowExternalAi;
+      let providerEnabledForTest =
+        provider === "LOCAL" ? localEnabled : provider === "GEMINI" ? geminiEnabled : claudeEnabled;
+
+      // External provider tests need consent + enablement. Apply draft form overrides so users
+      // can test before Save, and auto-enable the obvious toggles when they click Test.
+      if (provider === "GEMINI" || provider === "CLAUDE") {
+        if (!consentForTest) {
+          consentForTest = true;
+          setAllowExternalAi(true);
+          toastService.info(
+            "Tenant External AI Consent was turned on for this test. Save configuration to keep it."
+          );
+        }
+        if (!providerEnabledForTest) {
+          providerEnabledForTest = true;
+          if (provider === "GEMINI") setGeminiEnabled(true);
+          else setClaudeEnabled(true);
+        }
+      }
+
+      const result = await testCulinaryAiConnection(provider, {
+        localEndpointOverride: provider === "LOCAL" ? localEndpoint.trim() || null : undefined,
+        modelOverride:
+          provider === "LOCAL"
+            ? localModel.trim() || null
+            : provider === "GEMINI"
+              ? geminiModel.trim() || null
+              : claudeModel.trim() || null,
+        allowExternalAiOverride: provider === "LOCAL" ? undefined : consentForTest,
+        providerEnabledOverride: providerEnabledForTest,
+        apiKeyOverride:
+          provider === "GEMINI"
+            ? geminiApiKey.trim() || null
+            : provider === "CLAUDE"
+              ? claudeApiKey.trim() || null
+              : undefined,
+      });
       setTestResult(result);
       if (result.success) {
         toastService.success(result.message);
       } else {
         toastService.error(result.message);
       }
-      await load();
+      // Reload persisted status (last test timestamps) without wiping unsaved form consent/keys.
+      const [loaded, idx] = await Promise.all([
+        getCulinaryAiConfig(),
+        getMaterialIndexStatus().catch(() => null),
+      ]);
+      setConfig(loaded);
+      setIndexStatus(idx);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Connection test failed.");
     } finally {
@@ -248,7 +293,15 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
                 className="sila-select"
                 disabled={readOnly}
                 value={operatingMode}
-                onChange={(e) => setOperatingMode(e.target.value as CulinaryAiMode)}
+                onChange={(e) => {
+                  const next = e.target.value as CulinaryAiMode;
+                  setOperatingMode(next);
+                  if (next === "GEMINI" || next === "CLAUDE" || next === "HYBRID") {
+                    setAllowExternalAi(true);
+                  }
+                  if (next === "GEMINI" || next === "HYBRID") setGeminiEnabled(true);
+                  if (next === "CLAUDE" || next === "HYBRID") setClaudeEnabled(true);
+                }}
               >
                 <option value="LOCAL">Local AI only</option>
                 <option value="GEMINI">Google Gemini</option>
@@ -271,7 +324,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               </select>
             </div>
           </div>
-          <label className="cs2-checkbox-row" style={{ marginTop: 12 }}>
+          <label className="cs2-checkbox-row" id="cs2-ai-external-consent" style={{ marginTop: 12 }}>
             <input
               type="checkbox"
               disabled={readOnly}
@@ -279,7 +332,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               onChange={(e) => setAllowExternalAi(e.target.checked)}
             />
             <span>
-              <strong>Tenant External AI Consent:</strong> Explicitly permit sending non-credential culinary prompts to configured external LLM providers (Gemini / Claude).
+              <strong>Tenant External AI Consent:</strong> Explicitly permit sending non-credential culinary prompts to configured external LLM providers (Gemini / Claude). Required before Test Gemini / Test Claude. Clicking those tests can turn this on for you — Save to keep it.
             </span>
           </label>
         </section>
@@ -327,7 +380,19 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={localEnabled} onChange={(e) => setLocalEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={localEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setLocalEnabled(on);
+                if (!on && geminiEnabled && (operatingMode === "LOCAL" || operatingMode === "HYBRID")) {
+                  setAllowExternalAi(true);
+                  setOperatingMode("GEMINI");
+                }
+              }}
+            />
             Enable Local AI provider
           </label>
           <div className="sila-field">
@@ -353,7 +418,23 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={geminiEnabled} onChange={(e) => setGeminiEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={geminiEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setGeminiEnabled(on);
+                if (on) {
+                  setAllowExternalAi(true);
+                  // Activating Gemini Flash for AI Recipe Builder requires Operating Mode = GEMINI
+                  // (mode LOCAL + Local disabled yields "No authorized AI provider").
+                  if (operatingMode === "LOCAL" || !localEnabled) {
+                    setOperatingMode("GEMINI");
+                  }
+                }
+              }}
+            />
             Enable Gemini provider
           </label>
           <div className="sila-field">
@@ -362,7 +443,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
           </div>
           <div className="sila-field" style={{ marginTop: 8 }}>
             <label className="sila-label" htmlFor="cs2-gem-key">API Credential (Masked on Reload)</label>
-            <input id="cs2-gem-key" type="password" autoComplete="new-password" className="sila-input" disabled={readOnly} value={geminiApiKey} onChange={(e) => { setGeminiApiKey(e.target.value); setClearGeminiKey(false); }} />
+            <input
+              id="cs2-gem-key"
+              type="password"
+              autoComplete="new-password"
+              className="sila-input"
+              disabled={readOnly}
+              value={geminiApiKey}
+              placeholder={config.geminiKeyConfigured ? `Saved key ${config.geminiKeyMasked || ""} — paste to replace` : "Paste Google AI Studio key (AIza…)"}
+              onChange={(e) => { setGeminiApiKey(e.target.value); setClearGeminiKey(false); }}
+            />
           </div>
           <div className="cs2-actions-row" style={{ marginTop: 12 }}>
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" disabled={readOnly || testingProvider !== null} onClick={() => handleTest("GEMINI")}>
@@ -384,7 +474,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
             </span>
           </div>
           <label className="cs2-checkbox-row" style={{ marginBottom: 10 }}>
-            <input type="checkbox" disabled={readOnly} checked={claudeEnabled} onChange={(e) => setClaudeEnabled(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={readOnly}
+              checked={claudeEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setClaudeEnabled(on);
+                if (on) setAllowExternalAi(true);
+              }}
+            />
             Enable Claude provider
           </label>
           <div className="sila-field">
@@ -393,7 +492,16 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
           </div>
           <div className="sila-field" style={{ marginTop: 8 }}>
             <label className="sila-label" htmlFor="cs2-cld-key">API Credential (Masked on Reload)</label>
-            <input id="cs2-cld-key" type="password" autoComplete="new-password" className="sila-input" disabled={readOnly} value={claudeApiKey} onChange={(e) => { setClaudeApiKey(e.target.value); setClearClaudeKey(false); }} />
+            <input
+              id="cs2-cld-key"
+              type="password"
+              autoComplete="new-password"
+              className="sila-input"
+              disabled={readOnly}
+              value={claudeApiKey}
+              placeholder={config.claudeKeyConfigured ? `Saved key ${config.claudeKeyMasked || ""} — paste to replace` : "Paste Anthropic API key"}
+              onChange={(e) => { setClaudeApiKey(e.target.value); setClearClaudeKey(false); }}
+            />
           </div>
           <div className="cs2-actions-row" style={{ marginTop: 12 }}>
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" disabled={readOnly || testingProvider !== null} onClick={() => handleTest("CLAUDE")}>
@@ -471,7 +579,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               [
                 ["culinarySuiteEnabled", "Culinary Intelligence Contextual Navigation"],
                 ["overviewEnabled", "Culinary Intelligence Overview"],
-                ["recipePlannerPreviewEnabled", "AI Recipe Planner & Scaling Simulator"],
+                ["recipePlannerPreviewEnabled", "AI Recipe Builder & Scaling Simulator"],
                 ["materialIntelligencePreviewEnabled", "Material Intelligence & Requests Preview"],
                 ["menuEventPreviewEnabled", "Menu Studio, Event Planner & Production Preview"],
                 ["interactiveSimulatorsEnabled", "Interactive Event MRP & P&L Simulators"],

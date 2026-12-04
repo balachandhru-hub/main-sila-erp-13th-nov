@@ -1,0 +1,290 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, ChevronDown, FileUp, Mic, Sparkles, Warehouse } from "lucide-react";
+import { getRecipes, type SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
+import type { CulinaryRecipeDraftSummary } from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import "./CulinaryAiRecipeBuilderLanding.css";
+
+export type AiBuilderQuickAction = "generate" | "stock" | "document" | "photo";
+
+interface CulinaryAiRecipeBuilderLandingProps {
+  prompt: string;
+  onPromptChange: (value: string) => void;
+  portions: number;
+  onPortionsChange: (value: number) => void;
+  targetCost: string;
+  onTargetCostChange: (value: string) => void;
+  customizeOpen: boolean;
+  onCustomizeOpenChange: (open: boolean) => void;
+  dietaryText: string;
+  onDietaryTextChange: (value: string) => void;
+  allergensAvoidText: string;
+  onAllergensAvoidTextChange: (value: string) => void;
+  includeText: string;
+  onIncludeTextChange: (value: string) => void;
+  excludeText: string;
+  onExcludeTextChange: (value: string) => void;
+  additionalInstructions: string;
+  onAdditionalInstructionsChange: (value: string) => void;
+  locationId: string;
+  locations: Array<{ locationId: string; locationName: string; locationCode: string; outletName?: string | null }>;
+  onLocationChange: (locationId: string) => void;
+  generating: boolean;
+  generationStage: string | null;
+  drafts: CulinaryRecipeDraftSummary[];
+  onOpenDraft: (draftId: string) => void;
+  onGenerate: (action?: AiBuilderQuickAction) => void;
+  onPickDocument: () => void;
+  onPickPhoto: () => void;
+  voiceEnabled?: boolean;
+}
+
+const EXAMPLES = [
+  "Butter Chicken",
+  "Chicken Biryani for 100 guests",
+  "Classic Mojito",
+  "Create a premium Italian pasta",
+  "Create a vegetarian dish using available kitchen ingredients",
+  "Create a seafood dish under AED 25 per portion",
+];
+
+/** ChatGPT-style chef landing for AI Recipe Builder — minimum input, maximum intelligence. */
+const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingProps> = ({
+  prompt,
+  onPromptChange,
+  portions,
+  onPortionsChange,
+  targetCost,
+  onTargetCostChange,
+  customizeOpen,
+  onCustomizeOpenChange,
+  dietaryText,
+  onDietaryTextChange,
+  allergensAvoidText,
+  onAllergensAvoidTextChange,
+  includeText,
+  onIncludeTextChange,
+  excludeText,
+  onExcludeTextChange,
+  additionalInstructions,
+  onAdditionalInstructionsChange,
+  locationId,
+  locations,
+  onLocationChange,
+  generating,
+  generationStage,
+  drafts,
+  onOpenDraft,
+  onGenerate,
+  onPickDocument,
+  onPickPhoto,
+  voiceEnabled = false,
+}) => {
+  const [suggestions, setSuggestions] = useState<SilaRecipeListItem[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const debounceRef = useRef<number | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    const q = prompt.trim();
+    if (q.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+    debounceRef.current = window.setTimeout(() => {
+      setSuggesting(true);
+      getRecipes({ search: q, active: true, limit: 6 })
+        .then((page) => setSuggestions(page.items))
+        .catch(() => setSuggestions([]))
+        .finally(() => setSuggesting(false));
+    }, 280);
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    };
+  }, [prompt]);
+
+  const recentDrafts = useMemo(() => drafts.slice(0, 5), [drafts]);
+
+  return (
+    <div className="arb-landing" data-testid="ai-recipe-builder-landing">
+      <div className="arb-landing__hero">
+        <div className="arb-landing__brand" aria-hidden>
+          <span className="arb-landing__mark">SILA</span>
+        </div>
+        <h1>AI Recipe Builder</h1>
+        <p className="arb-landing__question">What are we cooking today?</p>
+        <p className="arb-landing__subtitle">Create exceptional recipes with SILA Culinary Intelligence.</p>
+      </div>
+
+      <form
+        className="arb-landing__composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onGenerate("generate");
+        }}
+      >
+        <label className="arb-landing__input-wrap">
+          <span className="sr-only">Dish name or culinary brief</span>
+          <textarea
+            ref={inputRef}
+            className="arb-landing__input"
+            rows={3}
+            value={prompt}
+            placeholder="Enter a dish name or describe what you want to cook..."
+            onChange={(event) => onPromptChange(event.target.value)}
+            disabled={generating}
+          />
+        </label>
+
+        {(suggesting || suggestions.length > 0) && prompt.trim().length >= 2 ? (
+          <div className="arb-landing__suggest" role="listbox" aria-label="Dish suggestions">
+            {suggesting ? <div className="arb-landing__suggest-item is-muted">Searching Recipe Master…</div> : null}
+            {suggestions.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                role="option"
+                className="arb-landing__suggest-item"
+                onClick={() => onPromptChange(row.name)}
+              >
+                <strong>{row.name}</strong>
+                <span>Existing SILA Recipe · {row.recipeCode}</span>
+              </button>
+            ))}
+            {!suggesting && suggestions.length === 0 ? (
+              <div className="arb-landing__suggest-item is-muted">No existing Recipe Master match — AI can generate a new draft.</div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="arb-landing__examples" aria-label="Example prompts">
+          {EXAMPLES.map((example) => (
+            <button key={example} type="button" onClick={() => onPromptChange(example)} disabled={generating}>
+              {example}
+            </button>
+          ))}
+        </div>
+
+        {locations.length > 1 ? (
+          <label className="arb-landing__location">
+            <span>Kitchen / Outlet</span>
+            <select value={locationId} onChange={(event) => onLocationChange(event.target.value)} disabled={generating}>
+              {locations.map((loc) => (
+                <option key={loc.locationId} value={loc.locationId}>
+                  {loc.locationName} ({loc.locationCode})
+                  {loc.outletName ? ` · ${loc.outletName}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        <div className="arb-landing__actions">
+          <button type="submit" className="arb-landing__generate" disabled={generating || !prompt.trim()}>
+            <Sparkles size={16} aria-hidden />
+            {generating ? generationStage || "Generating…" : "Generate Recipe"}
+          </button>
+          {voiceEnabled ? (
+            <button type="button" className="arb-landing__icon-btn" title="Voice input" disabled>
+              <Mic size={16} aria-hidden />
+            </button>
+          ) : null}
+          <button type="button" className="arb-landing__icon-btn" title="Upload document" onClick={onPickDocument} disabled={generating}>
+            <FileUp size={16} aria-hidden />
+          </button>
+          <button type="button" className="arb-landing__icon-btn" title="Upload dish photo" onClick={onPickPhoto} disabled={generating}>
+            <Camera size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="arb-landing__stock"
+            onClick={() => onGenerate("stock")}
+            disabled={generating}
+          >
+            <Warehouse size={15} aria-hidden />
+            What can I cook with my stock?
+          </button>
+        </div>
+      </form>
+
+      <button
+        type="button"
+        className="arb-landing__customize-toggle"
+        aria-expanded={customizeOpen}
+        onClick={() => onCustomizeOpenChange(!customizeOpen)}
+      >
+        Customize My Recipe
+        <ChevronDown size={14} aria-hidden className={customizeOpen ? "is-open" : undefined} />
+      </button>
+
+      {customizeOpen ? (
+        <div className="arb-landing__customize">
+          <label>
+            <span>Portions</span>
+            <input
+              type="number"
+              min={1}
+              max={5000}
+              value={portions}
+              onChange={(event) => onPortionsChange(Math.max(1, Number(event.target.value) || 1))}
+            />
+          </label>
+          <label>
+            <span>Target cost / portion</span>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={targetCost}
+              placeholder="Optional"
+              onChange={(event) => onTargetCostChange(event.target.value)}
+            />
+          </label>
+          <label>
+            <span>Dietary requirements</span>
+            <input value={dietaryText} onChange={(event) => onDietaryTextChange(event.target.value)} placeholder="Vegetarian, Halal…" />
+          </label>
+          <label>
+            <span>Allergens to avoid</span>
+            <input value={allergensAvoidText} onChange={(event) => onAllergensAvoidTextChange(event.target.value)} placeholder="Peanuts, Shellfish…" />
+          </label>
+          <label>
+            <span>Ingredients to include</span>
+            <input value={includeText} onChange={(event) => onIncludeTextChange(event.target.value)} />
+          </label>
+          <label>
+            <span>Ingredients to exclude</span>
+            <input value={excludeText} onChange={(event) => onExcludeTextChange(event.target.value)} />
+          </label>
+          <label className="arb-landing__customize-wide">
+            <span>Additional instructions</span>
+            <textarea
+              rows={2}
+              value={additionalInstructions}
+              onChange={(event) => onAdditionalInstructionsChange(event.target.value)}
+              placeholder="Mildly spicy, banquet plating…"
+            />
+          </label>
+        </div>
+      ) : null}
+
+      {recentDrafts.length > 0 ? (
+        <section className="arb-landing__recent" aria-label="Recent recipe drafts">
+          <h2>Recent recipe drafts</h2>
+          <div className="arb-landing__recent-list">
+            {recentDrafts.map((draft) => (
+              <button key={draft.id} type="button" onClick={() => onOpenDraft(draft.id)}>
+                <strong>{draft.recipeName}</strong>
+                <span>
+                  {draft.status} · Rev {draft.revisionNumber}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+};
+
+export default CulinaryAiRecipeBuilderLanding;

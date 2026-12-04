@@ -32,9 +32,25 @@ def _extract_json_object(raw_text: str) -> dict:
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start != -1 and end > start:
-        parsed = json.loads(cleaned[start : end + 1])
-        if isinstance(parsed, dict):
-            return parsed
+        snippet = cleaned[start : end + 1]
+        try:
+            parsed = json.loads(snippet)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            # Truncated model output: close open braces/brackets and strip a dangling comma.
+            repaired = re.sub(r",\s*([}\]])", r"\1", snippet)
+            repaired = re.sub(r",\s*$", "", repaired.rstrip())
+            open_curly = repaired.count("{") - repaired.count("}")
+            open_square = repaired.count("[") - repaired.count("]")
+            if open_curly > 0 or open_square > 0:
+                repaired = repaired + ("]" * max(open_square, 0)) + ("}" * max(open_curly, 0))
+            try:
+                parsed = json.loads(repaired)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
     raise ValueError("Model response did not contain a valid JSON object.")
 
 
@@ -123,14 +139,16 @@ class LocalOllamaAdapter(AiProviderAdapter):
                         "content": json.dumps(request.user_payload, ensure_ascii=False, default=str),
                         "images": [request.image_base64],
                     }
+                # Ollama constrained decoding against a full JSON Schema is extremely slow on CPU.
+                # Ask for JSON and rely on SILA schema validation / repair after the response.
                 body = {
                     "model": model_name,
                     "messages": ollama_messages,
                     "stream": False,
-                    "format": request.output_json_schema or "json",
+                    "format": "json",
                     "options": {
                         "temperature": request.temperature,
-                        "num_predict": request.max_output_tokens,
+                        "num_predict": min(int(request.max_output_tokens or 1024), 1600),
                     },
                 }
                 resp = await client.post(url, json=body)

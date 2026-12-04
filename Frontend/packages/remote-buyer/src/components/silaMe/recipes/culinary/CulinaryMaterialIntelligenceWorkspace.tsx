@@ -739,7 +739,7 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
       ) : !workspace ? (
         <EmptyState
           title="No AI Recipe Draft Selected"
-          description="Generate or open an AI recipe draft in AI Recipe Planner, then continue to Material Mapping."
+          description="Generate or open an AI recipe draft in AI Recipe Builder, then continue to Material Mapping."
           action={
             onOpenWorkspace && (
               <button
@@ -747,7 +747,7 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
                 className="sila-btn sila-btn--primary"
                 onClick={() => onOpenWorkspace("ai-planner")}
               >
-                Open AI Recipe Planner
+                Open AI Recipe Builder
               </button>
             )
           }

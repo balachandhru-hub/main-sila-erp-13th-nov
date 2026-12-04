@@ -71,17 +71,20 @@ namespace Buyer.Application.Features.Shared
 
     public class SilaCulinaryRecipeService : ISilaCulinaryRecipeService
     {
+        // Culinary engine (Pydantic Decimal) emits numeric fields as JSON strings; allow round-trip.
         private static readonly JsonSerializerOptions SnakeJson = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            PropertyNameCaseInsensitive = true
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString
         };
 
         private static readonly JsonSerializerOptions CamelJson = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = true
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString
         };
 
         private static readonly Regex SecretPattern = new(
@@ -227,41 +230,43 @@ namespace Buyer.Application.Features.Shared
                 }
             }
 
-            object runtimeConfig = BuildRuntimeConfigPayload(cfg, request.PreferredProvider, roleId);
+            object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
             string genRef = string.IsNullOrWhiteSpace(request.GenerationReference)
                 ? $"GEN-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
                 : request.GenerationReference.Trim();
             string correlationId = Guid.NewGuid().ToString("N");
+            string engineMode = MapGenerationModeForEngine(request.GenerationMode);
+            string taskName = string.Equals(engineMode, "DOCUMENT", StringComparison.OrdinalIgnoreCase)
+                ? "RECIPE_DOCUMENT_INTERPRETATION"
+                : string.Equals(engineMode, "DISH_IMAGE", StringComparison.OrdinalIgnoreCase)
+                    ? "RECIPE_IMAGE_INTERPRETATION"
+                    : "RECIPE_GENERATION";
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, existingDraft?.Id ?? Guid.Empty,
                 Common.SILA_AUDIT_CULINARY_RECIPE_REQUESTED,
-                $"Mode={request.GenerationMode}; GenRef={genRef}; Preferred={request.PreferredProvider ?? "DEFAULT"}", userId);
+                $"Mode={engineMode}; GenRef={genRef}; Preferred={request.PreferredProvider ?? "DEFAULT"}", userId);
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, existingDraft?.Id ?? Guid.Empty,
                 Common.SILA_AUDIT_CULINARY_RECIPE_STARTED,
                 $"GenRef={genRef}; CorrelationId={correlationId}", userId);
             await _repository.SaveAsync();
 
-            string taskName = string.Equals(request.GenerationMode, "RECIPE_DOCUMENT", StringComparison.OrdinalIgnoreCase)
-                ? "RECIPE_DOCUMENT_INTERPRETATION"
-                : string.Equals(request.GenerationMode, "DISH_PHOTOGRAPH", StringComparison.OrdinalIgnoreCase)
-                    ? "RECIPE_IMAGE_INTERPRETATION"
-                    : "RECIPE_GENERATION";
+            List<object> availableIngredientContext = availableIngredientInputs
+                .Select(entry => (object)new { description = entry, name = entry })
+                .ToList();
 
             object pythonBody = new
             {
-                task = taskName,
-                generation_reference = genRef,
                 input = new
                 {
-                    generation_mode = request.GenerationMode,
+                    generation_mode = engineMode,
                     recipe_name = request.RecipeName,
                     recipe_description = request.RecipeDescription,
                     cuisine = request.Cuisine,
                     category = request.Category,
-                    recipe_type = request.RecipeType,
+                    recipe_type = MapRecipeTypeForEngine(request.RecipeType),
                     servings = request.Servings,
                     serving_size = request.ServingSize,
-                    serving_uom = request.ServingUom,
+                    serving_uom = string.IsNullOrWhiteSpace(request.ServingUom) ? "G" : request.ServingUom,
                     preparation_style = request.PreparationStyle,
                     cooking_method = request.CookingMethod,
                     spice_level = request.SpiceLevel,
@@ -274,30 +279,35 @@ namespace Buyer.Application.Features.Shared
                     target_cost_per_serving = request.TargetCostPerServing,
                     target_selling_price = request.TargetSellingPrice,
                     target_food_cost_percent = request.TargetFoodCostPercent,
-                    property_name = propertyName ?? string.Empty,
-                    kitchen_name = selectedLocation?.LocationName ?? string.Empty,
-                    outlet_name = outletName ?? string.Empty,
+                    property_name = propertyName,
+                    kitchen_name = selectedLocation?.LocationName,
+                    outlet_name = outletName,
                     additional_instructions = request.AdditionalInstructions,
-                    existing_recipe_summary = existingRecipeSummary,
-                    source_document_name = request.SourceDocumentName,
+                    existing_recipe_context = string.IsNullOrWhiteSpace(existingRecipeSummary)
+                        ? null
+                        : new { summary = existingRecipeSummary },
+                    available_ingredients_context = availableIngredientContext,
                     extracted_document_text = request.ExtractedDocumentText,
                     image_base64 = request.ImageBase64,
                     image_mime_type = request.ImageMimeType,
                     preferred_provider = string.IsNullOrWhiteSpace(request.PreferredProvider) ? null : request.PreferredProvider.Trim().ToUpperInvariant(),
                     currency = string.IsNullOrWhiteSpace(buyer.Currency) ? "AED" : buyer.Currency
                 },
-                runtime_config = runtimeConfig
+                provider_config = providerConfig
             };
 
             PythonGenerateResponse parsed;
             try
             {
                 parsed = await PostCulinaryEngineAsync<PythonGenerateResponse>(
-                    "/v1/recipes/generate", pythonBody, cfg.RequestTimeoutSeconds + 15, cancellationToken);
+                    $"/v1/recipes/generate?generation_ref={Uri.EscapeDataString(genRef)}",
+                    pythonBody,
+                    cfg.RequestTimeoutSeconds + 15,
+                    cancellationToken);
             }
             catch (Exception ex)
             {
-                string sanitized = SanitizeMessage(ex.Message);
+                string sanitized = Truncate(SanitizeMessage(ex.Message), 500);
                 _repository.SilaCulinaryAiUsageLog.Create(new SilaCulinaryAiUsageLog
                 {
                     Id = Guid.NewGuid(),
@@ -323,10 +333,25 @@ namespace Buyer.Application.Features.Shared
                 throw new BadRequestCustomException("AI Recipe generation failed.", sanitized);
             }
 
-            string payloadJson = JsonSerializer.Serialize(parsed.Recipe, SnakeJson);
+            CulinaryStructuredRecipePayloadDto recipePayload = parsed.Payload ?? parsed.Recipe
+                ?? throw new BadRequestCustomException("AI Recipe generation failed.", "Culinary engine returned an empty recipe payload.");
+            PythonUsage usage = parsed.ResolveUsage();
+            string payloadJson = JsonSerializer.Serialize(recipePayload, SnakeJson);
             List<CulinaryValidationWarningDto> parsedWarnings = parsed.ValidationWarnings ?? new List<CulinaryValidationWarningDto>();
             string warningsJson = JsonSerializer.Serialize(parsedWarnings, SnakeJson);
-            string validationStatus = parsed.ValidationStatus ?? "VALID_WITH_CHEF_REVIEW";
+            string validationStatus = parsed.AiMetadata?.ValidationStatus
+                ?? parsed.ValidationStatus
+                ?? "VALID_WITH_CHEF_REVIEW";
+
+            string providerName = string.IsNullOrWhiteSpace(parsed.AiMetadata?.Provider) ? cfg.OperatingMode : parsed.AiMetadata.Provider;
+            string modelName = parsed.AiMetadata?.Model ?? string.Empty;
+            string promptVersion = string.IsNullOrWhiteSpace(parsed.AiMetadata?.PromptVersion)
+                ? "culinary-recipe-v1.0"
+                : parsed.AiMetadata.PromptVersion;
+            string generationReference = string.IsNullOrWhiteSpace(parsed.AiMetadata?.GenerationReference)
+                ? genRef
+                : parsed.AiMetadata.GenerationReference;
+            bool usedFallback = parsed.UsedFallback || (parsed.AiMetadata?.UsedFallback ?? false);
 
             SilaCulinaryRecipeDraft draft;
             if (existingDraft == null)
@@ -336,7 +361,7 @@ namespace Buyer.Application.Features.Shared
                     Id = Guid.NewGuid(),
                     BuyerId = buyer.Id,
                     DraftReference = $"AIR-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
-                    RecipeName = Truncate(parsed.Recipe.Header.ProposedName, 200),
+                    RecipeName = Truncate(recipePayload.Header.ProposedName, 200),
                     GenerationMode = request.GenerationMode,
                     Status = parsedWarnings.Any(w => w.Severity == "ERROR") ? "VALIDATION_REQUIRED" : "GENERATED",
                     PropertyId = selectedLocation?.PropertyId,
@@ -347,13 +372,13 @@ namespace Buyer.Application.Features.Shared
                     OutletName = outletName,
                     SourceRecipeId = request.SourceRecipeId,
                     SourceDocumentName = request.SourceDocumentName,
-                    BaseServings = parsed.Recipe.Header.BaseServings > 0 ? parsed.Recipe.Header.BaseServings : request.Servings,
-                    IngredientCount = parsed.Recipe.Ingredients.Count,
-                    Provider = parsed.AiMetadata.Provider,
-                    Model = parsed.AiMetadata.Model,
-                    PromptVersion = parsed.AiMetadata.PromptVersion,
-                    GenerationReference = parsed.AiMetadata.GenerationReference,
-                    ValidationStatus = validationStatus,
+                    BaseServings = recipePayload.Header.BaseServings > 0 ? recipePayload.Header.BaseServings : request.Servings,
+                    IngredientCount = recipePayload.Ingredients.Count,
+                    Provider = Truncate(providerName, 30),
+                    Model = Truncate(modelName, 200),
+                    PromptVersion = Truncate(promptVersion, 80),
+                    GenerationReference = Truncate(generationReference, 80),
+                    ValidationStatus = Truncate(validationStatus, 40),
                     RevisionNumber = 1,
                     PayloadJson = payloadJson,
                     ValidationWarningsJson = warningsJson,
@@ -362,15 +387,15 @@ namespace Buyer.Application.Features.Shared
                         new()
                         {
                             Role = "SYSTEM",
-                            Message = $"Generated via {parsed.AiMetadata.Provider} ({parsed.AiMetadata.Model}).",
-                            Provider = parsed.AiMetadata.Provider,
-                            Model = parsed.AiMetadata.Model,
+                            Message = "Generated with SILA Culinary Intelligence.",
+                            Provider = providerName,
+                            Model = modelName,
                             TimestampUtc = DateTime.UtcNow
                         }
                     }, CamelJson),
-                    TotalInputTokens = parsed.Usage.InputTokens,
-                    TotalOutputTokens = parsed.Usage.OutputTokens,
-                    EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
+                    TotalInputTokens = usage.InputTokens,
+                    TotalOutputTokens = usage.OutputTokens,
+                    EstimatedCostUsd = usage.EstimatedCostUsd ?? 0m,
                     CreatedByUserId = userId,
                     CreatedByName = actorName,
                     IsActive = true
@@ -380,22 +405,22 @@ namespace Buyer.Application.Features.Shared
             else
             {
                 draft = existingDraft;
-                draft.RecipeName = Truncate(parsed.Recipe.Header.ProposedName, 200);
+                draft.RecipeName = Truncate(recipePayload.Header.ProposedName, 200);
                 draft.GenerationMode = request.GenerationMode;
                 draft.Status = parsedWarnings.Any(w => w.Severity == "ERROR") ? "VALIDATION_REQUIRED" : "GENERATED";
-                draft.BaseServings = parsed.Recipe.Header.BaseServings > 0 ? parsed.Recipe.Header.BaseServings : request.Servings;
-                draft.IngredientCount = parsed.Recipe.Ingredients.Count;
-                draft.Provider = parsed.AiMetadata.Provider;
-                draft.Model = parsed.AiMetadata.Model;
-                draft.PromptVersion = parsed.AiMetadata.PromptVersion;
-                draft.GenerationReference = parsed.AiMetadata.GenerationReference;
-                draft.ValidationStatus = validationStatus;
+                draft.BaseServings = recipePayload.Header.BaseServings > 0 ? recipePayload.Header.BaseServings : request.Servings;
+                draft.IngredientCount = recipePayload.Ingredients.Count;
+                draft.Provider = Truncate(providerName, 30);
+                draft.Model = Truncate(modelName, 200);
+                draft.PromptVersion = Truncate(promptVersion, 80);
+                draft.GenerationReference = Truncate(generationReference, 80);
+                draft.ValidationStatus = Truncate(validationStatus, 40);
                 draft.RevisionNumber += 1;
                 draft.PayloadJson = payloadJson;
                 draft.ValidationWarningsJson = warningsJson;
-                draft.TotalInputTokens += parsed.Usage.InputTokens;
-                draft.TotalOutputTokens += parsed.Usage.OutputTokens;
-                draft.EstimatedCostUsd += parsed.Usage.EstimatedCostUsd ?? 0m;
+                draft.TotalInputTokens += usage.InputTokens;
+                draft.TotalOutputTokens += usage.OutputTokens;
+                draft.EstimatedCostUsd += usage.EstimatedCostUsd ?? 0m;
             }
 
             _repository.SilaCulinaryRecipeRevision.Create(new SilaCulinaryRecipeRevision
@@ -405,10 +430,10 @@ namespace Buyer.Application.Features.Shared
                 BuyerId = buyer.Id,
                 RevisionNumber = draft.RevisionNumber,
                 ChangeType = "GENERATED",
-                ChangeSummary = $"Generated {draft.RecipeName} ({request.GenerationMode}) via {parsed.AiMetadata.Provider}/{parsed.AiMetadata.Model}.",
+                ChangeSummary = $"Generated {draft.RecipeName} ({request.GenerationMode}) via SILA Culinary Intelligence.",
                 PayloadJson = payloadJson,
-                Provider = parsed.AiMetadata.Provider,
-                Model = parsed.AiMetadata.Model,
+                Provider = Truncate(providerName, 30),
+                Model = Truncate(modelName, 200),
                 ActorUserId = userId,
                 ActorName = actorName,
                 IsActive = true
@@ -420,29 +445,29 @@ namespace Buyer.Application.Features.Shared
                 BuyerId = buyer.Id,
                 DraftId = draft.Id,
                 DraftReference = draft.DraftReference,
-                GenerationReference = parsed.AiMetadata.GenerationReference,
+                GenerationReference = Truncate(generationReference, 80),
                 CorrelationId = correlationId,
                 Feature = taskName,
-                Provider = parsed.AiMetadata.Provider,
-                Model = parsed.AiMetadata.Model,
+                Provider = Truncate(providerName, 30),
+                Model = Truncate(modelName, 200),
                 Success = true,
-                UsedFallback = parsed.UsedFallback,
-                InputTokens = parsed.Usage.InputTokens,
-                OutputTokens = parsed.Usage.OutputTokens,
-                TotalTokens = parsed.Usage.TotalTokens,
-                EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
-                LatencyMs = parsed.Usage.LatencyMs,
-                ValidationRetries = parsed.Usage.ValidationRetries,
+                UsedFallback = usedFallback,
+                InputTokens = usage.InputTokens,
+                OutputTokens = usage.OutputTokens,
+                TotalTokens = usage.TotalTokens > 0 ? usage.TotalTokens : usage.InputTokens + usage.OutputTokens,
+                EstimatedCostUsd = usage.EstimatedCostUsd ?? 0m,
+                LatencyMs = usage.LatencyMs,
+                ValidationRetries = usage.ValidationRetries,
                 ActorUserId = userId,
                 IsActive = true
             });
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
                 Common.SILA_AUDIT_CULINARY_RECIPE_PROVIDER,
-                $"Draft={draft.DraftReference}; Provider={parsed.AiMetadata.Provider}; Model={parsed.AiMetadata.Model}; Fallback={parsed.UsedFallback}", userId);
+                $"Draft={draft.DraftReference}; Provider={providerName}; Model={modelName}; Fallback={usedFallback}", userId);
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
                 Common.SILA_AUDIT_CULINARY_RECIPE_RECEIVED,
-                $"Draft={draft.DraftReference}; Tokens={parsed.Usage.TotalTokens}; LatencyMs={parsed.Usage.LatencyMs}", userId);
+                $"Draft={draft.DraftReference}; Tokens={usage.TotalTokens}; LatencyMs={usage.LatencyMs}", userId);
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
                 Common.SILA_AUDIT_CULINARY_RECIPE_VALIDATED,
                 $"Draft={draft.DraftReference}; ValidationStatus={validationStatus}; Warnings={parsedWarnings.Count}", userId);
@@ -471,7 +496,7 @@ namespace Buyer.Application.Features.Shared
 
             string genRef = $"REF-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
             string correlationId = Guid.NewGuid().ToString("N");
-            object runtimeConfig = BuildRuntimeConfigPayload(cfg, request.PreferredProvider, roleId);
+            object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft?.Id ?? Guid.Empty,
                 Common.SILA_AUDIT_CULINARY_RECIPE_REFINED,
@@ -480,9 +505,9 @@ namespace Buyer.Application.Features.Shared
             object pythonBody = new
             {
                 instruction = request.Instruction.Trim(),
-                current_recipe = request.CurrentPayload,
+                current_payload = request.CurrentPayload,
                 preferred_provider = string.IsNullOrWhiteSpace(request.PreferredProvider) ? null : request.PreferredProvider.Trim().ToUpperInvariant(),
-                runtime_config = runtimeConfig
+                provider_config = providerConfig
             };
 
             PythonRefineResponse parsed;
@@ -493,7 +518,7 @@ namespace Buyer.Application.Features.Shared
             }
             catch (Exception ex)
             {
-                string sanitized = SanitizeMessage(ex.Message);
+                string sanitized = Truncate(SanitizeMessage(ex.Message), 500);
                 _repository.SilaCulinaryAiUsageLog.Create(new SilaCulinaryAiUsageLog
                 {
                     Id = Guid.NewGuid(),
@@ -503,7 +528,7 @@ namespace Buyer.Application.Features.Shared
                     GenerationReference = genRef,
                     CorrelationId = correlationId,
                     Feature = "RECIPE_REFINEMENT",
-                    Provider = request.PreferredProvider ?? cfg.OperatingMode,
+                    Provider = Truncate(request.PreferredProvider ?? cfg.OperatingMode, 30),
                     Model = "",
                     Success = false,
                     ErrorCode = "REFINEMENT_FAILED",
@@ -515,6 +540,15 @@ namespace Buyer.Application.Features.Shared
                 throw new BadRequestCustomException("Conversational refinement failed.", sanitized);
             }
 
+            CulinaryStructuredRecipePayloadDto proposed = parsed.ProposedPayload ?? parsed.ProposedRecipe
+                ?? throw new BadRequestCustomException("Conversational refinement failed.", "Culinary engine returned an empty proposal.");
+            PythonUsage refineUsage = parsed.ResolveUsage();
+            string refineProvider = string.IsNullOrWhiteSpace(parsed.AiMetadata?.Provider)
+                ? (parsed.Provider ?? cfg.OperatingMode)
+                : parsed.AiMetadata.Provider;
+            string refineModel = parsed.AiMetadata?.Model ?? parsed.Model ?? string.Empty;
+            bool refineFallback = parsed.UsedFallback || (parsed.AiMetadata?.UsedFallback ?? false);
+
             _repository.SilaCulinaryAiUsageLog.Create(new SilaCulinaryAiUsageLog
             {
                 Id = Guid.NewGuid(),
@@ -524,16 +558,16 @@ namespace Buyer.Application.Features.Shared
                 GenerationReference = genRef,
                 CorrelationId = correlationId,
                 Feature = "RECIPE_REFINEMENT",
-                Provider = parsed.Provider,
-                Model = parsed.Model,
+                Provider = Truncate(refineProvider, 30),
+                Model = Truncate(refineModel, 200),
                 Success = true,
-                UsedFallback = parsed.UsedFallback,
-                InputTokens = parsed.Usage.InputTokens,
-                OutputTokens = parsed.Usage.OutputTokens,
-                TotalTokens = parsed.Usage.TotalTokens,
-                EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
-                LatencyMs = parsed.Usage.LatencyMs,
-                ValidationRetries = parsed.Usage.ValidationRetries,
+                UsedFallback = refineFallback,
+                InputTokens = refineUsage.InputTokens,
+                OutputTokens = refineUsage.OutputTokens,
+                TotalTokens = refineUsage.TotalTokens > 0 ? refineUsage.TotalTokens : refineUsage.InputTokens + refineUsage.OutputTokens,
+                EstimatedCostUsd = refineUsage.EstimatedCostUsd ?? 0m,
+                LatencyMs = refineUsage.LatencyMs,
+                ValidationRetries = refineUsage.ValidationRetries,
                 ActorUserId = userId,
                 IsActive = true
             });
@@ -541,16 +575,16 @@ namespace Buyer.Application.Features.Shared
 
             return new CulinaryRefineResponseDto
             {
-                ProposedPayload = parsed.ProposedRecipe,
-                DiffSummary = parsed.DiffSummary,
-                ValidationWarnings = parsed.ValidationWarnings,
-                Provider = parsed.Provider,
-                Model = parsed.Model,
-                UsedFallback = parsed.UsedFallback,
-                InputTokens = parsed.Usage.InputTokens,
-                OutputTokens = parsed.Usage.OutputTokens,
-                EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
-                LatencyMs = parsed.Usage.LatencyMs,
+                ProposedPayload = proposed,
+                DiffSummary = parsed.DiffSummary ?? new List<CulinaryRecipeDiffItemDto>(),
+                ValidationWarnings = parsed.ValidationWarnings ?? new List<CulinaryValidationWarningDto>(),
+                Provider = refineProvider,
+                Model = refineModel,
+                UsedFallback = refineFallback,
+                InputTokens = refineUsage.InputTokens,
+                OutputTokens = refineUsage.OutputTokens,
+                EstimatedCostUsd = refineUsage.EstimatedCostUsd ?? 0m,
+                LatencyMs = refineUsage.LatencyMs,
                 SummaryMessage = parsed.SummaryMessage
             };
         }
@@ -575,21 +609,33 @@ namespace Buyer.Application.Features.Shared
 
             string genRef = $"REG-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
             string correlationId = Guid.NewGuid().ToString("N");
-            object runtimeConfig = BuildRuntimeConfigPayload(cfg, request.PreferredProvider, roleId);
+            object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
+            List<string> engineSections = (request.Sections ?? new List<string>())
+                .Select(MapRegenSectionForEngine)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             object pythonBody = new
             {
-                current_recipe = request.CurrentPayload,
-                sections = request.Sections,
+                current_payload = request.CurrentPayload,
+                sections = engineSections,
                 locked_fields = request.LockedFields ?? new List<string>(),
                 locked_ingredient_refs = request.LockedIngredientRefs ?? new List<string>(),
                 chef_guidance = request.ChefGuidance ?? string.Empty,
                 preferred_provider = string.IsNullOrWhiteSpace(request.PreferredProvider) ? null : request.PreferredProvider.Trim().ToUpperInvariant(),
-                runtime_config = runtimeConfig
+                provider_config = providerConfig
             };
 
-            PythonRefineResponse parsed = await PostCulinaryEngineAsync<PythonRefineResponse>(
+            PythonGenerateResponse parsed = await PostCulinaryEngineAsync<PythonGenerateResponse>(
                 "/v1/recipes/regenerate-section", pythonBody, cfg.RequestTimeoutSeconds + 15, cancellationToken);
+
+            CulinaryStructuredRecipePayloadDto proposed = parsed.Payload ?? parsed.Recipe
+                ?? throw new BadRequestCustomException("Selective regeneration failed.", "Culinary engine returned an empty recipe payload.");
+            PythonUsage regenUsage = parsed.ResolveUsage();
+            string regenProvider = string.IsNullOrWhiteSpace(parsed.AiMetadata?.Provider) ? cfg.OperatingMode : parsed.AiMetadata.Provider;
+            string regenModel = parsed.AiMetadata?.Model ?? string.Empty;
+            bool regenFallback = parsed.UsedFallback || (parsed.AiMetadata?.UsedFallback ?? false);
 
             _repository.SilaCulinaryAiUsageLog.Create(new SilaCulinaryAiUsageLog
             {
@@ -600,37 +646,37 @@ namespace Buyer.Application.Features.Shared
                 GenerationReference = genRef,
                 CorrelationId = correlationId,
                 Feature = "SELECTIVE_REGENERATION",
-                Provider = parsed.Provider,
-                Model = parsed.Model,
+                Provider = Truncate(regenProvider, 30),
+                Model = Truncate(regenModel, 200),
                 Success = true,
-                UsedFallback = parsed.UsedFallback,
-                InputTokens = parsed.Usage.InputTokens,
-                OutputTokens = parsed.Usage.OutputTokens,
-                TotalTokens = parsed.Usage.TotalTokens,
-                EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
-                LatencyMs = parsed.Usage.LatencyMs,
-                ValidationRetries = parsed.Usage.ValidationRetries,
+                UsedFallback = regenFallback,
+                InputTokens = regenUsage.InputTokens,
+                OutputTokens = regenUsage.OutputTokens,
+                TotalTokens = regenUsage.TotalTokens > 0 ? regenUsage.TotalTokens : regenUsage.InputTokens + regenUsage.OutputTokens,
+                EstimatedCostUsd = regenUsage.EstimatedCostUsd ?? 0m,
+                LatencyMs = regenUsage.LatencyMs,
+                ValidationRetries = regenUsage.ValidationRetries,
                 ActorUserId = userId,
                 IsActive = true
             });
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft?.Id ?? Guid.Empty,
                 Common.SILA_AUDIT_CULINARY_RECIPE_REGEN,
-                $"Sections={string.Join(",", request.Sections)}; Provider={parsed.Provider}", userId);
+                $"Sections={string.Join(",", engineSections)}; Provider={regenProvider}", userId);
             await _repository.SaveAsync();
 
             return new CulinaryRefineResponseDto
             {
-                ProposedPayload = parsed.ProposedRecipe,
-                DiffSummary = parsed.DiffSummary,
-                ValidationWarnings = parsed.ValidationWarnings,
-                Provider = parsed.Provider,
-                Model = parsed.Model,
-                UsedFallback = parsed.UsedFallback,
-                InputTokens = parsed.Usage.InputTokens,
-                OutputTokens = parsed.Usage.OutputTokens,
-                EstimatedCostUsd = parsed.Usage.EstimatedCostUsd ?? 0m,
-                LatencyMs = parsed.Usage.LatencyMs,
-                SummaryMessage = parsed.SummaryMessage
+                ProposedPayload = proposed,
+                DiffSummary = new List<CulinaryRecipeDiffItemDto>(),
+                ValidationWarnings = parsed.ValidationWarnings ?? new List<CulinaryValidationWarningDto>(),
+                Provider = regenProvider,
+                Model = regenModel,
+                UsedFallback = regenFallback,
+                InputTokens = regenUsage.InputTokens,
+                OutputTokens = regenUsage.OutputTokens,
+                EstimatedCostUsd = regenUsage.EstimatedCostUsd ?? 0m,
+                LatencyMs = regenUsage.LatencyMs,
+                SummaryMessage = $"Regenerated {engineSections.Count} section(s) for chef review."
             };
         }
 
@@ -1117,7 +1163,8 @@ namespace Buyer.Application.Features.Shared
             }
         }
 
-        private object BuildRuntimeConfigPayload(SilaCulinaryAiConfiguration cfg, string? preferredProvider, Guid roleId)
+        private object BuildProviderConfigPayload(
+            SilaCulinaryAiConfiguration cfg, Guid buyerId, string? preferredProvider, Guid roleId)
         {
             if (!string.IsNullOrWhiteSpace(preferredProvider))
             {
@@ -1145,25 +1192,90 @@ namespace Buyer.Application.Features.Shared
             string? geminiKey = cfg.AllowExternalAi && cfg.GeminiEnabled ? UnprotectOrNull(cfg.ProtectedGeminiApiKey) : null;
             string? claudeKey = cfg.AllowExternalAi && cfg.ClaudeEnabled ? UnprotectOrNull(cfg.ProtectedClaudeApiKey) : null;
 
+            string operatingMode = string.IsNullOrWhiteSpace(cfg.OperatingMode)
+                ? "LOCAL"
+                : cfg.OperatingMode.Trim().ToUpperInvariant();
+            bool isLocal = operatingMode == SilaCulinaryAiSettings.MODE_LOCAL;
+            // Local CPU Ollama needs headroom, but huge token budgets stall recipe generation.
+            // External Gemini/Claude need a larger budget so structured recipe JSON is not truncated mid-object.
+            int timeoutSeconds = Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 90 : cfg.RequestTimeoutSeconds, 1, isLocal ? 180 : 120);
+            int maxTokensDefault = isLocal ? 1200 : 8192;
+            int maxTokensCeiling = isLocal ? 1600 : 16384;
+            int maxOutputTokens = Math.Clamp(
+                cfg.MaxOutputTokens <= 0 ? maxTokensDefault : cfg.MaxOutputTokens,
+                256,
+                maxTokensCeiling);
+            if (!isLocal && maxOutputTokens < 4096)
+            {
+                maxOutputTokens = 4096;
+            }
+
+            // Must match sila-culinary-engine ProviderRuntimeConfig field names.
             return new
             {
-                operating_mode = cfg.OperatingMode,
-                allow_external_ai = cfg.AllowExternalAi,
+                tenant_id = buyerId.ToString("D"),
+                operating_mode = operatingMode,
+                tenant_external_ai_allowed = cfg.AllowExternalAi,
                 local_enabled = cfg.LocalEnabled,
                 local_endpoint = cfg.LocalEndpoint,
-                local_model = cfg.LocalModel,
+                local_model = string.IsNullOrWhiteSpace(cfg.LocalModel) ? "qwen2.5:1.5b-instruct" : cfg.LocalModel,
                 gemini_enabled = cfg.GeminiEnabled,
-                gemini_model = cfg.GeminiModel,
+                gemini_model = string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-3.5-flash-lite" : cfg.GeminiModel,
                 gemini_api_key = geminiKey,
                 claude_enabled = cfg.ClaudeEnabled,
-                claude_model = cfg.ClaudeModel,
+                claude_model = string.IsNullOrWhiteSpace(cfg.ClaudeModel) ? "claude-sonnet-4-20250514" : cfg.ClaudeModel,
                 claude_api_key = claudeKey,
-                request_timeout_seconds = cfg.RequestTimeoutSeconds,
-                max_output_tokens = cfg.MaxOutputTokens,
-                temperature = cfg.Temperature,
-                retry_count = cfg.RetryCount,
-                fallback_policy = cfg.FallbackPolicy,
+                timeout_seconds = timeoutSeconds,
+                max_output_tokens = maxOutputTokens,
+                temperature = Math.Clamp(cfg.Temperature < 0 ? 0.2m : cfg.Temperature, 0m, 1m),
+                max_retries = Math.Clamp(cfg.RetryCount < 0 ? 1 : cfg.RetryCount, 0, 3),
+                fallback_policy = string.IsNullOrWhiteSpace(cfg.FallbackPolicy) ? "NONE" : cfg.FallbackPolicy.Trim().ToUpperInvariant(),
                 task_routing = SilaCulinaryAiSettings.ParseTaskRouting(cfg.TaskRoutingJson)
+            };
+        }
+
+        private static string MapGenerationModeForEngine(string? mode)
+        {
+            string raw = (mode ?? "DISH_NAME").Trim().ToUpperInvariant();
+            return raw switch
+            {
+                "DETAILED_INSTRUCTIONS" or "INSTRUCTIONS" => "INSTRUCTIONS",
+                "BUDGET" or "BUDGET_BASED" => "BUDGET_BASED",
+                "DISH_PHOTOGRAPH" or "DISH_IMAGE" => "DISH_IMAGE",
+                "RECIPE_DOCUMENT" or "DOCUMENT" => "DOCUMENT",
+                "AVAILABLE_INGREDIENTS" => "AVAILABLE_INGREDIENTS",
+                "EXISTING_RECIPE" => "EXISTING_RECIPE",
+                _ => "DISH_NAME"
+            };
+        }
+
+        private static string MapRecipeTypeForEngine(string? recipeType)
+        {
+            string raw = (recipeType ?? "STANDARD_RECIPE").Trim().ToUpperInvariant();
+            return raw switch
+            {
+                "SUB_RECIPE" => "SUB_RECIPE",
+                "BANQUET_BATCH" or "BATCH_RECIPE" => "BATCH_RECIPE",
+                "DIRECT_ITEM" => "DIRECT_ITEM",
+                "VARIANT_RECIPE" => "VARIANT_RECIPE",
+                _ => "STANDARD_RECIPE"
+            };
+        }
+
+        private static string MapRegenSectionForEngine(string? section)
+        {
+            string raw = (section ?? string.Empty).Trim().ToLowerInvariant();
+            return raw switch
+            {
+                "description" => "description",
+                "ingredients" => "ingredients",
+                "instructions" or "preparation" or "cooking" => "instructions",
+                "cooking_method" or "cooking-method" => "cooking_method",
+                "sub_recipes" or "sub-recipes" or "subrecipes" => "sub_recipes",
+                "plating" => "plating",
+                "alternatives" => "alternatives",
+                "dietary" or "allergens" or "nutrition" => "dietary",
+                _ => raw
             };
         }
 
@@ -1264,7 +1376,8 @@ namespace Buyer.Application.Features.Shared
         {
             HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_ENGINE);
             using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 150)));
+            // Local Ollama recipe generation can exceed 2 minutes on CPU hosts.
+            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 210)));
 
             string url = $"{GetCulinaryEngineBaseUrl()}{path}";
             string json = JsonSerializer.Serialize(body, SnakeJson);
@@ -1418,7 +1531,33 @@ namespace Buyer.Application.Features.Shared
                 using JsonDocument doc = JsonDocument.Parse(raw);
                 if (doc.RootElement.TryGetProperty("detail", out JsonElement detail))
                 {
-                    return SanitizeMessage(detail.ToString());
+                    if (detail.ValueKind == JsonValueKind.Object
+                        && detail.TryGetProperty("message", out JsonElement message)
+                        && message.ValueKind == JsonValueKind.String)
+                    {
+                        return SanitizeMessage(Truncate(message.GetString() ?? "Culinary engine call failed.", 400));
+                    }
+
+                    if (detail.ValueKind == JsonValueKind.Array)
+                    {
+                        List<string> parts = new();
+                        foreach (JsonElement item in detail.EnumerateArray())
+                        {
+                            string? msg = item.TryGetProperty("msg", out JsonElement msgEl) ? msgEl.GetString() : null;
+                            string loc = item.TryGetProperty("loc", out JsonElement locEl) ? locEl.ToString() : string.Empty;
+                            if (!string.IsNullOrWhiteSpace(msg))
+                            {
+                                parts.Add(string.IsNullOrWhiteSpace(loc) ? msg : $"{msg} ({loc})");
+                            }
+                            if (parts.Count >= 3) break;
+                        }
+                        if (parts.Count > 0)
+                        {
+                            return SanitizeMessage(Truncate(string.Join("; ", parts), 400));
+                        }
+                    }
+
+                    return SanitizeMessage(Truncate(detail.ToString(), 400));
                 }
             }
             catch
@@ -1450,6 +1589,14 @@ namespace Buyer.Application.Features.Shared
             [JsonPropertyName("model")] public string Model { get; set; } = string.Empty;
             [JsonPropertyName("prompt_version")] public string PromptVersion { get; set; } = string.Empty;
             [JsonPropertyName("generation_reference")] public string GenerationReference { get; set; } = string.Empty;
+            [JsonPropertyName("validation_status")] public string ValidationStatus { get; set; } = "VALID";
+            [JsonPropertyName("input_tokens")] public int InputTokens { get; set; }
+            [JsonPropertyName("output_tokens")] public int OutputTokens { get; set; }
+            [JsonPropertyName("total_tokens")] public int TotalTokens { get; set; }
+            [JsonPropertyName("estimated_cost_usd")] public decimal? EstimatedCostUsd { get; set; }
+            [JsonPropertyName("latency_ms")] public int LatencyMs { get; set; }
+            [JsonPropertyName("used_fallback")] public bool UsedFallback { get; set; }
+            [JsonPropertyName("validation_retries")] public int ValidationRetries { get; set; }
         }
 
         private sealed class PythonUsage
@@ -1464,24 +1611,71 @@ namespace Buyer.Application.Features.Shared
 
         private sealed class PythonGenerateResponse
         {
-            [JsonPropertyName("recipe")] public CulinaryStructuredRecipePayloadDto Recipe { get; set; } = new();
-            [JsonPropertyName("ai_metadata")] public PythonAiMetadata AiMetadata { get; set; } = new();
+            [JsonPropertyName("payload")] public CulinaryStructuredRecipePayloadDto? Payload { get; set; }
+            [JsonPropertyName("recipe")] public CulinaryStructuredRecipePayloadDto? Recipe { get; set; }
+            [JsonPropertyName("ai_metadata")] public PythonAiMetadata? AiMetadata { get; set; }
             [JsonPropertyName("validation_warnings")] public List<CulinaryValidationWarningDto> ValidationWarnings { get; set; } = new();
             [JsonPropertyName("validation_status")] public string ValidationStatus { get; set; } = "VALID_WITH_CHEF_REVIEW";
             [JsonPropertyName("used_fallback")] public bool UsedFallback { get; set; }
-            [JsonPropertyName("usage")] public PythonUsage Usage { get; set; } = new();
+            [JsonPropertyName("usage")] public PythonUsage? Usage { get; set; }
+
+            public PythonUsage ResolveUsage()
+            {
+                if (Usage != null
+                    && (Usage.InputTokens > 0 || Usage.OutputTokens > 0 || Usage.TotalTokens > 0 || Usage.LatencyMs > 0))
+                {
+                    return Usage;
+                }
+
+                if (AiMetadata == null) return Usage ?? new PythonUsage();
+                return new PythonUsage
+                {
+                    InputTokens = AiMetadata.InputTokens,
+                    OutputTokens = AiMetadata.OutputTokens,
+                    TotalTokens = AiMetadata.TotalTokens > 0
+                        ? AiMetadata.TotalTokens
+                        : AiMetadata.InputTokens + AiMetadata.OutputTokens,
+                    EstimatedCostUsd = AiMetadata.EstimatedCostUsd,
+                    LatencyMs = AiMetadata.LatencyMs,
+                    ValidationRetries = AiMetadata.ValidationRetries
+                };
+            }
         }
 
         private sealed class PythonRefineResponse
         {
-            [JsonPropertyName("proposed_recipe")] public CulinaryStructuredRecipePayloadDto ProposedRecipe { get; set; } = new();
+            [JsonPropertyName("proposed_payload")] public CulinaryStructuredRecipePayloadDto? ProposedPayload { get; set; }
+            [JsonPropertyName("proposed_recipe")] public CulinaryStructuredRecipePayloadDto? ProposedRecipe { get; set; }
+            [JsonPropertyName("ai_metadata")] public PythonAiMetadata? AiMetadata { get; set; }
             [JsonPropertyName("diff_summary")] public List<CulinaryRecipeDiffItemDto> DiffSummary { get; set; } = new();
             [JsonPropertyName("validation_warnings")] public List<CulinaryValidationWarningDto> ValidationWarnings { get; set; } = new();
             [JsonPropertyName("provider")] public string Provider { get; set; } = string.Empty;
             [JsonPropertyName("model")] public string Model { get; set; } = string.Empty;
             [JsonPropertyName("used_fallback")] public bool UsedFallback { get; set; }
-            [JsonPropertyName("usage")] public PythonUsage Usage { get; set; } = new();
+            [JsonPropertyName("usage")] public PythonUsage? Usage { get; set; }
             [JsonPropertyName("summary_message")] public string SummaryMessage { get; set; } = string.Empty;
+
+            public PythonUsage ResolveUsage()
+            {
+                if (Usage != null
+                    && (Usage.InputTokens > 0 || Usage.OutputTokens > 0 || Usage.TotalTokens > 0 || Usage.LatencyMs > 0))
+                {
+                    return Usage;
+                }
+
+                if (AiMetadata == null) return Usage ?? new PythonUsage();
+                return new PythonUsage
+                {
+                    InputTokens = AiMetadata.InputTokens,
+                    OutputTokens = AiMetadata.OutputTokens,
+                    TotalTokens = AiMetadata.TotalTokens > 0
+                        ? AiMetadata.TotalTokens
+                        : AiMetadata.InputTokens + AiMetadata.OutputTokens,
+                    EstimatedCostUsd = AiMetadata.EstimatedCostUsd,
+                    LatencyMs = AiMetadata.LatencyMs,
+                    ValidationRetries = AiMetadata.ValidationRetries
+                };
+            }
         }
 
         private sealed class PythonValidationResponse

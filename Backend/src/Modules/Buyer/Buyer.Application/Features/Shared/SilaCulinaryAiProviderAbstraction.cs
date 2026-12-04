@@ -61,36 +61,56 @@ namespace Buyer.Application.Features.Shared
 
             if (provider == SilaCulinaryAiSettings.MODE_GEMINI)
             {
-                if (!config.AllowExternalAi)
+                bool allowExternal = request.AllowExternalAiOverride ?? config.AllowExternalAi;
+                bool geminiEnabled = request.ProviderEnabledOverride ?? config.GeminiEnabled;
+                if (!allowExternal)
                 {
-                    return Failed(provider, "EXTERNAL_AI_DISABLED", "External AI providers are blocked by tenant privacy policy. Enable 'Allow external AI providers' to test Gemini.", now);
+                    return Failed(
+                        provider,
+                        "EXTERNAL_AI_DISABLED",
+                        "External AI providers are blocked by tenant privacy policy. Turn on Tenant External AI Consent, then Test Gemini again (Save to keep the consent).",
+                        now);
                 }
-                if (!config.GeminiEnabled)
+                if (!geminiEnabled)
                 {
-                    return Failed(provider, "PROVIDER_DISABLED", "Gemini provider is disabled.", now);
+                    return Failed(provider, "PROVIDER_DISABLED", "Gemini provider is disabled. Enable Gemini provider, then retry the test.", now);
                 }
-                string? apiKey = UnprotectOrNull(config.ProtectedGeminiApiKey);
+                string? apiKey = FirstNonEmpty(request.ApiKeyOverride, UnprotectOrNull(config.ProtectedGeminiApiKey));
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
-                    return Failed(provider, "MISSING_CREDENTIALS", "No Gemini API credential is saved on the server.", now);
+                    return Failed(provider, "MISSING_CREDENTIALS", "No Gemini API credential is available. Paste a key in AI Setup (or Save one), then retry.", now);
                 }
-                return await TestGeminiAsync(apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
+                SilaCulinaryAiConnectionTestResultDto geminiResult = await TestGeminiAsync(
+                    apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
+                if (geminiResult.Success && string.IsNullOrWhiteSpace(geminiResult.ModelChecked))
+                {
+                    geminiResult.ModelChecked = !string.IsNullOrWhiteSpace(request.ModelOverride)
+                        ? request.ModelOverride.Trim()
+                        : (config.GeminiModel ?? "gemini-3.5-flash-lite");
+                }
+                return geminiResult;
             }
 
             if (provider == SilaCulinaryAiSettings.MODE_CLAUDE)
             {
-                if (!config.AllowExternalAi)
+                bool allowExternal = request.AllowExternalAiOverride ?? config.AllowExternalAi;
+                bool claudeEnabled = request.ProviderEnabledOverride ?? config.ClaudeEnabled;
+                if (!allowExternal)
                 {
-                    return Failed(provider, "EXTERNAL_AI_DISABLED", "External AI providers are blocked by tenant privacy policy. Enable 'Allow external AI providers' to test Claude.", now);
+                    return Failed(
+                        provider,
+                        "EXTERNAL_AI_DISABLED",
+                        "External AI providers are blocked by tenant privacy policy. Turn on Tenant External AI Consent, then Test Claude again (Save to keep the consent).",
+                        now);
                 }
-                if (!config.ClaudeEnabled)
+                if (!claudeEnabled)
                 {
-                    return Failed(provider, "PROVIDER_DISABLED", "Claude provider is disabled.", now);
+                    return Failed(provider, "PROVIDER_DISABLED", "Claude provider is disabled. Enable Claude provider, then retry the test.", now);
                 }
-                string? apiKey = UnprotectOrNull(config.ProtectedClaudeApiKey);
+                string? apiKey = FirstNonEmpty(request.ApiKeyOverride, UnprotectOrNull(config.ProtectedClaudeApiKey));
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
-                    return Failed(provider, "MISSING_CREDENTIALS", "No Claude API credential is saved on the server.", now);
+                    return Failed(provider, "MISSING_CREDENTIALS", "No Claude API credential is available. Paste a key in AI Setup (or Save one), then retry.", now);
                 }
                 return await TestClaudeAsync(apiKey, config.RequestTimeoutSeconds, now, cancellationToken);
             }
@@ -169,23 +189,45 @@ namespace Buyer.Application.Features.Shared
         private async Task<SilaCulinaryAiConnectionTestResultDto> TestGeminiAsync(
             string apiKey, int timeoutSeconds, DateTime now, CancellationToken cancellationToken)
         {
+            string sanitized = SanitizeApiKey(apiKey);
+            if (string.IsNullOrWhiteSpace(sanitized))
+            {
+                return Failed(SilaCulinaryAiSettings.MODE_GEMINI, "MISSING_CREDENTIALS",
+                    "Gemini API key is empty after cleanup. Paste a Google AI Studio key (usually starts with AIza).", now);
+            }
+
             HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_AI);
             using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 5, 30)));
+            cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 5, 45)));
             Stopwatch sw = Stopwatch.StartNew();
 
             try
             {
-                using HttpRequestMessage req = new(HttpMethod.Get, "https://generativelanguage.googleapis.com/v1beta/models");
-                req.Headers.Add("x-goog-api-key", apiKey);
+                // Prefer query-string auth — Google Generative Language listModels accepts ?key=
+                // more reliably than x-goog-api-key for API-key credentials from AI Studio.
+                string url =
+                    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=20&key="
+                    + Uri.EscapeDataString(sanitized);
+                using HttpRequestMessage req = new(HttpMethod.Get, url);
                 using HttpResponseMessage response = await client.SendAsync(req, cts.Token);
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 sw.Stop();
                 if (!response.IsSuccessStatusCode)
                 {
-                    return Failed(SilaCulinaryAiSettings.MODE_GEMINI, "CONNECTION_FAILED",
-                        $"Gemini returned HTTP {(int)response.StatusCode}. Verify credential and network egress policy.", now, (int)sw.ElapsedMilliseconds);
+                    string detail = ExtractProviderHttpError(body, (int)response.StatusCode, "Gemini");
+                    string hint = sanitized.StartsWith("AIza", StringComparison.Ordinal)
+                        ? detail
+                        : detail + " Tip: Google AI Studio keys usually start with AIza — re-paste the full key and Save, then Test again.";
+                    return Failed(
+                        SilaCulinaryAiSettings.MODE_GEMINI,
+                        response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                        || response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                            ? "INVALID_CREDENTIALS"
+                            : "CONNECTION_FAILED",
+                        hint,
+                        now,
+                        (int)sw.ElapsedMilliseconds);
                 }
-                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 return new SilaCulinaryAiConnectionTestResultDto
                 {
                     Provider = SilaCulinaryAiSettings.MODE_GEMINI,
@@ -215,17 +257,22 @@ namespace Buyer.Application.Features.Shared
 
             try
             {
+                string sanitized = SanitizeApiKey(apiKey);
                 using HttpRequestMessage req = new(HttpMethod.Get, "https://api.anthropic.com/v1/models");
-                req.Headers.Add("x-api-key", apiKey);
+                req.Headers.Add("x-api-key", sanitized);
                 req.Headers.Add("anthropic-version", "2023-06-01");
                 using HttpResponseMessage response = await client.SendAsync(req, cts.Token);
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 sw.Stop();
                 if (!response.IsSuccessStatusCode)
                 {
-                    return Failed(SilaCulinaryAiSettings.MODE_CLAUDE, "CONNECTION_FAILED",
-                        $"Claude returned HTTP {(int)response.StatusCode}. Verify credential and network egress policy.", now, (int)sw.ElapsedMilliseconds);
+                    return Failed(
+                        SilaCulinaryAiSettings.MODE_CLAUDE,
+                        "CONNECTION_FAILED",
+                        ExtractProviderHttpError(body, (int)response.StatusCode, "Claude"),
+                        now,
+                        (int)sw.ElapsedMilliseconds);
                 }
-                string body = await response.Content.ReadAsStringAsync(cts.Token);
                 return new SilaCulinaryAiConnectionTestResultDto
                 {
                     Provider = SilaCulinaryAiSettings.MODE_CLAUDE,
@@ -271,6 +318,59 @@ namespace Buyer.Application.Features.Shared
                 // Ignore non-JSON bodies (e.g. plain health checks).
             }
             return names;
+        }
+
+        private static string? FirstNonEmpty(params string?[] values)
+        {
+            foreach (string? value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value) && !SilaCulinaryAiSettings.IsMaskedPlaceholder(value))
+                {
+                    return SanitizeApiKey(value);
+                }
+            }
+            return null;
+        }
+
+        private static string SanitizeApiKey(string? apiKey)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey)) return string.Empty;
+            string key = apiKey.Trim().Trim('"', '\'');
+            if (key.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                key = key[7..].Trim();
+            }
+            // Strip accidental whitespace/newlines from password-manager pastes.
+            key = key.Replace("\r", string.Empty, StringComparison.Ordinal)
+                .Replace("\n", string.Empty, StringComparison.Ordinal)
+                .Replace("\t", string.Empty, StringComparison.Ordinal)
+                .Replace(" ", string.Empty, StringComparison.Ordinal);
+            return key;
+        }
+
+        private static string ExtractProviderHttpError(string body, int statusCode, string providerLabel)
+        {
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("error", out JsonElement err))
+                {
+                    string? message = err.TryGetProperty("message", out JsonElement msgEl) ? msgEl.GetString() : null;
+                    string? status = err.TryGetProperty("status", out JsonElement stEl) ? stEl.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        return string.IsNullOrWhiteSpace(status)
+                            ? $"{providerLabel}: {message}"
+                            : $"{providerLabel}: {message} ({status})";
+                    }
+                }
+            }
+            catch
+            {
+                // Non-JSON error bodies fall through to the generic message.
+            }
+
+            return $"{providerLabel} returned HTTP {statusCode}. Verify the API credential and that generativelanguage.googleapis.com is reachable.";
         }
 
         private static SilaCulinaryAiConnectionTestResultDto Failed(
