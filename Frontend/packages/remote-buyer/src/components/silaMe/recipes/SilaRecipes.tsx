@@ -86,6 +86,8 @@ import {
   type RspChip,
   type RspKpiKey,
 } from "./SilaRecipeStudioProto";
+import RspPassModeView from "./RspPassModeView";
+import RspMarginMatrixView from "./RspMarginMatrixView";
 import "../silaMeTheme.css";
 import "./SilaRecipes.css";
 import "./SilaRecipeStudio.css";
@@ -106,7 +108,7 @@ const COMPACT_PAGE_SIZE = 96;
 const ACTIVE_FILTER = "ACTIVE";
 const titleLabel = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
 
-type CatalogViewOption = "grid" | "compact" | "list";
+type CatalogViewOption = "grid" | "compact" | "list" | "pass" | "matrix";
 type CatalogSortOption = "default" | "name-asc" | "cost-desc" | "cost-asc";
 
 /**
@@ -893,6 +895,28 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 ) : undefined
               }
             />
+          ) : viewMode === "pass" ? (
+            <>
+              <RspPassModeView rows={sortedRows} onOpen={setQuickRow} />
+              <RspFooter
+                shown={sortedRows.length}
+                total={total}
+                page={page}
+                pageCount={Math.max(1, Math.ceil(total / pageSize))}
+                onPage={(next) => !loading && setPage(Math.max(1, next))}
+              />
+            </>
+          ) : viewMode === "matrix" ? (
+            <>
+              <RspMarginMatrixView rows={sortedRows} onOpen={setQuickRow} />
+              <RspFooter
+                shown={sortedRows.length}
+                total={total}
+                page={page}
+                pageCount={Math.max(1, Math.ceil(total / pageSize))}
+                onPage={(next) => !loading && setPage(Math.max(1, next))}
+              />
+            </>
           ) : (
             <>
               <RspCatalog

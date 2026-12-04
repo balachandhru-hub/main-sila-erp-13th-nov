@@ -209,7 +209,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
             onClick={() => onOpenWorkspace("ai-planner")}
           >
             <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Open AI Recipe Planner</span>
+            <span>Open AI Recipe Builder</span>
           </button>
         </div>
       </section>
@@ -298,7 +298,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
             drill: "Open Event Planner",
           }}
           pills={[
-            { id: "ai-drafts", value: aiDrafts, label: "AI drafts", tone: "indigo", onClick: () => onOpenWorkspace("ai-planner"), drill: "Open AI Recipe Planner drafts" },
+            { id: "ai-drafts", value: aiDrafts, label: "AI drafts", tone: "indigo", onClick: () => onOpenWorkspace("ai-planner"), drill: "Open AI Recipe Builder drafts" },
             { id: "material-mappings", value: materialMappings, label: "Mappings", tone: "amber", onClick: () => onOpenWorkspace("materials"), drill: "Open Material Intelligence" },
             { id: "material-requests", value: materialRequests, label: "Material requests", tone: "sky", onClick: () => onOpenWorkspace("material-requests"), drill: "Open Material Requests" },
           ]}
@@ -316,7 +316,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
           </p>
           <div className="rsp-ov-card__actions">
             <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => onOpenWorkspace("ai-planner")}>
-              AI Recipe Planner
+              AI Recipe Builder
             </button>
             <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => onOpenWorkspace("mrp")}>
               Event Material Req.

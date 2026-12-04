@@ -231,10 +231,10 @@ const CulinaryFoodCostStudioWorkspace: React.FC<Props> = ({
     return (
       <EmptyState
         title="No AI Recipe Drafts yet"
-        description="Generate or refine a recipe draft in AI Recipe Planner first, then map materials and open Food Cost Studio."
+        description="Generate or refine a recipe draft in AI Recipe Builder first, then map materials and open Food Cost Studio."
         action={
           <button type="button" className="sila-btn sila-btn--primary" onClick={() => onOpenWorkspace("ai-planner")}>
-            Open AI Recipe Planner
+            Open AI Recipe Builder
           </button>
         }
       />

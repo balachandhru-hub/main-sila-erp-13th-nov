@@ -6,8 +6,10 @@ import {
   ChefHat,
   ChevronDown,
   ChevronRight,
+  Compass,
   Eye,
   Filter,
+  Flame,
   Grid3x3,
   LayoutGrid,
   List,
@@ -29,7 +31,7 @@ import SilaRecipePicture from "./SilaRecipePicture";
 import "./SilaRecipeStudioProto.css";
 import "./SilaStudioProtoTheme.css";
 
-export type RspViewMode = "grid" | "compact" | "list";
+export type RspViewMode = "grid" | "compact" | "list" | "pass" | "matrix";
 
 const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" ");
 
@@ -349,6 +351,8 @@ const VIEW_MODES: Array<{ id: RspViewMode; label: string; Icon: typeof LayoutGri
   { id: "grid", label: "Grid", Icon: LayoutGrid },
   { id: "compact", label: "Compact", Icon: Grid3x3 },
   { id: "list", label: "List", Icon: List },
+  { id: "pass", label: "Pass Mode", Icon: Flame },
+  { id: "matrix", label: "Margin Matrix", Icon: Compass },
 ];
 
 export const RspCommandBar: React.FC<RspCommandBarProps> = ({

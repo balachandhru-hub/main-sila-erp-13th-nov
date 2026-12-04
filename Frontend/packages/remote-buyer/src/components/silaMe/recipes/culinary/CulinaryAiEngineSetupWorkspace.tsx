@@ -471,7 +471,7 @@ const CulinaryAiEngineSetupWorkspace: React.FC<CulinaryAiEngineSetupWorkspacePro
               [
                 ["culinarySuiteEnabled", "Culinary Intelligence Contextual Navigation"],
                 ["overviewEnabled", "Culinary Intelligence Overview"],
-                ["recipePlannerPreviewEnabled", "AI Recipe Planner & Scaling Simulator"],
+                ["recipePlannerPreviewEnabled", "AI Recipe Builder & Scaling Simulator"],
                 ["materialIntelligencePreviewEnabled", "Material Intelligence & Requests Preview"],
                 ["menuEventPreviewEnabled", "Menu Studio, Event Planner & Production Preview"],
                 ["interactiveSimulatorsEnabled", "Interactive Event MRP & P&L Simulators"],

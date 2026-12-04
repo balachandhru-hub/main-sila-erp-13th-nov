@@ -44,22 +44,28 @@ import {
   triggerBlobDownload,
 } from "./culinaryRecipePlannerHelpers";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import CulinaryAiRecipeBuilderLanding, { type AiBuilderQuickAction } from "./CulinaryAiRecipeBuilderLanding";
+import { inferCulinaryBriefFromPrompt } from "./culinaryAiBriefInference";
 import "./CulinarySuite.css";
+import "./CulinaryAiRecipeBuilderLanding.css";
 
 interface CulinaryRecipePlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
   onContinueToMaterialMapping?: (draftId: string) => void;
 }
 
+/** Internal generation modes retained for API compatibility — chef UI uses natural language landing. */
 const MODE_OPTIONS: { id: CulinaryGenerationMode; label: string; hint: string }[] = [
-  { id: "DISH_NAME", label: "Mode A · Dish Name", hint: "Enter a dish name to generate a full recipe" },
-  { id: "DETAILED_INSTRUCTIONS", label: "Mode B · Instructions", hint: "Provide detailed chef instructions & portion notes" },
-  { id: "EXISTING_RECIPE", label: "Mode C · Existing Recipe", hint: "Propose a variation without altering the original" },
-  { id: "AVAILABLE_INGREDIENTS", label: "Mode D · Kitchen Stock", hint: "Suggest recipes using available authorized stock" },
-  { id: "DOCUMENT", label: "Mode E · Document", hint: "Upload PDF, DOCX, XLSX, or TXT to structure" },
-  { id: "DISH_IMAGE", label: "Mode F · Dish Photo", hint: "Upload a dish photo for inferred inspiration" },
-  { id: "BUDGET", label: "Mode G · Budget Target", hint: "Target ingredient budget or cost per serving" },
+  { id: "DISH_NAME", label: "Dish Name", hint: "Enter a dish name to generate a full recipe" },
+  { id: "DETAILED_INSTRUCTIONS", label: "Chef Instructions", hint: "Provide detailed chef instructions & portion notes" },
+  { id: "EXISTING_RECIPE", label: "Existing Recipe", hint: "Propose a variation without altering the original" },
+  { id: "AVAILABLE_INGREDIENTS", label: "Kitchen Stock", hint: "Suggest recipes using available authorized stock" },
+  { id: "DOCUMENT", label: "Document", hint: "Upload PDF, DOCX, XLSX, or TXT to structure" },
+  { id: "DISH_IMAGE", label: "Dish Photo", hint: "Upload a dish photo for inferred inspiration" },
+  { id: "BUDGET", label: "Budget Target", hint: "Target ingredient budget or cost per serving" },
 ];
+
+type DraftWorkspaceTab = "ingredients" | "prep" | "subrecipes" | "costing" | "nutrition" | "ai";
 
 const QUICK_REFINEMENTS = [
   "Make this recipe less spicy",
@@ -108,8 +114,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
   onOpenWorkspace,
   onContinueToMaterialMapping,
 }) => {
-  // Switch between Live Phase 1A Workspace and Phase 0 Scaling Simulator Demo
+  // Switch between Live AI Recipe Builder and Scaling Simulator (preview / AI Setup adjacent)
   const [workspaceMode, setWorkspaceMode] = useState<"PHASE1A" | "PHASE0_DEMO">("PHASE1A");
+  const [showAdvancedBrief, setShowAdvancedBrief] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [landingPrompt, setLandingPrompt] = useState("");
+  const [draftWorkspaceTab, setDraftWorkspaceTab] = useState<DraftWorkspaceTab>("ingredients");
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Context & Draft History
   const [context, setContext] = useState<CulinaryPlannerContext | null>(null);
@@ -319,27 +331,52 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     }
   };
 
-  const handleGenerate = async (e?: React.FormEvent) => {
+  const handleGenerate = async (
+    e?: React.FormEvent,
+    overrides?: Partial<{
+      generationMode: CulinaryGenerationMode;
+      recipeName: string;
+      additionalInstructions: string;
+      servings: number;
+      spiceLevel: string;
+      dietaryPreferences: string[];
+      ingredientsToExclude: string[];
+      allergensToAvoid: string[];
+      targetCostPerServing: string;
+      selectedStockIds: string[];
+    }>
+  ) => {
     e?.preventDefault();
     setGenerationError(null);
 
-    if (generationMode === "DISH_NAME" && !recipeName.trim()) {
+    const mode = overrides?.generationMode ?? generationMode;
+    const name = (overrides?.recipeName ?? recipeName).trim();
+    const notes = (overrides?.additionalInstructions ?? additionalInstructions).trim();
+    const portionCount = Math.max(1, overrides?.servings ?? servings);
+    const spice = overrides?.spiceLevel ?? spiceLevel;
+    const dietary = overrides?.dietaryPreferences ?? splitCsvList(dietaryText);
+    const excludes = overrides?.ingredientsToExclude ?? splitCsvList(excludeText);
+    const allergens = overrides?.allergensToAvoid ?? splitCsvList(allergensAvoidText);
+    const targetCost = overrides?.targetCostPerServing ?? targetCostPerServing;
+    const stockIds = overrides?.selectedStockIds ?? selectedStockIds;
+
+    if (mode === "DISH_NAME" && !name) {
       toastService.error("Enter a recipe name before generating.");
       return;
     }
-    if (generationMode === "DETAILED_INSTRUCTIONS" && !recipeDescription.trim() && !additionalInstructions.trim()) {
+    if (mode === "DETAILED_INSTRUCTIONS" && !recipeDescription.trim() && !notes) {
       toastService.error("Enter detailed chef instructions.");
       return;
     }
-    if (generationMode === "EXISTING_RECIPE" && !sourceRecipeId) {
+    if (mode === "EXISTING_RECIPE" && !sourceRecipeId) {
       toastService.error("Select an existing authorized recipe to reference.");
       return;
     }
-    if (generationMode === "DOCUMENT" && !docExtract?.extracted_text) {
+    if (mode === "DOCUMENT" && !docExtract?.extracted_text) {
       toastService.error("Upload a supported recipe document first.");
       return;
     }
-    if (generationMode === "DISH_IMAGE" && !dishImage?.base64) {
+    if (mode === "DISH_IMAGE" && !dishImage?.base64) {
       toastService.error("Upload a dish photograph first.");
       return;
     }
@@ -354,38 +391,38 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
     const stockNames =
       context?.availableStock
-        .filter((s) => selectedStockIds.includes(s.materialId))
+        .filter((s) => stockIds.includes(s.materialId))
         .map((s) => `${s.description} (${s.onHandQty} ${s.baseUom})`) ?? [];
 
     const combinedInclude = [
       ...splitCsvList(includeText),
-      ...(generationMode === "AVAILABLE_INGREDIENTS" ? stockNames : []),
+      ...(mode === "AVAILABLE_INGREDIENTS" ? stockNames : []),
     ];
 
     try {
-      setGenerationStage("Connecting to configured AI engine & structuring recipe...");
+      setGenerationStage("Connecting to SILA Culinary Intelligence...");
       const result = await generateCulinaryRecipe(
         {
           draftId: null,
-          generationMode,
-          recipeName: recipeName.trim() || docExtract?.detected_title || "Chef AI Recipe",
+          generationMode: mode,
+          recipeName: name || docExtract?.detected_title || "Chef AI Recipe",
           recipeDescription: recipeDescription.trim(),
           cuisine: cuisine.trim(),
           category: category.trim(),
           recipeType,
-          servings: Math.max(1, servings),
+          servings: portionCount,
           servingSize: Math.max(1, servingSize),
           servingUom,
           preparationStyle: prepStyle.trim(),
           cookingMethod: cookingMethod.trim(),
-          spiceLevel,
-          dietaryPreferences: splitCsvList(dietaryText),
+          spiceLevel: spice,
+          dietaryPreferences: dietary,
           ingredientsToInclude: combinedInclude,
-          ingredientsToExclude: splitCsvList(excludeText),
-          allergensToAvoid: splitCsvList(allergensAvoidText),
+          ingredientsToExclude: excludes,
+          allergensToAvoid: allergens,
           preferredIngredients: splitCsvList(preferredText),
           targetIngredientBudget: targetIngredientBudget ? Number(targetIngredientBudget) : null,
-          targetCostPerServing: targetCostPerServing ? Number(targetCostPerServing) : null,
+          targetCostPerServing: targetCost ? Number(targetCost) : null,
           targetSellingPrice: targetSellingPrice ? Number(targetSellingPrice) : null,
           targetFoodCostPercent: targetFoodCostPercent ? Number(targetFoodCostPercent) : null,
           locationId: locationId || null,
@@ -394,7 +431,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           extractedDocumentText: docExtract?.extracted_text ?? null,
           imageBase64: dishImage?.base64 ?? null,
           imageMimeType: dishImage?.mime_type ?? null,
-          additionalInstructions: additionalInstructions.trim(),
+          additionalInstructions: notes,
           preferredProvider:
             context?.canSelectProvider && preferredProvider !== "AUTO" ? preferredProvider : null,
           generationReference: genRef,
@@ -404,10 +441,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
       setGenerationStage("Ready for chef review");
       hydrateDraft(result);
+      setShowAdvancedBrief(false);
+      setDraftWorkspaceTab("ingredients");
       await refreshHistory();
-      toastService.success(
-        `Generated "${result.recipeName}" via ${result.provider} (${result.model}).`
-      );
+      toastService.success(`Generated "${result.recipeName}" with SILA Culinary Intelligence.`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Recipe generation failed.";
       setGenerationError(msg);
@@ -427,6 +464,93 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     setGenerating(false);
     setGenerationStage("Cancelled by chef");
     toastService.info("Recipe generation cancelled. Existing draft preserved.");
+  };
+
+  const handleLandingGenerate = async (action: AiBuilderQuickAction = "generate") => {
+    if (action === "document") {
+      setGenerationMode("DOCUMENT");
+      docInputRef.current?.click();
+      return;
+    }
+    if (action === "photo") {
+      setGenerationMode("DISH_IMAGE");
+      photoInputRef.current?.click();
+      return;
+    }
+
+    const forceMode: CulinaryGenerationMode | undefined =
+      action === "stock" ? "AVAILABLE_INGREDIENTS" : undefined;
+    const prompt =
+      action === "stock" && !landingPrompt.trim()
+        ? "What can I cook with available kitchen stock?"
+        : landingPrompt.trim();
+    if (!prompt) {
+      toastService.error("Enter a dish name or culinary brief first.");
+      return;
+    }
+
+    const inferred = inferCulinaryBriefFromPrompt(prompt, { forceMode });
+    const mergedDietary = Array.from(
+      new Set([...splitCsvList(dietaryText), ...inferred.dietaryPreferences])
+    );
+    const mergedExclude = Array.from(
+      new Set([...splitCsvList(excludeText), ...inferred.ingredientsToExclude])
+    );
+    const mergedAllergens = Array.from(
+      new Set([...splitCsvList(allergensAvoidText), ...inferred.allergensToAvoid])
+    );
+    const notes = [inferred.additionalInstructions, additionalInstructions.trim()]
+      .filter(Boolean)
+      .join("\n");
+    const nextServings = inferred.servings ?? servings;
+    const nextCost =
+      inferred.targetCostPerServing != null
+        ? String(inferred.targetCostPerServing)
+        : targetCostPerServing;
+    const nextSpice = inferred.spiceLevel ?? spiceLevel;
+    const nextStockIds =
+      action === "stock" && context?.availableStock?.length
+        ? context.availableStock.slice(0, 12).map((s) => s.materialId)
+        : selectedStockIds;
+
+    setRecipeName(inferred.recipeName);
+    setAdditionalInstructions(notes);
+    setServings(nextServings);
+    setTargetCostPerServing(nextCost);
+    setSpiceLevel(nextSpice);
+    setDietaryText(mergedDietary.join(", "));
+    setExcludeText(mergedExclude.join(", "));
+    setAllergensAvoidText(mergedAllergens.join(", "));
+    setSelectedStockIds(nextStockIds);
+    setGenerationMode(inferred.generationMode);
+    setRecipeDescription("");
+
+    await handleGenerate(undefined, {
+      generationMode: inferred.generationMode,
+      recipeName: inferred.recipeName,
+      additionalInstructions: notes,
+      servings: nextServings,
+      spiceLevel: nextSpice,
+      dietaryPreferences: mergedDietary,
+      ingredientsToExclude: mergedExclude,
+      allergensToAvoid: mergedAllergens,
+      targetCostPerServing: nextCost,
+      selectedStockIds: nextStockIds,
+    });
+  };
+
+  const handleNewRecipe = () => {
+    setActiveDraft(null);
+    setPayload(null);
+    setPreviousPayload(null);
+    setPendingRefine(null);
+    setConversation([]);
+    setValidationWarnings([]);
+    setDirty(false);
+    setShowAdvancedBrief(false);
+    setLandingPrompt("");
+    setGenerationError(null);
+    setGenerationStage(null);
   };
 
   const updatePayload = (updater: (prev: CulinaryStructuredRecipePayload) => CulinaryStructuredRecipePayload) => {
@@ -744,33 +868,30 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     <div className="cs2-shell" data-testid="culinary-recipe-planner-workspace">
       <div className="cs2-header">
         <div>
-          <h2 className="cs2-title">AI Recipe Planner &amp; Culinary Intelligence Engine</h2>
+          <h2 className="cs2-title">AI Recipe Builder</h2>
           <p className="cs2-subtitle">
-            Chef AI Workspace — Generate structured hospitality recipes across Local AI, Gemini, Claude, or Hybrid routing,
-            scale deterministically, refine conversationally, and prepare drafts for Material Mapping.
+            Enter a dish name — SILA Culinary Intelligence prepares ingredients, mapping, stock checks, and costing for chef review.
           </p>
         </div>
         <div className="cs2-actions-row">
+          {activeDraft ? (
+            <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={handleNewRecipe}>
+              New Recipe
+            </button>
+          ) : null}
           <button
             type="button"
             className={`sila-btn sila-btn--sm ${workspaceMode === "PHASE1A" ? "sila-btn--primary" : "sila-btn--secondary"}`}
             onClick={() => setWorkspaceMode("PHASE1A")}
           >
-            Live AI Planner
-          </button>
-          <button
-            type="button"
-            className={`sila-btn sila-btn--sm ${workspaceMode === "PHASE0_DEMO" ? "sila-btn--primary" : "sila-btn--secondary"}`}
-            onClick={() => setWorkspaceMode("PHASE0_DEMO")}
-          >
-            Scaling Simulator (Preview)
+            AI Recipe Builder
           </button>
           <button
             type="button"
             className="sila-btn sila-btn--sm sila-btn--secondary"
             onClick={() => onOpenWorkspace("ai-setup")}
           >
-            AI Engine Setup
+            AI Setup
           </button>
         </div>
       </div>
@@ -781,7 +902,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             <div>
               <strong>PREVIEW DATA — ILLUSTRATIVE RECIPE ONLY ({DEMO_SALMON_RECIPE.title})</strong>
               <div>
-                Isolated deterministic scaling &amp; costing simulator. Switch back to &ldquo;Live AI Planner&rdquo;
+                Isolated deterministic scaling &amp; costing simulator. Switch back to &ldquo;AI Recipe Builder&rdquo;
                 for real AI recipe generation and tenant draft management.
               </div>
             </div>
@@ -930,39 +1051,151 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           </section>
         </>
       ) : contextLoading ? (
-        <Loader size={24} message="Loading Culinary Recipe Planner context..." />
+        <Loader size={24} message="Loading AI Recipe Builder context..." />
+      ) : !activeDraft && !showAdvancedBrief ? (
+        <>
+          {contextError && (
+            <div className="cs2-banner cs2-banner--warn" role="alert">
+              <div><strong>Context notice:</strong> {contextError}</div>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => loadContextAndHistory()}>
+                Retry
+              </button>
+            </div>
+          )}
+          <CulinaryAiRecipeBuilderLanding
+            prompt={landingPrompt}
+            onPromptChange={setLandingPrompt}
+            portions={servings}
+            onPortionsChange={setServings}
+            targetCost={targetCostPerServing}
+            onTargetCostChange={setTargetCostPerServing}
+            customizeOpen={customizeOpen}
+            onCustomizeOpenChange={setCustomizeOpen}
+            dietaryText={dietaryText}
+            onDietaryTextChange={setDietaryText}
+            allergensAvoidText={allergensAvoidText}
+            onAllergensAvoidTextChange={setAllergensAvoidText}
+            includeText={includeText}
+            onIncludeTextChange={setIncludeText}
+            excludeText={excludeText}
+            onExcludeTextChange={setExcludeText}
+            additionalInstructions={additionalInstructions}
+            onAdditionalInstructionsChange={setAdditionalInstructions}
+            locationId={locationId}
+            locations={(context?.locations ?? []).map((loc) => ({
+              locationId: loc.locationId,
+              locationName: loc.locationName,
+              locationCode: loc.locationCode,
+              outletName: loc.outletName,
+            }))}
+            onLocationChange={handleLocationChange}
+            generating={generating}
+            generationStage={generationStage}
+            drafts={drafts}
+            onOpenDraft={(draftId) => {
+              void handleOpenDraft(draftId);
+            }}
+            onGenerate={(action) => {
+              void handleLandingGenerate(action);
+            }}
+            onPickDocument={() => {
+              setGenerationMode("DOCUMENT");
+              docInputRef.current?.click();
+            }}
+            onPickPhoto={() => {
+              setGenerationMode("DISH_IMAGE");
+              photoInputRef.current?.click();
+            }}
+          />
+          <input
+            ref={docInputRef}
+            type="file"
+            accept=".pdf,.docx,.xlsx,.txt,application/pdf,text/plain"
+            hidden
+            onChange={async (event) => {
+              await handleDocumentUpload(event);
+              if (docExtract || event.target.files?.[0]) {
+                setGenerationMode("DOCUMENT");
+                // Generate after extract settles in state via follow-up click if needed
+              }
+            }}
+          />
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (event) => {
+              await handleImageUpload(event);
+            }}
+          />
+          {docExtract ? (
+            <div className="cs2-banner cs2-banner--phase" role="status" style={{ maxWidth: 760, margin: "0 auto" }}>
+              <div>
+                Document ready: <strong>{docExtract.filename}</strong> ({docExtract.line_count} lines)
+              </div>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" disabled={generating} onClick={() => void handleGenerate()}>
+                Generate from document
+              </button>
+            </div>
+          ) : null}
+          {dishImage ? (
+            <div className="cs2-banner cs2-banner--phase" role="status" style={{ maxWidth: 760, margin: "0 auto" }}>
+              <div>
+                Dish photo ready{dishImageName ? `: ${dishImageName}` : ""}. Identity remains uncertain until chef validates.
+              </div>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" disabled={generating} onClick={() => void handleGenerate()}>
+                Generate from photo
+              </button>
+            </div>
+          ) : null}
+          {generationError ? (
+            <div className="cs2-banner cs2-banner--warn" role="alert" style={{ maxWidth: 760, margin: "12px auto 0" }}>
+              <div><strong>Generation notice:</strong> {generationError}</div>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => void handleLandingGenerate()}>
+                Retry
+              </button>
+            </div>
+          ) : null}
+          <div style={{ textAlign: "center", marginTop: 8 }}>
+            <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setShowAdvancedBrief(true)}>
+              Open advanced brief
+            </button>
+          </div>
+        </>
       ) : (
         <>
           {contextError && (
             <div className="cs2-banner cs2-banner--warn" role="alert">
-              <div><strong>Planner context notice:</strong> {contextError}</div>
+              <div><strong>Context notice:</strong> {contextError}</div>
               <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => loadContextAndHistory()}>
                 Retry
               </button>
             </div>
           )}
 
-          {/* Guardrail & Context Banner */}
-          <div className="cs2-banner cs2-banner--phase" role="status">
-            <div>
-              <strong>Draft Isolation Guardrail Active:</strong> AI drafts stay isolated from production Recipe Master, Material Master, Live Inventory, and SAP postings.
-              {context && (
-                <span>
-                  {" "}· Configured Mode: <strong>{context.operatingMode}</strong> · Enabled:{" "}
-                  <strong>{context.enabledProviders.join(", ") || "None"}</strong> · Prompt:{" "}
-                  <code>{context.promptVersion}</code>
-                </span>
-              )}
-            </div>
-            <span className="cs2-badge cs2-badge--indigo">Drafts Only · No Production Writes</span>
+          <div className="arb-compact-draft" role="status">
+            Draft · Isolated from Recipe Master until approved
+            {activeDraft ? ` · ${activeDraft.status}` : " · Advanced brief"}
           </div>
+          {!activeDraft ? (
+            <div className="cs2-actions-row" style={{ marginBottom: 8 }}>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setShowAdvancedBrief(false)}>
+                Back to AI Recipe Builder
+              </button>
+              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setWorkspaceMode("PHASE0_DEMO")}>
+                Scaling Simulator
+              </button>
+            </div>
+          ) : null}
 
-          <div className="cs2-planner-grid">
-            {/* LEFT PANEL — RECIPE INPUTS */}
+          <div className={`cs2-planner-grid${activeDraft ? " cs2-planner-grid--focused" : ""}`}>
+            {/* LEFT PANEL — ADVANCED RECIPE INPUTS (hidden after generation) */}
+            {!activeDraft ? (
             <form className="cs2-card" onSubmit={handleGenerate} data-testid="culinary-planner-inputs">
               <div className="cs2-card__head">
-                <h3 className="cs2-card__title">1. Recipe Generation Brief</h3>
-                <span className="cs2-badge cs2-badge--indigo">Modes A–G</span>
+                <h3 className="cs2-card__title">Advanced Recipe Brief</h3>
+                <span className="cs2-badge cs2-badge--indigo">Optional</span>
               </div>
 
               <div className="cs2-mode-tabs" role="tablist" aria-label="Generation Modes">
@@ -1292,40 +1525,153 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                 )}
               </div>
             </form>
+            ) : null}
 
             {/* CENTER PANEL — MAIN WORKSPACE (RECIPE OUTPUT & EDITOR) */}
-            <div className="cs2-shell" data-testid="culinary-planner-editor">
+            <div className="cs2-shell arb-workspace" data-testid="culinary-planner-editor">
               {!payload ? (
                 <section className="cs2-card">
                   <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">2. Interactive Recipe Workspace</h3>
-                    <span className="cs2-badge cs2-badge--planned">Awaiting Recipe Generation or Draft Selection</span>
+                    <h3 className="cs2-card__title">Interactive Recipe Workspace</h3>
+                    <span className="cs2-badge cs2-badge--planned">Awaiting generation</span>
                   </div>
                   <p className="cs2-subtitle">
-                    Enter a dish name (for example, <strong>Butter Chicken</strong>) or select a saved draft from History to generate,
-                    edit ingredients, scale portions deterministically, manage sub-recipes, and prepare for Material Mapping.
+                    Use the AI Recipe Builder landing or this advanced brief to generate a structured draft.
                   </p>
                 </section>
               ) : (
                 <>
-                  {/* Header & Provenance */}
+                  <section className="arb-workspace__top" data-testid="ai-recipe-workspace-header">
+                    <div>
+                      <div className="arb-workspace__meta">
+                        <span className="arb-compact-draft">
+                          {activeDraft?.status ?? "GENERATED"} · Rev {activeDraft?.revisionNumber ?? 1}
+                        </span>
+                        {dirty ? <span className="cs2-badge cs2-badge--warn">Unsaved</span> : null}
+                        <span>{payload.header.cuisine || "Cuisine TBD"}</span>
+                        <span>·</span>
+                        <span>{payload.header.category || "Category TBD"}</span>
+                        {context?.locations.find((l) => l.locationId === locationId)?.locationName ? (
+                          <>
+                            <span>·</span>
+                            <span>{context.locations.find((l) => l.locationId === locationId)?.locationName}</span>
+                          </>
+                        ) : null}
+                      </div>
+                      <h2>{payload.header.proposed_name}</h2>
+                      <p className="cs2-subtitle" style={{ margin: 0 }}>
+                        {payload.header.description || "AI-generated draft ready for chef review."}
+                      </p>
+                      <div className="arb-workspace__tabs" role="tablist" aria-label="Recipe sections">
+                        {(
+                          [
+                            ["ingredients", "Ingredients"],
+                            ["prep", "Preparation & Cooking"],
+                            ["subrecipes", "Sub-recipes"],
+                            ["costing", "Costing"],
+                            ["nutrition", "Nutrition & Allergens"],
+                            ["ai", "AI Recommendations"],
+                          ] as Array<[DraftWorkspaceTab, string]>
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={draftWorkspaceTab === id}
+                            className={draftWorkspaceTab === id ? "is-active" : undefined}
+                            onClick={() => setDraftWorkspaceTab(id)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="arb-workspace__metrics">
+                      <div>
+                        <em>Portions</em>
+                        <strong>{scaleTargetServings}</strong>
+                      </div>
+                      <div>
+                        <em>Scale factor</em>
+                        <strong>{activeScalingDisplay?.linear_factor ?? 1}x</strong>
+                      </div>
+                      <div>
+                        <em>Costing</em>
+                        <strong>
+                          {payload.cost_validation_note?.includes("pending")
+                            ? "Incomplete"
+                            : "Mapped prices"}
+                        </strong>
+                      </div>
+                      <div>
+                        <em>Prep / Cook</em>
+                        <strong>
+                          {payload.header.prep_duration_minutes || 0} / {payload.header.cook_duration_minutes || 0} min
+                        </strong>
+                      </div>
+                      <div>
+                        <em>Ingredients</em>
+                        <strong>{payload.ingredients.length}</strong>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="cs2-actions-row" style={{ flexWrap: "wrap" }}>
+                    {[1, 10, 25, 50, 100, 250, 500].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`sila-btn sila-btn--sm ${scaleTargetServings === n ? "sila-btn--primary" : "sila-btn--secondary"}`}
+                        onClick={() => setScaleTargetServings(n)}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                    <label className="cs2-checkbox-row" style={{ fontSize: 12 }}>
+                      Custom
+                      <input
+                        type="number"
+                        min={1}
+                        max={5000}
+                        className="sila-input"
+                        style={{ width: 88, marginLeft: 6 }}
+                        value={scaleTargetServings}
+                        onChange={(e) => setScaleTargetServings(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="cs2-actions-row" style={{ flexWrap: "wrap" }} aria-label="Recipe options">
+                    {(
+                      [
+                        ["Standard", "Keep a balanced standard culinary composition for this dish."],
+                        ["Premium", "Create a premium variant using higher-quality eligible ingredients and refined plating."],
+                        ["Economical", "Create an economical variant that lowers cost without breaking culinary requirements."],
+                        ["Stock Optimized", "Optimize this recipe to prioritize ingredients already available in authorized kitchen stock."],
+                        ["Authentic", "Create an authentic traditional variant of this recipe."],
+                        ["Healthy", "Create a healthier composition aligned with defined nutritional preferences."],
+                      ] as Array<[string, string]>
+                    ).map(([label, instruction]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="sila-btn sila-btn--sm sila-btn--secondary"
+                        disabled={refining}
+                        onClick={() => void handleRefine(instruction)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Header & Provenance (editable fields) */}
                   <section className="cs2-card">
                     <div className="cs2-card__head">
                       <div>
-                        <span className="cs2-badge cs2-badge--indigo">
-                          {activeDraft?.draftReference ?? "DRAFT"} · Rev {activeDraft?.revisionNumber ?? 1} · {activeDraft?.status ?? "GENERATED"}
-                        </span>
+                        <span className="cs2-badge cs2-badge--indigo">SILA Culinary Intelligence</span>
                         {dirty && (
                           <span className="cs2-badge cs2-badge--warn" style={{ marginLeft: 6 }}>Unsaved Edits</span>
                         )}
-                      </div>
-                      <div className="cs2-actions-row">
-                        <span className="cs2-badge cs2-badge--live">
-                          {activeDraft?.provider} / {activeDraft?.model}
-                        </span>
-                        <span className="cs2-badge cs2-badge--demo">
-                          {activeDraft?.totalTokens ?? 0} tok · ${(activeDraft?.estimatedCostUsd ?? 0).toFixed(4)}
-                        </span>
                       </div>
                     </div>
 
@@ -1446,6 +1792,8 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                     )}
                   </section>
 
+                  {(draftWorkspaceTab === "ingredients" || draftWorkspaceTab === "costing") && (
+                  <>
                   {/* Interactive Recipe Scaling Bar */}
                   <section className="cs2-card" data-testid="p1a-scaling-panel">
                     <div className="cs2-card__head">
@@ -1719,7 +2067,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                       </table>
                     </div>
                   </section>
+                  </>
+                  )}
 
+                  {(draftWorkspaceTab === "prep") && (
+                  <>
                   {/* Preparation Instructions Editor */}
                   <section className="cs2-card">
                     <div className="cs2-card__head">
@@ -1792,9 +2144,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                     </div>
                   </section>
 
+                  </>
+                  )}
+
+                  {(draftWorkspaceTab === "subrecipes" || draftWorkspaceTab === "nutrition" || draftWorkspaceTab === "ai") && (
+                  <>
                   {/* Sub-Recipes & Dietary / Allergens */}
                   <div className="cs2-grid-2">
-                    <section className="cs2-card">
+                    <section className="cs2-card" hidden={draftWorkspaceTab === "nutrition"}>
                       <div className="cs2-card__head">
                         <h3 className="cs2-card__title">Sub-Recipe Suggestions ({payload.sub_recipes.length})</h3>
                         <span className="cs2-badge cs2-badge--planned">Draft Suggestions Only</span>
@@ -1876,6 +2233,33 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                       </p>
                     </section>
                   </div>
+                  {draftWorkspaceTab === "ai" ? (
+                    <section className="cs2-card">
+                      <div className="cs2-card__head">
+                        <h3 className="cs2-card__title">AI Recommendations</h3>
+                      </div>
+                      <div className="cs2-actions-row" style={{ flexWrap: "wrap" }}>
+                        {QUICK_REFINEMENTS.map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            className="sila-btn sila-btn--sm sila-btn--secondary"
+                            onClick={() => {
+                              setRightTab("ASSISTANT");
+                              setRefineInstruction(q);
+                            }}
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="cs2-empty-note" style={{ marginTop: 8 }}>
+                        Use the assistant panel to apply proposed changes with Apply / Undo. Selective regeneration is available for section-level edits.
+                      </p>
+                    </section>
+                  ) : null}
+                  </>
+                  )}
                 </>
               )}
             </div>
@@ -2209,7 +2593,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                   disabled={saving}
                   onClick={() => handleSaveDraft("READY_FOR_MATERIAL_MAPPING")}
                 >
-                  Mark Ready for Material Mapping
+                  Submit for Approval
                 </button>
                 <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={handleDuplicateDraft}>
                   Duplicate

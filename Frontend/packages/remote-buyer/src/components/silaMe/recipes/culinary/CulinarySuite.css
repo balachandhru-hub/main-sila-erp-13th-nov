@@ -438,12 +438,16 @@
   margin: 0;
 }
 
-/* AI Recipe Planner Responsive Workspace */
+/* AI Recipe Builder Responsive Workspace */
 .cs2-planner-grid {
   display: grid;
   grid-template-columns: 310px minmax(0, 1fr) 330px;
   gap: 14px;
   align-items: start;
+}
+
+.cs2-planner-grid--focused {
+  grid-template-columns: minmax(0, 1fr) 330px;
 }
 
 @media (max-width: 1320px) {

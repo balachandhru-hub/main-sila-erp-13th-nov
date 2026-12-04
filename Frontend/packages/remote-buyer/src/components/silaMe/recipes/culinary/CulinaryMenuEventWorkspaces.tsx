@@ -42,7 +42,7 @@ const CulinaryMenuEventWorkspaces: React.FC<CulinaryMenuEventWorkspacesProps> = 
         <div>
           <strong>COSTING SIMULATION AVAILABLE TODAY</strong>
           <div>
-            Try yield-adjusted recipe costing in AI Recipe Planner or package food cost % in Event P&amp;L Simulator.
+            Try yield-adjusted recipe costing in AI Recipe Builder or package food cost % in Event P&amp;L Simulator.
           </div>
         </div>
         <div className="cs2-actions-row">
