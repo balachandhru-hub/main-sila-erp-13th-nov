@@ -2074,44 +2074,70 @@ namespace Buyer.Application.Features.Shared
             string? category,
             CancellationToken cancellationToken)
         {
+            List<string> queries = new();
+            void AddQuery(string? q)
+            {
+                string cleaned = (q ?? "").Trim();
+                if (cleaned.Length < 2) return;
+                if (queries.Any(x => string.Equals(x, cleaned, StringComparison.OrdinalIgnoreCase))) return;
+                queries.Add(cleaned);
+            }
+
+            AddQuery(recipeName);
+            AddQuery($"{recipeName} dish");
+            AddQuery($"{recipeName} food");
+            AddQuery(string.Join(" ", new[] { recipeName, cuisine }.Where(s => !string.IsNullOrWhiteSpace(s))));
+            AddQuery(string.Join(" ", new[] { cuisine, category, "dish" }.Where(s => !string.IsNullOrWhiteSpace(s))));
+
+            // Prefer distinctive words from the dish name when the full title has no wiki page
+            // (e.g. "Charcoal Grilled Chicken" → "grilled chicken").
+            string[] tokens = recipeName.Split(new[] { ' ', '-', '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length >= 2)
+            {
+                AddQuery(string.Join(" ", tokens.TakeLast(2)));
+                AddQuery(string.Join(" ", tokens.Where(t => t.Length > 3).TakeLast(3)));
+            }
+
             try
             {
-                string query = string.Join(" ", new[] { recipeName, cuisine, category, "dish" }
-                    .Where(s => !string.IsNullOrWhiteSpace(s)));
-                string api =
-                    "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
-                    $"&gsrsearch={Uri.EscapeDataString(query)}" +
-                    "&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
                 HttpClient client = _httpClientFactory.CreateClient();
                 if (!client.DefaultRequestHeaders.UserAgent.Any())
                 {
                     client.DefaultRequestHeaders.TryAddWithoutValidation(
                         "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
                 }
-                using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
-                string raw = await response.Content.ReadAsStringAsync(cancellationToken);
-                if (!response.IsSuccessStatusCode) return null;
 
-                using JsonDocument doc = JsonDocument.Parse(raw);
-                if (!doc.RootElement.TryGetProperty("query", out JsonElement queryEl)
-                    || !queryEl.TryGetProperty("pages", out JsonElement pages)
-                    || pages.ValueKind != JsonValueKind.Object)
+                foreach (string query in queries)
                 {
-                    return null;
-                }
+                    string api =
+                        "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
+                        $"&gsrsearch={Uri.EscapeDataString(query)}" +
+                        "&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+                    using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
+                    string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                    if (!response.IsSuccessStatusCode) continue;
 
-                foreach (JsonProperty page in pages.EnumerateObject())
-                {
-                    if (!page.Value.TryGetProperty("thumbnail", out JsonElement thumb)
-                        || !thumb.TryGetProperty("source", out JsonElement sourceEl))
+                    using JsonDocument doc = JsonDocument.Parse(raw);
+                    if (!doc.RootElement.TryGetProperty("query", out JsonElement queryEl)
+                        || !queryEl.TryGetProperty("pages", out JsonElement pages)
+                        || pages.ValueKind != JsonValueKind.Object)
                     {
                         continue;
                     }
-                    string? thumbUrl = sourceEl.GetString();
-                    if (string.IsNullOrWhiteSpace(thumbUrl)) continue;
-                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
-                        thumbUrl, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
-                    if (downloaded != null) return downloaded;
+
+                    foreach (JsonProperty page in pages.EnumerateObject())
+                    {
+                        if (!page.Value.TryGetProperty("thumbnail", out JsonElement thumb)
+                            || !thumb.TryGetProperty("source", out JsonElement sourceEl))
+                        {
+                            continue;
+                        }
+                        string? thumbUrl = sourceEl.GetString();
+                        if (string.IsNullOrWhiteSpace(thumbUrl)) continue;
+                        CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                            thumbUrl, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
+                        if (downloaded != null) return downloaded;
+                    }
                 }
             }
             catch (Exception ex)
@@ -2242,10 +2268,22 @@ namespace Buyer.Application.Features.Shared
                 validated.CoverImageMime = incoming.CoverImageMime ?? validated.CoverImageMime;
                 validated.CoverImageSource = incoming.CoverImageSource ?? validated.CoverImageSource;
             }
+            if (incoming.CaloriesKcal != null) validated.CaloriesKcal = incoming.CaloriesKcal;
+            if (incoming.ProteinG != null) validated.ProteinG = incoming.ProteinG;
+            if (incoming.CarbsG != null) validated.CarbsG = incoming.CarbsG;
+            if (incoming.FatG != null) validated.FatG = incoming.FatG;
+            if (incoming.FiberG != null) validated.FiberG = incoming.FiberG;
+            if (!string.IsNullOrWhiteSpace(incoming.NutritionBenefits)) validated.NutritionBenefits = incoming.NutritionBenefits;
+            if (!string.IsNullOrWhiteSpace(incoming.NutritionStatus) &&
+                !string.Equals(incoming.NutritionStatus, "UNAVAILABLE_OR_UNVERIFIED", StringComparison.OrdinalIgnoreCase))
+            {
+                validated.NutritionStatus = incoming.NutritionStatus;
+            }
             if (incoming.MenuPrice != null) validated.MenuPrice = incoming.MenuPrice;
             if (!string.IsNullOrWhiteSpace(incoming.PosCode)) validated.PosCode = incoming.PosCode;
             if (incoming.TargetFoodCostPercent != null) validated.TargetFoodCostPercent = incoming.TargetFoodCostPercent;
             if (incoming.LocationIds != null) validated.LocationIds = incoming.LocationIds;
+            if (incoming.OutletAssignments != null) validated.OutletAssignments = incoming.OutletAssignments;
             if (incoming.OperationalUsage != null) validated.OperationalUsage = incoming.OperationalUsage;
             if (incoming.GuestCount != null) validated.GuestCount = incoming.GuestCount;
             if (incoming.ParticipationPercent != null) validated.ParticipationPercent = incoming.ParticipationPercent;

@@ -62,6 +62,15 @@ export interface CulinaryPlannerContext {
   availableStock: CulinaryAvailableStockItem[];
 }
 
+export interface CulinaryOutletAssignment {
+  location_id: string;
+  outlet_id?: string | null;
+  label?: string | null;
+  menu_price?: number | null;
+  pos_code?: string | null;
+  target_food_cost_percent?: number | null;
+}
+
 export interface CulinaryRecipeHeader {
   proposed_name: string;
   description: string;
@@ -86,11 +95,20 @@ export interface CulinaryRecipeHeader {
   shelf_life_suggestion: string;
   chef_verification_required: boolean;
   nutrition_status: string;
+  /** Per-portion macros for dish tags (AI estimate or chef-entered). */
+  calories_kcal?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  fiber_g?: number | null;
+  nutrition_benefits?: string | null;
   /** Optional menu / POS commercial fields persisted on the draft payload. */
   menu_price?: number | null;
   pos_code?: string | null;
   target_food_cost_percent?: number | null;
   location_ids?: string[] | null;
+  /** Per-outlet POS code and selling price assignments. */
+  outlet_assignments?: CulinaryOutletAssignment[] | null;
   /** Operational usage contexts — separate from structural recipe_type. */
   operational_usage?: string[] | null;
   guest_count?: number | null;
@@ -522,6 +540,66 @@ export interface CulinaryDishCover {
   recipeName: string;
 }
 
+const isRealDishPhotoSource = (source: string | null | undefined): boolean => {
+  const key = (source || "").trim().toUpperCase();
+  return key === "AI_GENERATED" || key === "GOOGLE_SEARCH" || key === "WEB_PHOTO" || key === "UPLOAD";
+};
+
+/** Browser-side Wikimedia photo when the buyer API still returns an illustration. */
+const tryFetchWikimediaDishPhoto = async (req: {
+  recipeName: string;
+  cuisine?: string | null;
+  category?: string | null;
+}): Promise<CulinaryDishCover | null> => {
+  const queries = [
+    req.recipeName,
+    `${req.recipeName} dish`,
+    [req.recipeName, req.cuisine].filter(Boolean).join(" "),
+    req.recipeName.split(/\s+/).filter((t) => t.length > 3).slice(-2).join(" "),
+  ].filter((q, idx, arr) => q.trim().length > 2 && arr.indexOf(q) === idx);
+
+  for (const query of queries) {
+    try {
+      const api =
+        "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
+        `&gsrsearch=${encodeURIComponent(query)}` +
+        "&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+      const res = await fetch(api);
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+      };
+      const pages = Object.values(json.query?.pages || {});
+      for (const page of pages) {
+        const thumbUrl = page.thumbnail?.source;
+        if (!thumbUrl) continue;
+        const imgRes = await fetch(thumbUrl);
+        if (!imgRes.ok) continue;
+        const blob = await imgRes.blob();
+        if (blob.size < 256 || blob.size > 5_000_000) continue;
+        const mime = blob.type || "image/jpeg";
+        if (!mime.startsWith("image/") || mime.includes("svg")) continue;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("read failed"));
+          reader.readAsDataURL(blob);
+        });
+        if (!dataUrl.startsWith("data:image/")) continue;
+        return {
+          dataUrl,
+          mimeType: mime,
+          source: "WEB_PHOTO",
+          recipeName: req.recipeName,
+        };
+      }
+    } catch {
+      // try next query
+    }
+  }
+  return null;
+};
+
 export const generateCulinaryDishCover = async (req: {
   recipeName: string;
   cuisine?: string | null;
@@ -553,19 +631,22 @@ export const generateCulinaryDishCover = async (req: {
     }, { timeout: 90000 });
     const raw = (res.data || {}) as Record<string, string>;
     const dataUrl = raw.dataUrl || raw.data_url || raw.DataUrl || "";
-    if (!dataUrl) {
-      return localFallback();
+    const source = raw.source || raw.Source || "AI_ILLUSTRATION";
+    if (dataUrl && isRealDishPhotoSource(source)) {
+      return {
+        dataUrl,
+        mimeType: raw.mimeType || raw.mime_type || raw.MimeType || "image/png",
+        source,
+        recipeName: raw.recipeName || raw.recipe_name || raw.RecipeName || req.recipeName,
+      };
     }
-    return {
-      dataUrl,
-      mimeType: raw.mimeType || raw.mime_type || raw.MimeType || "image/png",
-      source: raw.source || raw.Source || "AI_ILLUSTRATION",
-      recipeName: raw.recipeName || raw.recipe_name || raw.RecipeName || req.recipeName,
-    };
   } catch {
-    // Buyer API / culinary engine may be mid-deploy — still give the chef a default picture.
-    return localFallback();
+    // Fall through to Wikimedia / illustration.
   }
+
+  const wiki = await tryFetchWikimediaDishPhoto(req);
+  if (wiki) return wiki;
+  return localFallback();
 };
 
 export const cancelCulinaryGeneration = async (generationReference: string): Promise<void> => {

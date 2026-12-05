@@ -9,9 +9,11 @@ import type {
   CulinaryLocationContext,
   CulinaryRecipeDraftDetail,
   CulinaryRecipeDraftSummary,
+  CulinaryRefineResponse,
   CulinaryStructuredRecipePayload,
 } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import RecentRecipeDraftsAside from "../culinary/RecentRecipeDraftsAside";
+import type { OutletCostingDraft } from "../culinary/CulinaryAiBuilderOps";
 import type { SilaCulinaryCostingResult } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
 import type {
   SilaCulinaryMaterialMappingLine,
@@ -20,6 +22,7 @@ import type {
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationCover from "./RecipeCreationCover";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
+import RecipeCreationNutritionPanel from "./RecipeCreationNutritionPanel";
 import {
   displayDraftStatus,
   displayValidationStatus,
@@ -135,6 +138,11 @@ interface SilaRecipeCreationStudioProps {
   onGenerateCover?: () => void;
   onUploadCover?: (file: File) => void | Promise<void>;
   onRemoveCover?: () => void;
+  outletDrafts?: OutletCostingDraft[];
+  onOutletDraftsChange?: (drafts: OutletCostingDraft[]) => void;
+  pendingRefine?: CulinaryRefineResponse | null;
+  onAcceptRefine?: () => void;
+  onRejectRefine?: () => void;
   recentDrafts?: CulinaryRecipeDraftSummary[];
   deletingDraftId?: string | null;
   onOpenRecentDraft?: (draftId: string) => void;
@@ -191,6 +199,11 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onGenerateCover,
   onUploadCover,
   onRemoveCover,
+  outletDrafts = [],
+  onOutletDraftsChange,
+  pendingRefine = null,
+  onAcceptRefine,
+  onRejectRefine,
   recentDrafts,
   deletingDraftId,
   onOpenRecentDraft,
@@ -205,11 +218,121 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
   const [resolveIndex, setResolveIndex] = useState<number | null>(null);
   const [resolveIssuesMode, setResolveIssuesMode] = useState(false);
+  const [activeOutletLocationId, setActiveOutletLocationId] = useState<string>(
+    selectedLocationIds[0] ?? "",
+  );
 
   const selectedLocations = useMemo(
     () => locations.filter((loc) => selectedLocationIds.includes(loc.locationId)),
     [locations, selectedLocationIds],
   );
+
+  useEffect(() => {
+    if (!selectedLocationIds.length) return;
+    if (!selectedLocationIds.includes(activeOutletLocationId)) {
+      setActiveOutletLocationId(selectedLocationIds[0]);
+    }
+  }, [selectedLocationIds, activeOutletLocationId]);
+
+  useEffect(() => {
+    if (!onOutletDraftsChange) return;
+    const next = selectedLocations.map((loc) => {
+      const existing = outletDrafts.find((d) => d.locationId === loc.locationId);
+      return (
+        existing ?? {
+          locationId: loc.locationId,
+          outletId: loc.outletId,
+          label: `${loc.locationName}${loc.outletName ? ` · ${loc.outletName}` : ""}`,
+          menuPrice,
+          posCode: posCode || "",
+          targetFoodCostPercent: targetFoodCostPercent || "30",
+        }
+      );
+    });
+    const changed =
+      next.length !== outletDrafts.length ||
+      next.some((row, idx) => row.locationId !== outletDrafts[idx]?.locationId);
+    if (changed) onOutletDraftsChange(next);
+  }, [
+    selectedLocations,
+    outletDrafts,
+    menuPrice,
+    posCode,
+    targetFoodCostPercent,
+    onOutletDraftsChange,
+  ]);
+
+  const activeOutlet =
+    outletDrafts.find((d) => d.locationId === activeOutletLocationId) ?? outletDrafts[0];
+
+  const updateOutletDraft = (locationId: string, patch: Partial<OutletCostingDraft>) => {
+    if (!onOutletDraftsChange) return;
+    const next = outletDrafts.map((d) => (d.locationId === locationId ? { ...d, ...patch } : d));
+    onOutletDraftsChange(next);
+    if (locationId === (activeOutlet?.locationId ?? activeOutletLocationId)) {
+      if (patch.menuPrice != null) onMenuPriceChange(patch.menuPrice);
+      if (patch.posCode != null) onPosCodeChange(patch.posCode);
+      if (patch.targetFoodCostPercent != null) onTargetFoodCostPercentChange(patch.targetFoodCostPercent);
+    }
+  };
+
+  const saveOutletAssignments = () => {
+    const assignments = outletDrafts.map((d) => ({
+      location_id: d.locationId,
+      outlet_id: d.outletId ?? null,
+      label: d.label,
+      menu_price: d.menuPrice ? Number(d.menuPrice) : null,
+      pos_code: d.posCode.trim() || null,
+      target_food_cost_percent: d.targetFoodCostPercent ? Number(d.targetFoodCostPercent) : null,
+    }));
+    const primary = outletDrafts[0];
+    onPayloadHeaderChange({
+      outlet_assignments: assignments,
+      location_ids: selectedLocationIds,
+      menu_price: primary?.menuPrice ? Number(primary.menuPrice) : menuPrice ? Number(menuPrice) : null,
+      pos_code: primary?.posCode?.trim() || posCode.trim() || null,
+      target_food_cost_percent: primary?.targetFoodCostPercent
+        ? Number(primary.targetFoodCostPercent)
+        : targetFoodCostPercent
+          ? Number(targetFoodCostPercent)
+          : null,
+    });
+    if (primary?.menuPrice != null) onMenuPriceChange(primary.menuPrice);
+    if (primary?.posCode != null) onPosCodeChange(primary.posCode);
+    if (primary?.targetFoodCostPercent != null) onTargetFoodCostPercentChange(primary.targetFoodCostPercent);
+    onSaveDraft();
+  };
+
+  const refineProposalCard = pendingRefine ? (
+    <div className="rcs-ci-proposal" data-testid="culinary-intelligence-proposal">
+      <div className="rcs-ci-proposal__head">
+        <strong>Culinary Intelligence proposal</strong>
+        <span>{pendingRefine.diffSummary?.length ?? 0} change(s)</span>
+      </div>
+      <p className="rcs-ci-proposal__summary">
+        {pendingRefine.summaryMessage || "Review the proposed recipe updates, then accept or reject."}
+      </p>
+      <ul className="rcs-ci-proposal__diff">
+        {(pendingRefine.diffSummary ?? []).slice(0, 8).map((diff, idx) => (
+          <li key={`${diff.section}-${diff.field}-${idx}`}>
+            <strong>
+              {diff.section}
+              {diff.field ? ` · ${diff.field}` : ""}
+            </strong>
+            {diff.before || diff.after ? ` — ${diff.before || "∅"} → ${diff.after || "∅"}` : null}
+          </li>
+        ))}
+      </ul>
+      <div className="rcs-ci-proposal__actions">
+        <button type="button" className="rcs-primary" onClick={() => onAcceptRefine?.()}>
+          Accept &amp; apply
+        </button>
+        <button type="button" className="rcs-secondary" onClick={() => onRejectRefine?.()}>
+          Reject
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   const readiness = useMemo(() => {
     let mapped = 0;
@@ -796,25 +919,29 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
         ) : null}
 
         {tab === "outlet-pos" ? (
-          <div className="rcs-panel">
+          <div className="rcs-panel" data-testid="recipe-creation-outlet-pos">
             <div className="rcs-toolbar">
               <div>
                 <strong>Outlet &amp; POS assignment</strong>
-                <div className="rcs-header__meta">One recipe, multiple kitchens/outlets. POS mapping stays in draft until approved.</div>
+                <div className="rcs-header__meta">
+                  Assign kitchens, set per-outlet POS code and selling price, then save with the draft.
+                </div>
               </div>
+              <button type="button" className="rcs-primary" disabled={saving || !outletDrafts.length} onClick={saveOutletAssignments}>
+                {saving ? "Saving…" : "Save outlet prices"}
+              </button>
             </div>
-            <div className="rcs-form-grid">
-              <label className="wide">
-                Assigned kitchens / outlets
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {locations.slice(0, 40).map((loc) => {
-                    const selected = selectedLocationIds.includes(loc.locationId);
-                    return (
-                      <button
-                        key={loc.locationId}
-                        type="button"
-                        className={selected ? "rcs-primary" : "rcs-secondary"}
-                        onClick={() => {
+
+            <div className="rcs-outlet-assign">
+              <div className="rcs-outlet-assign__list" role="list" aria-label="Kitchens and outlets">
+                {locations.slice(0, 60).map((loc) => {
+                  const selected = selectedLocationIds.includes(loc.locationId);
+                  return (
+                    <label key={loc.locationId} className={`rcs-outlet-chip${selected ? " is-selected" : ""}`} role="listitem">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => {
                           if (selected) {
                             if (selectedLocationIds.length <= 1) return;
                             onLocationIdsChange(selectedLocationIds.filter((id) => id !== loc.locationId));
@@ -822,26 +949,150 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                             onLocationIdsChange([...selectedLocationIds, loc.locationId]);
                           }
                         }}
-                      >
-                        {loc.locationName}
-                        {loc.outletName ? ` · ${loc.outletName}` : ""}
-                      </button>
-                    );
-                  })}
+                      />
+                      <span>
+                        <strong>{loc.locationName}</strong>
+                        {loc.outletName ? <em>{loc.outletName}</em> : null}
+                      </span>
+                    </label>
+                  );
+                })}
+                {!locations.length ? <div className="rcs-empty">No kitchens available in Location Master.</div> : null}
+              </div>
+
+              {selectedLocations.length > 1 ? (
+                <div className="rcs-outlet-tabs" role="tablist" aria-label="Outlet pricing">
+                  {selectedLocations.map((loc) => (
+                    <button
+                      key={loc.locationId}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeOutletLocationId === loc.locationId}
+                      className={activeOutletLocationId === loc.locationId ? "is-active" : undefined}
+                      onClick={() => setActiveOutletLocationId(loc.locationId)}
+                    >
+                      {loc.locationName}
+                      {loc.outletName ? ` · ${loc.outletName}` : ""}
+                    </button>
+                  ))}
                 </div>
-              </label>
-              <label>
-                POS code
-                <input value={posCode} placeholder="e.g. POS-BC-01" onChange={(e) => onPosCodeChange(e.target.value.toUpperCase())} />
-              </label>
-              <label>
-                Menu price ({currency})
-                <input type="number" min={0} step="0.01" value={menuPrice} onChange={(e) => onMenuPriceChange(e.target.value)} />
-              </label>
-            </div>
-            <div className="rcs-empty">
-              Full POS candidate search and effective-dated outlet grids reuse existing POS Mapping / Location Master services.
-              Draft POS code and menu price are saved with the culinary recipe payload for approval.
+              ) : null}
+
+              {activeOutlet || selectedLocations[0] ? (
+                <div className="rcs-form-grid rcs-outlet-price-grid">
+                  <label className="wide">
+                    Active outlet
+                    <input
+                      readOnly
+                      value={
+                        activeOutlet?.label ||
+                        `${selectedLocations[0]?.locationName || ""}${
+                          selectedLocations[0]?.outletName ? ` · ${selectedLocations[0].outletName}` : ""
+                        }`
+                      }
+                    />
+                  </label>
+                  <label>
+                    POS code
+                    <input
+                      value={activeOutlet?.posCode ?? posCode}
+                      placeholder="e.g. POS-BC-01"
+                      onChange={(e) =>
+                        updateOutletDraft(activeOutlet?.locationId ?? selectedLocationIds[0], {
+                          posCode: e.target.value.toUpperCase(),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Menu price ({currency})
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={activeOutlet?.menuPrice ?? menuPrice}
+                      onChange={(e) =>
+                        updateOutletDraft(activeOutlet?.locationId ?? selectedLocationIds[0], {
+                          menuPrice: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Target food cost %
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      step="0.5"
+                      value={activeOutlet?.targetFoodCostPercent ?? targetFoodCostPercent}
+                      onChange={(e) =>
+                        updateOutletDraft(activeOutlet?.locationId ?? selectedLocationIds[0], {
+                          targetFoodCostPercent: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div className="rcs-empty">Select at least one kitchen to set outlet price.</div>
+              )}
+
+              {outletDrafts.length ? (
+                <div className="rcs-outlet-table-wrap">
+                  <table className="rcs-outlet-table">
+                    <thead>
+                      <tr>
+                        <th>Outlet</th>
+                        <th>POS code</th>
+                        <th>Menu price ({currency})</th>
+                        <th>Target FC%</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {outletDrafts.map((row) => (
+                        <tr
+                          key={row.locationId}
+                          className={row.locationId === activeOutlet?.locationId ? "is-active" : undefined}
+                          onClick={() => setActiveOutletLocationId(row.locationId)}
+                        >
+                          <td>{row.label}</td>
+                          <td>
+                            <input
+                              value={row.posCode}
+                              onChange={(e) => updateOutletDraft(row.locationId, { posCode: e.target.value.toUpperCase() })}
+                              aria-label={`POS code for ${row.label}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={row.menuPrice}
+                              onChange={(e) => updateOutletDraft(row.locationId, { menuPrice: e.target.value })}
+                              aria-label={`Menu price for ${row.label}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="number"
+                              min={1}
+                              max={90}
+                              step="0.5"
+                              value={row.targetFoodCostPercent}
+                              onChange={(e) =>
+                                updateOutletDraft(row.locationId, { targetFoodCostPercent: e.target.value })
+                              }
+                              aria-label={`Target food cost for ${row.label}`}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -944,10 +1195,21 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
           </div>
         ) : null}
 
-        {tab === "nutrition" ? <div className="rcs-panel">{nutritionSlot}</div> : null}
+        {tab === "nutrition" ? (
+          <div className="rcs-panel">
+            {nutritionSlot ?? (
+              <RecipeCreationNutritionPanel
+                payload={payload}
+                onHeaderChange={onPayloadHeaderChange}
+                onSaveDraft={onSaveDraft}
+              />
+            )}
+          </div>
+        ) : null}
 
         {tab === "ai" ? (
           <div className="rcs-panel">
+            {refineProposalCard}
             <div className="rcs-intel__prompt">
               <textarea
                 value={refineInstruction}
@@ -978,6 +1240,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             </button>
           </div>
           <div className="rcs-intel__body">
+            {refineProposalCard}
             <div className="rcs-intel__prompt">
               <textarea
                 value={refineInstruction}

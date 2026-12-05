@@ -332,6 +332,20 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     if (detail.payload.header.target_food_cost_percent != null) {
       setTargetFoodCostPercent(String(detail.payload.header.target_food_cost_percent));
     }
+    const assignments = detail.payload.header.outlet_assignments;
+    if (assignments?.length) {
+      setOutletCostingDrafts(
+        assignments.map((a) => ({
+          locationId: a.location_id,
+          outletId: a.outlet_id ?? null,
+          label: a.label || a.location_id,
+          menuPrice: a.menu_price != null ? String(a.menu_price) : "",
+          posCode: a.pos_code || "",
+          targetFoodCostPercent:
+            a.target_food_cost_percent != null ? String(a.target_food_cost_percent) : "30",
+        })),
+      );
+    }
     setDirty(false);
   }, []);
 
@@ -1002,6 +1016,19 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     if (!activeDraft || !payload) return;
     setSaving(true);
     try {
+      const outletAssignments =
+        outletCostingDrafts.length > 0
+          ? outletCostingDrafts.map((d) => ({
+              location_id: d.locationId,
+              outlet_id: d.outletId ?? null,
+              label: d.label,
+              menu_price: d.menuPrice ? Number(d.menuPrice) : null,
+              pos_code: d.posCode.trim() || null,
+              target_food_cost_percent: d.targetFoodCostPercent
+                ? Number(d.targetFoodCostPercent)
+                : null,
+            }))
+          : payload.header.outlet_assignments ?? null;
       const enrichedPayload: CulinaryStructuredRecipePayload = {
         ...payload,
         header: {
@@ -1012,6 +1039,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             ? Number(targetFoodCostPercent)
             : payload.header.target_food_cost_percent ?? null,
           location_ids: locationIds.length ? locationIds : payload.header.location_ids ?? null,
+          outlet_assignments: outletAssignments,
         },
       };
       const saved = await saveCulinaryRecipeDraft(activeDraft.id, {
@@ -1288,16 +1316,25 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     });
   }, [activeDraft?.id, payload, persistPayloadCover]);
 
-  // Default dish picture for drafts that never received one (e.g. Mango Fish Curry opened from history).
+  // Default dish picture for drafts without a real photo; also upgrade AI illustrations once.
   useEffect(() => {
     if (generating || contextLoading) return;
     if (!activeDraft?.id || !payload) return;
-    if (payload.header.cover_image_data_url) {
+    if (coverSkippedRef.current.has(activeDraft.id)) return;
+
+    const existing = payload.header.cover_image_data_url;
+    const source = (payload.header.cover_image_source || "").toUpperCase();
+    const isIllustration =
+      source === "AI_ILLUSTRATION" ||
+      (Boolean(existing) && (payload.header.cover_image_mime || "").includes("svg"));
+    const needsPhoto = !existing || isIllustration;
+    if (!needsPhoto) {
       coverAttemptedRef.current.add(activeDraft.id);
       return;
     }
-    if (coverSkippedRef.current.has(activeDraft.id)) return;
-    if (coverAttemptedRef.current.has(activeDraft.id)) return;
+    if (coverAttemptedRef.current.has(activeDraft.id) && existing && !isIllustration) return;
+    if (coverAttemptedRef.current.has(`upgrade:${activeDraft.id}`) && isIllustration) return;
+    if (coverAttemptedRef.current.has(activeDraft.id) && !existing) return;
 
     const draftId = activeDraft.id;
     const name = (payload.header.proposed_name || activeDraft.recipeName || "").trim();
@@ -1307,7 +1344,9 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     const category = payload.header.category;
     const cookingMethod = payload.header.cooking_method;
     const snapshotPayload = payload;
+    const attemptKey = isIllustration ? `upgrade:${draftId}` : draftId;
 
+    coverAttemptedRef.current.add(attemptKey);
     coverAttemptedRef.current.add(draftId);
     let cancelled = false;
     void (async () => {
@@ -1321,7 +1360,17 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           preferredProvider: preferredProvider !== "AUTO" ? preferredProvider : null,
         });
         if (cancelled || !cover.dataUrl) {
-          coverAttemptedRef.current.delete(draftId);
+          coverAttemptedRef.current.delete(attemptKey);
+          if (!existing) coverAttemptedRef.current.delete(draftId);
+          return;
+        }
+        const coverSource = (cover.source || "").toUpperCase();
+        // Keep an existing illustration if the refresh still cannot find a real photo.
+        if (
+          isIllustration &&
+          existing &&
+          (coverSource === "AI_ILLUSTRATION" || !coverSource)
+        ) {
           return;
         }
         const nextPayload: CulinaryStructuredRecipePayload = {
@@ -1335,10 +1384,13 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         };
         await persistPayloadCover(nextPayload, {
           quiet: true,
-          changeSummary: "Culinary Intelligence dish picture applied by default.",
+          changeSummary: isIllustration
+            ? "Culinary Intelligence upgraded dish picture to a real photo."
+            : "Culinary Intelligence dish picture applied by default.",
         });
       } catch {
-        coverAttemptedRef.current.delete(draftId);
+        coverAttemptedRef.current.delete(attemptKey);
+        if (!existing) coverAttemptedRef.current.delete(draftId);
       } finally {
         setCoverBusy(false);
       }
@@ -1347,8 +1399,15 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one auto-cover attempt per draft id
-  }, [activeDraft?.id, generating, contextLoading, payload?.header.cover_image_data_url, payload?.header.proposed_name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one auto-cover attempt per draft id / illustration upgrade
+  }, [
+    activeDraft?.id,
+    generating,
+    contextLoading,
+    payload?.header.cover_image_data_url,
+    payload?.header.cover_image_source,
+    payload?.header.proposed_name,
+  ]);
 
   const handleDeleteDraft = async (draftId: string) => {
     setDeletingDraftId(draftId);
@@ -2111,6 +2170,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onGenerateCover={() => { void handleGenerateCover(); }}
               onUploadCover={(file) => handleUploadCover(file)}
               onRemoveCover={handleRemoveCover}
+              outletDrafts={outletCostingDrafts}
+              onOutletDraftsChange={setOutletCostingDrafts}
+              pendingRefine={pendingRefine}
+              onAcceptRefine={handleAcceptProposed}
+              onRejectRefine={handleRejectProposed}
               onAiMatchAll={() => {
                 void (async () => {
                   try {
@@ -2167,36 +2231,6 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                     </div>
                   ))}
                   {!payload.sub_recipes?.length ? <div className="rcs-empty">No sub-recipes identified yet.</div> : null}
-                </div>
-              }
-              nutritionSlot={
-                <div className="rcs-form-grid">
-                  <label className="wide">
-                    Dietary tags
-                    <input
-                      value={(payload.header.dietary_tags ?? []).join(", ")}
-                      onChange={(e) =>
-                        handlePayloadHeaderChange({
-                          dietary_tags: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="wide">
-                    Potential allergens
-                    <input
-                      value={(payload.header.potential_allergens ?? []).join(", ")}
-                      onChange={(e) =>
-                        handlePayloadHeaderChange({
-                          potential_allergens: e.target.value.split(",").map((s) => s.trim()).filter(Boolean),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Nutrition status
-                    <input readOnly value={payload.header.nutrition_status || "UNAVAILABLE_OR_UNVERIFIED"} />
-                  </label>
                 </div>
               }
             />

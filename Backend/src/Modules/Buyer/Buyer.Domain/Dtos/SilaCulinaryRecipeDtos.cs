@@ -95,6 +95,18 @@ namespace Buyer.Domain.Dtos
         public bool ChefVerificationRequired { get; set; } = true;
         [JsonPropertyName("nutrition_status")]
         public string NutritionStatus { get; set; } = "UNAVAILABLE_OR_UNVERIFIED";
+        [JsonPropertyName("calories_kcal")]
+        public decimal? CaloriesKcal { get; set; }
+        [JsonPropertyName("protein_g")]
+        public decimal? ProteinG { get; set; }
+        [JsonPropertyName("carbs_g")]
+        public decimal? CarbsG { get; set; }
+        [JsonPropertyName("fat_g")]
+        public decimal? FatG { get; set; }
+        [JsonPropertyName("fiber_g")]
+        public decimal? FiberG { get; set; }
+        [JsonPropertyName("nutrition_benefits")]
+        public string? NutritionBenefits { get; set; }
         [JsonPropertyName("menu_price")]
         public decimal? MenuPrice { get; set; }
         [JsonPropertyName("pos_code")]
@@ -103,6 +115,8 @@ namespace Buyer.Domain.Dtos
         public decimal? TargetFoodCostPercent { get; set; }
         [JsonPropertyName("location_ids")]
         public List<string>? LocationIds { get; set; }
+        [JsonPropertyName("outlet_assignments")]
+        public List<CulinaryOutletAssignmentDto>? OutletAssignments { get; set; }
         /// <summary>Operational usage contexts (A_LA_CARTE, BUFFET, BANQUET, etc.). Separate from recipe_type structure.</summary>
         [JsonPropertyName("operational_usage")]
         public List<string>? OperationalUsage { get; set; }
@@ -553,6 +567,22 @@ namespace Buyer.Domain.Dtos
         public string? Category { get; set; }
         public string? CookingMethod { get; set; }
         public string? PreferredProvider { get; set; }
+    }
+
+    public class CulinaryOutletAssignmentDto
+    {
+        [JsonPropertyName("location_id")]
+        public string LocationId { get; set; } = string.Empty;
+        [JsonPropertyName("outlet_id")]
+        public string? OutletId { get; set; }
+        [JsonPropertyName("label")]
+        public string? Label { get; set; }
+        [JsonPropertyName("menu_price")]
+        public decimal? MenuPrice { get; set; }
+        [JsonPropertyName("pos_code")]
+        public string? PosCode { get; set; }
+        [JsonPropertyName("target_food_cost_percent")]
+        public decimal? TargetFoodCostPercent { get; set; }
     }
 
     public class CulinaryDishCoverDto
