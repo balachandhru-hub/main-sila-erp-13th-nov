@@ -10,12 +10,14 @@ import {
   submitStockCount,
   type SilaStockCountDetail,
   type SilaStockCountItem,
+  type SilaStockCountPhotoCandidate,
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import SilaTxnErpHistory from "../movements/SilaTxnErpHistory";
 import CountEntryDialog, { type CountTarget } from "./CountEntryDialog";
 import CountLinePhotos from "./CountLinePhotos";
 import CountLineReviewDialog from "./CountLineReviewDialog";
+import CountPhotoIdentify from "./CountPhotoIdentify";
 import "../silaMeTheme.css";
 import "../control/SilaControl.css";
 import "../movements/SilaMovements.css";
@@ -166,6 +168,23 @@ const SilaStockCountSheet: React.FC<SilaStockCountSheetProps> = ({ stockCountId,
     setTarget(line ? fromItem(line, "SEARCH") : fromMaterial(material));
     setResults(null);
     setSearchText("");
+  };
+
+  const pickPhotoCandidate = (candidate: SilaStockCountPhotoCandidate) => {
+    const line = count.items.find((item) => item.materialId === candidate.materialId);
+    if (line) {
+      setTarget(fromItem(line, "PHOTO"));
+      return;
+    }
+    setTarget({
+      itemId: null,
+      materialId: candidate.materialId,
+      materialCode: candidate.materialCode,
+      materialName: candidate.materialName,
+      baseUom: candidate.baseUom,
+      uoms: [candidate.baseUom],
+      method: "PHOTO",
+    });
   };
 
   const runAction = async () => {
@@ -414,6 +433,16 @@ const SilaStockCountSheet: React.FC<SilaStockCountSheetProps> = ({ stockCountId,
                   )
                 )}
               </form>
+              <div className="sila-field">
+                <p className="sc-ai-title">Vision AI</p>
+                <CountPhotoIdentify
+                  stockCountId={count.id}
+                  onConfirm={pickPhotoCandidate}
+                  onScanBarcodeInstead={() => {
+                    document.getElementById("sc-scan")?.focus();
+                  }}
+                />
+              </div>
             </div>
           )}
         </div>

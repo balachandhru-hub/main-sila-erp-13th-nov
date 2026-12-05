@@ -301,11 +301,14 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
               <table className="sila-table">
                 <thead>
                   <tr>
+                    {mode === "REVERSE" && <th scope="col">Reverse</th>}
                     <th scope="col">Material</th>
                     <th scope="col" className="smov-num">Requested</th>
                     <th scope="col" className="smov-num">Approved</th>
                     <th scope="col" className="smov-num">Dispatched</th>
                     <th scope="col" className="smov-num">Received</th>
+                    {mode === "REVERSE" && <th scope="col" className="smov-num">Reversible</th>}
+                    {mode === "REVERSE" && <th scope="col" className="smov-num">Reverse qty</th>}
                     <th scope="col" className="smov-num">Variance</th>
                     <th scope="col">UOM</th>
                     <th scope="col" className="smov-num">Unit cost</th>
@@ -320,21 +323,48 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                     // Received minus dispatched, once the destination confirmed the receipt.
                     const variance = item.varianceQty ?? (received ? item.receivedQty - item.dispatchedQty : null);
                     const short = item.dispatchedQty > 0 && variance !== null && variance < 0;
+                    const reversible =
+                      item.remainingReversibleQty ??
+                      Math.max(0, (item.receivedQty || item.dispatchedQty) - (item.reversedQty ?? 0));
+                    const qtyLimit =
+                      mode === "APPROVE" ? item.requestedQty : mode === "REVERSE" ? reversible : item.dispatchedQty;
+                    const qtyLabel =
+                      mode === "APPROVE" ? "Approved" : mode === "REVERSE" ? "Reverse" : "Received";
                     const input = (
                       <input
                         className="sila-input smov-qty"
                         type="number"
                         step="any"
                         min={0}
-                        max={mode === "APPROVE" ? item.requestedQty : item.dispatchedQty}
-                        aria-label={`${mode === "APPROVE" ? "Approved" : "Received"} quantity of ${item.materialCode}`}
+                        max={qtyLimit}
+                        aria-label={`${qtyLabel} quantity of ${item.materialCode}`}
                         value={quantities[item.id] ?? ""}
-                        disabled={saving}
+                        disabled={saving || (mode === "REVERSE" && reversible <= 0)}
                         onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: event.target.value }))}
                       />
                     );
+                    const reverseSelected = Number(quantities[item.id] || 0) > 0;
                     return (
                       <tr key={item.id}>
+                        {mode === "REVERSE" && (
+                          <td>
+                            <label className="sila-choice" htmlFor={`smov-rev-${item.id}`}>
+                              <input
+                                id={`smov-rev-${item.id}`}
+                                type="checkbox"
+                                checked={reverseSelected}
+                                disabled={saving || reversible <= 0}
+                                aria-label={`Include ${item.materialCode} in reversal`}
+                                onChange={(event) => {
+                                  setQuantities((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.checked ? String(reversible) : "0",
+                                  }));
+                                }}
+                              />
+                            </label>
+                          </td>
+                        )}
                         <td>
                           <span className="sila-cell-strong">{item.materialCode}</span>
                           <span className="smov-sub">{item.materialName}</span>
@@ -345,6 +375,8 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                         <td className={`smov-num${short ? " smov-short" : ""}`}>
                           {mode === "RECEIVE" ? input : formatQty(item.receivedQty)}
                         </td>
+                        {mode === "REVERSE" && <td className="smov-num">{formatQty(reversible)}</td>}
+                        {mode === "REVERSE" && <td className="smov-num">{input}</td>}
                         <td className={`smov-num${short ? " smov-short" : ""}`}>{formatQty(variance)}</td>
                         <td>{item.uom}</td>
                         <td className="smov-num">{formatValue(item.unitCost, transfer.currency)}</td>
@@ -370,10 +402,15 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 {mode === "DISPUTE" && (
                   <p className="sila-help">No stock moves. The transfer is marked as a discrepancy and an alert is raised for review.</p>
                 )}
+                {mode === "REVERSE" && (
+                  <p className="sila-help">
+                    Select lines to reverse and edit the reverse quantity (zero skips a line). SAP posts 312 for same-plant or 302 for plant-to-plant.
+                  </p>
+                )}
                 <div className="sila-field">
                   <label className="sila-label" htmlFor="smov-transfer-comment">
-                    {mode === "DISPUTE" ? "Dispute reason" : "Comment"}
-                    {(mode === "REJECT" || mode === "DISPUTE") && <span className="sila-required">*</span>}
+                    {mode === "DISPUTE" ? "Dispute reason" : mode === "REVERSE" ? "Reversal reason" : "Comment"}
+                    {(mode === "REJECT" || mode === "DISPUTE" || mode === "REVERSE") && <span className="sila-required">*</span>}
                   </label>
                   <textarea
                     id="smov-transfer-comment"

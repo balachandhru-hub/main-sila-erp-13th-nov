@@ -144,3 +144,21 @@
 .sc-error-text {
   color: var(--sila-danger);
 }
+
+/* Take Photo — AI Identify block on the count sheet / live stock count */
+.sc-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sila-space-2);
+  padding: var(--sila-space-3);
+  border: 0.0625rem solid var(--sila-border);
+  border-radius: var(--sila-radius-md);
+  background: var(--sila-surface-muted, var(--sila-surface));
+}
+
+.sc-ai-title {
+  margin: 0;
+  font-size: var(--sila-text-sm);
+  font-weight: 600;
+  color: var(--sila-text);
+}

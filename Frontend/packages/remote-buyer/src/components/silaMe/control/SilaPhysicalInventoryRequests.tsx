@@ -59,6 +59,11 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
         ) : undefined}
       />
 
+      <div className="sila-alert sila-alert--info" role="note">
+        When a physical inventory count opens, use <strong>Take Photo — AI Identify</strong> on the stock count sheet
+        (Vision AI) alongside barcode scan and material search.
+      </div>
+
       <section className="sila-card">
         <div className="sila-card-header">
           <h2 className="sila-card-title">Requests</h2>
