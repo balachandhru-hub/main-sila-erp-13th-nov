@@ -17,16 +17,19 @@ namespace Buyer.Tests.Shared
         }
 
         [Fact]
-        public void LocationProblem_RejectsMissingMappingPlantMismatchAndSameStorageLocation()
+        public void LocationProblem_RejectsMissingMappingSameStorageAndSamePlantCrossCompany()
         {
             Assert.Equal(SilaTransferSap.SOURCE_SAP_LOCATION_MAPPING_MISSING, SilaTransferSap.LocationProblem(null, "AA", "PL-9", "BB"));
             Assert.Equal(SilaTransferSap.SOURCE_SAP_LOCATION_MAPPING_MISSING, SilaTransferSap.LocationProblem("PL-9", " ", "PL-9", "BB"));
             Assert.Equal(SilaTransferSap.DESTINATION_SAP_LOCATION_MAPPING_MISSING, SilaTransferSap.LocationProblem("PL-9", "AA", "PL-9", null));
             Assert.Equal(SilaTransferSap.DESTINATION_SAP_LOCATION_MAPPING_MISSING, SilaTransferSap.LocationProblem("PL-9", "AA", null, "BB"));
-            Assert.Equal(SilaTransferSap.CROSS_COMPANY_TRANSFER_NOT_CONFIGURED, SilaTransferSap.LocationProblem("PL-9", "AA", "PL-8", "BB"));
-            Assert.Equal(SilaTransferSap.CROSS_COMPANY_TRANSFER_NOT_CONFIGURED, SilaTransferSap.LocationProblem("PL-9", "AA", "PL-8", "BB", "1000", "2000"));
+            // Different plants → plant-to-plant 301 (allowed), including cross-company.
+            Assert.Null(SilaTransferSap.LocationProblem("PL-9", "AA", "PL-8", "BB"));
+            Assert.Null(SilaTransferSap.LocationProblem("PL-9", "AA", "PL-8", "BB", "1000", "2000"));
             Assert.Null(SilaTransferSap.LocationProblem("PL-9", "AA", "PL-8", "AA", "1000", "1000"));
+            // Same plant + same storage is invalid; same plant + different company is refused.
             Assert.Equal(SilaTransferSap.INVALID_TRANSFER_LOCATION, SilaTransferSap.LocationProblem("PL-9", "AA", "PL-9", "AA", "1000", "1000"));
+            Assert.Equal(SilaTransferSap.CROSS_COMPANY_TRANSFER_NOT_CONFIGURED, SilaTransferSap.LocationProblem("PL-9", "AA", "PL-9", "BB", "1000", "2000"));
         }
 
         [Fact]
@@ -91,7 +94,7 @@ namespace Buyer.Tests.Shared
             Assert.Equal("MAT-B", lines[1].GetProperty("Material").GetString());
             Assert.Equal("2.000", lines[1].GetProperty("QuantityInEntryUnit").GetString());
             Assert.Equal("BOX", lines[1].GetProperty("EntryUnit").GetString());
-            Assert.Equal(SilaTransferSap.API_CONFIG_NAME, "FIVE S4 - Transfer Stock");
+            Assert.Equal(SilaInventorySap.API_TRANSFER, SilaTransferSap.API_CONFIG_NAME);
             Assert.Equal("311", SilaTransferSap.GOODS_MOVEMENT_TYPE);
             Assert.DoesNotContain("-", lines[0].GetProperty("QuantityInEntryUnit").GetString());
             Assert.Equal("ITO-1", root.GetProperty("MaterialDocumentHeaderText").GetString());
@@ -137,17 +140,26 @@ namespace Buyer.Tests.Shared
             Dictionary<Guid, ItemBuyerMaster> materials = new Dictionary<Guid, ItemBuyerMaster> { [material.Id] = material };
             Dictionary<Guid, List<MaterialUomConversion>> conversions = new Dictionary<Guid, List<MaterialUomConversion>>();
 
+            // Cross-company plant-to-plant posts as 301 (not refused).
             document.destination.PlantCode = "PL-8";
             document.destination.CompanyCode = "2000";
-            Assert.Equal(SilaTransferSap.CROSS_COMPANY_TRANSFER_NOT_CONFIGURED, SilaTransferSap.TryBuildBody(
-                document.transfer, document.from, document.to, document.source, document.destination, new[] { item }, materials, conversions, out _));
+            string? crossCompany = SilaTransferSap.TryBuildBody(
+                document.transfer, document.from, document.to, document.source, document.destination, new[] { item }, materials, conversions, out string? crossBody);
+            Assert.Null(crossCompany);
+            Assert.NotNull(crossBody);
+            using (JsonDocument crossJson = JsonDocument.Parse(crossBody!))
+            {
+                JsonElement crossLine = crossJson.RootElement.GetProperty("to_MaterialDocumentItem").GetProperty("results")[0];
+                Assert.Equal("301", crossLine.GetProperty("GoodsMovementType").GetString());
+                Assert.Equal("PL-8", crossLine.GetProperty("IssuingOrReceivingPlant").GetString());
+            }
 
             document.destination.CompanyCode = "1000";
             string? plantMove = SilaTransferSap.TryBuildBody(
                 document.transfer, document.from, document.to, document.source, document.destination, new[] { item }, materials, conversions, out string? plantBody);
             Assert.Null(plantMove);
             Assert.NotNull(plantBody);
-            using (JsonDocument plantJson = JsonDocument.Parse(plantBody))
+            using (JsonDocument plantJson = JsonDocument.Parse(plantBody!))
             {
                 JsonElement plantLine = plantJson.RootElement.GetProperty("to_MaterialDocumentItem").GetProperty("results")[0];
                 Assert.Equal("04", plantJson.RootElement.GetProperty("GoodsMovementCode").GetString());

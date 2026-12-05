@@ -19,7 +19,7 @@ namespace Buyer.Application.Features.Shared
         /// </summary>
     public static class SilaTransferSap
     {
-        public const string API_CONFIG_NAME = "FIVE S4 - Transfer Stock";
+        public const string API_CONFIG_NAME = SilaInventorySap.API_TRANSFER;
         public const string API_PLANT_CONFIG_NAME = SilaInventorySap.API_PLANT_TRANSFER;
         public const string GOODS_MOVEMENT_CODE = "04";
         public const string GOODS_MOVEMENT_TYPE = "311";
@@ -86,7 +86,7 @@ namespace Buyer.Application.Features.Shared
                 INVALID_TRANSFER_LOCATION => "The source and destination storage locations are the same.",
                 CROSS_COMPANY_TRANSFER_NOT_CONFIGURED => SilaInventorySap.Describe(CROSS_COMPANY_TRANSFER_NOT_CONFIGURED),
                 UOM_CONVERSION_MISSING => "The material has no SAP unit of measure, or the quantity cannot be converted to it.",
-                TRANSFER_API_NOT_CONFIGURED => "FIVE S4 - Transfer Stock / Plant Transfer Stock is not an active integration. Activate the matching API.",
+                TRANSFER_API_NOT_CONFIGURED => "S4 - Transfer Stock / S4 - Plant Transfer Stock is not an active integration. Activate the matching API (FIVE aliases still resolve).",
                 TRANSFER_ALREADY_POSTED => "This transfer already has an SAP material document.",
                 MATERIAL_NOT_VALID => "The material is not an active stock item.",
                 _ => "The transfer cannot be posted."
