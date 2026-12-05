@@ -111,7 +111,6 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
         <div className="arb-landing__brand" aria-hidden>
           <span className="arb-landing__mark">SILA</span>
         </div>
-        <h1>AI Recipe Builder</h1>
         <p className="arb-landing__question">What are we cooking today?</p>
         <p className="arb-landing__subtitle">Create exceptional recipes with SILA Culinary Intelligence.</p>
       </div>
