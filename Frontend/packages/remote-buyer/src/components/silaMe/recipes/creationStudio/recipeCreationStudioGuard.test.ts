@@ -54,6 +54,13 @@ assert.match(planner, /handleDeleteDraft/);
 const recentAside = read("../culinary/RecentRecipeDraftsAside.tsx");
 assert.match(recentAside, /Recent recipe drafts/);
 assert.match(recentAside, /Delete this draft/);
+assert.match(recentAside, /defaultMinimized = true/);
+assert.match(recentAside, /is-minimized/);
+assert.match(recentAside, /Expand recent drafts|Minimize recent drafts/);
+
+const recentCss = read("../culinary/RecentRecipeDraftsAside.css");
+assert.match(recentCss, /arb-with-drafts > \.rrd-aside/);
+assert.match(recentCss, /margin-top:\s*10\.5rem/);
 
 const recipes = read("../SilaRecipes.tsx");
 assert.match(recipes, /RecipeCreationStudioEntry/);
