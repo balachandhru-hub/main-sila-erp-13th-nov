@@ -1,5 +1,6 @@
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
+import { buildCulinaryDishCoverIllustration } from "./culinaryDishCoverIllustration";
 
 const BASE = "/api/v1/buyer/sila/culinary-recipes";
 
@@ -528,6 +529,20 @@ export const generateCulinaryDishCover = async (req: {
   cookingMethod?: string | null;
   preferredProvider?: string | null;
 }): Promise<CulinaryDishCover> => {
+  const localFallback = (): CulinaryDishCover => {
+    const illustration = buildCulinaryDishCoverIllustration({
+      recipeName: req.recipeName,
+      cuisine: req.cuisine,
+      category: req.category,
+    });
+    return {
+      dataUrl: illustration.dataUrl,
+      mimeType: illustration.mimeType,
+      source: illustration.source,
+      recipeName: illustration.recipeName,
+    };
+  };
+
   try {
     const res = await axiosInstance.post<Record<string, string>>(`${BASE}/generate-dish-cover`, {
       recipeName: req.recipeName,
@@ -536,15 +551,20 @@ export const generateCulinaryDishCover = async (req: {
       cookingMethod: req.cookingMethod ?? null,
       preferredProvider: req.preferredProvider ?? null,
     }, { timeout: 90000 });
-    const raw = res.data || {};
+    const raw = (res.data || {}) as Record<string, string>;
+    const dataUrl = raw.dataUrl || raw.data_url || raw.DataUrl || "";
+    if (!dataUrl) {
+      return localFallback();
+    }
     return {
-      dataUrl: raw.dataUrl || raw.data_url || "",
-      mimeType: raw.mimeType || raw.mime_type || "image/png",
-      source: raw.source || "AI_ILLUSTRATION",
-      recipeName: raw.recipeName || raw.recipe_name || req.recipeName,
+      dataUrl,
+      mimeType: raw.mimeType || raw.mime_type || raw.MimeType || "image/png",
+      source: raw.source || raw.Source || "AI_ILLUSTRATION",
+      recipeName: raw.recipeName || raw.recipe_name || raw.RecipeName || req.recipeName,
     };
-  } catch (err) {
-    throw new Error(await readError(err, "Culinary Intelligence could not create a dish picture."));
+  } catch {
+    // Buyer API / culinary engine may be mid-deploy — still give the chef a default picture.
+    return localFallback();
   }
 };
 

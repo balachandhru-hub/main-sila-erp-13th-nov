@@ -1298,7 +1298,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           cookingMethod,
           preferredProvider: preferredProvider !== "AUTO" ? preferredProvider : null,
         });
-        if (cancelled || !cover.dataUrl) return;
+        if (cancelled || !cover.dataUrl) {
+          coverAttemptedRef.current.delete(draftId);
+          return;
+        }
         const nextPayload: CulinaryStructuredRecipePayload = {
           ...snapshotPayload,
           header: {
@@ -1313,9 +1316,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           changeSummary: "Culinary Intelligence dish picture applied by default.",
         });
       } catch {
-        if (!cancelled) {
-          toastService.info("Dish picture not ready yet — use Edit → Culinary Intelligence.");
-        }
+        coverAttemptedRef.current.delete(draftId);
       } finally {
         setCoverBusy(false);
       }

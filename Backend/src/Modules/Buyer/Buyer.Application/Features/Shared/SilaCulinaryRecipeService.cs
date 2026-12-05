@@ -396,9 +396,17 @@ namespace Buyer.Application.Features.Shared
                 }
                 catch (Exception coverEx)
                 {
-                    _logger.LogInformation(coverEx,
-                        "Culinary dish cover skipped for {RecipeName}; chef can generate from Edit.",
-                        recipePayload.Header.ProposedName);
+                    _logger.LogInfo(
+                        $"Culinary engine dish cover unavailable for {recipePayload.Header.ProposedName}; using illustration fallback. {coverEx.Message}");
+                    CulinaryDishCoverDto fallback = BuildDishCoverIllustration(
+                        string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
+                            ? request.RecipeName
+                            : recipePayload.Header.ProposedName,
+                        recipePayload.Header.Cuisine ?? request.Cuisine,
+                        recipePayload.Header.Category ?? request.Category);
+                    recipePayload.Header.CoverImageDataUrl = fallback.DataUrl;
+                    recipePayload.Header.CoverImageMime = fallback.MimeType;
+                    recipePayload.Header.CoverImageSource = fallback.Source;
                 }
             }
 
@@ -866,25 +874,34 @@ namespace Buyer.Application.Features.Shared
             }
 
             BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
-            SilaCulinaryAiConfiguration cfg = await LoadAiConfigAsync(buyer.Id);
+            SilaCulinaryAiConfiguration cfg = await GetEffectiveConfigAsync(buyer.Id);
             object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
 
-            CulinaryDishCoverDto dto = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
-                "/v1/recipes/generate-dish-cover",
-                new
-                {
-                    recipe_name = request.RecipeName.Trim(),
-                    cuisine = request.Cuisine,
-                    category = request.Category,
-                    cooking_method = request.CookingMethod,
-                    provider_config = providerConfig
-                },
-                Math.Max(cfg.RequestTimeoutSeconds, 60),
-                cancellationToken);
-
-            if (string.IsNullOrWhiteSpace(dto.DataUrl))
+            CulinaryDishCoverDto? dto = null;
+            try
             {
-                throw new BadRequestCustomException("Cover generation failed.", "Culinary Intelligence did not return a picture.");
+                dto = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                    "/v1/recipes/generate-dish-cover",
+                    new
+                    {
+                        recipe_name = request.RecipeName.Trim(),
+                        cuisine = request.Cuisine,
+                        category = request.Category,
+                        cooking_method = request.CookingMethod,
+                        provider_config = providerConfig
+                    },
+                    Math.Max(cfg.RequestTimeoutSeconds, 60),
+                    cancellationToken);
+            }
+            catch (Exception engineEx)
+            {
+                _logger.LogInfo(
+                    $"Culinary engine dish cover unavailable for {request.RecipeName}; using illustration fallback. {engineEx.Message}");
+            }
+
+            if (dto == null || string.IsNullOrWhiteSpace(dto.DataUrl))
+            {
+                dto = BuildDishCoverIllustration(request.RecipeName.Trim(), request.Cuisine, request.Category);
             }
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, Guid.Empty,
@@ -1844,6 +1861,62 @@ namespace Buyer.Application.Features.Shared
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
             return value.Length <= maxLen ? value : value[..maxLen];
+        }
+
+        private static CulinaryDishCoverDto BuildDishCoverIllustration(string recipeName, string? cuisine, string? category)
+        {
+            string name = string.IsNullOrWhiteSpace(recipeName) ? "Recipe" : recipeName.Trim();
+            string cuisineLabel = string.IsNullOrWhiteSpace(cuisine) ? "International" : cuisine.Trim();
+            string categoryLabel = string.IsNullOrWhiteSpace(category) ? "Main Course" : category.Trim();
+            (string hue, string accent, string deep) = ResolveDishCoverPalette(name, cuisineLabel, categoryLabel);
+            string title = System.Net.WebUtility.HtmlEncode(Truncate(name, 42));
+            string sub = System.Net.WebUtility.HtmlEncode(Truncate($"{cuisineLabel} · {categoryLabel}", 48));
+            string initials = System.Net.WebUtility.HtmlEncode(Truncate(name, 2).ToUpperInvariant());
+            if (string.IsNullOrWhiteSpace(initials)) initials = "RC";
+
+            string svg = $"""
+                <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+                  <defs>
+                    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="{hue}"/>
+                      <stop offset="55%" stop-color="#ffffff"/>
+                      <stop offset="100%" stop-color="{accent}" stop-opacity="0.35"/>
+                    </linearGradient>
+                    <radialGradient id="glow" cx="70%" cy="20%" r="55%">
+                      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85"/>
+                      <stop offset="100%" stop-color="{accent}" stop-opacity="0"/>
+                    </radialGradient>
+                  </defs>
+                  <rect width="1024" height="1024" fill="url(#g)"/>
+                  <rect width="1024" height="1024" fill="url(#glow)"/>
+                  <circle cx="512" cy="430" r="210" fill="{hue}" stroke="{accent}" stroke-width="10"/>
+                  <circle cx="512" cy="430" r="126" fill="{accent}" fill-opacity="0.18"/>
+                  <text x="512" y="455" text-anchor="middle" font-family="Georgia, serif" font-size="92" font-weight="700" fill="{deep}">{initials}</text>
+                  <text x="512" y="720" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" fill="{deep}">{title}</text>
+                  <text x="512" y="780" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="{accent}">{sub}</text>
+                  <text x="512" y="960" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="{deep}" fill-opacity="0.55">Culinary Intelligence illustration</text>
+                </svg>
+                """;
+
+            string dataUrl = "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(svg));
+            return new CulinaryDishCoverDto
+            {
+                DataUrl = dataUrl,
+                MimeType = "image/svg+xml",
+                Source = "AI_ILLUSTRATION",
+                RecipeName = name
+            };
+        }
+
+        private static (string Hue, string Accent, string Deep) ResolveDishCoverPalette(string name, string cuisine, string category)
+        {
+            string text = $"{name} {cuisine} {category}".ToLowerInvariant();
+            if (Regex.IsMatch(text, @"chicken|butter|tikka|curry|masala|mango")) return ("#fff1e8", "#c45f3a", "#7a2e14");
+            if (Regex.IsMatch(text, @"fish|seafood|salmon|prawn|shrimp")) return ("#e8f5ff", "#2f7fb8", "#123f63");
+            if (Regex.IsMatch(text, @"salad|veg|green|herb")) return ("#eaf8ef", "#2f9e6d", "#145239");
+            if (Regex.IsMatch(text, @"dessert|cake|sweet|chocolate|ice")) return ("#ffeaf4", "#c44f86", "#6d2348");
+            if (Regex.IsMatch(text, @"drink|beverage|cocktail|mocktail|juice")) return ("#e8f7ff", "#1f8fbf", "#0c4c6b");
+            return ("#eef6ff", "#3b7cc9", "#1d446f");
         }
 
         private static string CsvCell(string? value)
