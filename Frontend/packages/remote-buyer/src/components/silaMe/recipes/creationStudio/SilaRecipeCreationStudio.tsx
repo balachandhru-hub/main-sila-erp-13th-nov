@@ -263,7 +263,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       </header>
 
       {detailsOpen ? (
-        <div className="rcs-main" style={{ paddingTop: 0, paddingBottom: 0 }}>
+        <div className="rcs-details" data-testid="recipe-creation-details">
           <div className="rcs-form-grid" style={{ marginBottom: 8 }}>
             <label>
               Cuisine

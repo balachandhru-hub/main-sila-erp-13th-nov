@@ -17,44 +17,54 @@
   color: var(--rcs-ink);
 }
 
-.rcs-shell--ai-collapsed {
+.rcs-shell--ai-draft {
   grid-template-columns: minmax(0, 1fr) 22rem;
   grid-template-areas:
     "header header"
+    "details details"
     "kpi kpi"
     "tabs tabs"
     "main intel"
     "footer footer";
 }
 
-.rcs-shell--ai-collapsed .rcs-header { grid-area: header; }
-.rcs-shell--ai-collapsed .rcs-kpi { grid-area: kpi; }
-.rcs-shell--ai-collapsed .rcs-tabs { grid-area: tabs; }
-.rcs-shell--ai-collapsed .rcs-main { grid-area: main; }
-.rcs-shell--ai-collapsed .rcs-intel { grid-area: intel; }
-.rcs-shell--ai-collapsed .rcs-footer { grid-area: footer; }
+.rcs-shell--ai-draft .rcs-header { grid-area: header; }
+.rcs-shell--ai-draft .rcs-details { grid-area: details; }
+.rcs-shell--ai-draft .rcs-kpi { grid-area: kpi; }
+.rcs-shell--ai-draft .rcs-tabs { grid-area: tabs; }
+.rcs-shell--ai-draft .rcs-main { grid-area: main; }
+.rcs-shell--ai-draft .rcs-intel { grid-area: intel; }
+.rcs-shell--ai-draft .rcs-footer { grid-area: footer; }
 
-.rcs-shell--ai-collapsed.is-intel-collapsed {
+.rcs-shell--ai-draft.is-intel-collapsed {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "header"
+    "details"
     "kpi"
     "tabs"
     "main"
     "footer";
 }
 
-.rcs-shell--ai-collapsed.is-intel-collapsed .rcs-intel {
+.rcs-shell--ai-draft.is-intel-collapsed .rcs-intel {
   display: none;
 }
 
 .rcs-header,
+.rcs-details,
 .rcs-kpi,
 .rcs-tabs,
 .rcs-main,
 .rcs-intel,
 .rcs-footer {
   min-width: 0;
+}
+
+.rcs-details {
+  padding: 0 1.1rem 0.35rem;
+  border-bottom: 1px solid var(--rcs-line);
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .rcs-header {
@@ -632,7 +642,7 @@
 }
 
 @media (max-width: 1100px) {
-  .rcs-shell--ai-collapsed {
+  .rcs-shell--ai-draft {
     grid-template-columns: 1fr;
     grid-template-areas:
       "header"
@@ -643,7 +653,7 @@
       "footer";
   }
 
-  .rcs-shell--ai-collapsed .rcs-intel {
+  .rcs-shell--ai-draft .rcs-intel {
     border-left: 0;
     border-top: 1px solid var(--rcs-line);
     max-height: 18rem;
