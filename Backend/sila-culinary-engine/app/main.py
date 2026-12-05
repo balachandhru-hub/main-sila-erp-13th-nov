@@ -4,6 +4,7 @@ from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 from app.agents.recipe_agent import RecipeIntelligenceAgent
 from app.engines.bottle_vision import BottleVisionResult, analyze_bottle
+from app.engines.dish_cover import generate_dish_cover
 from app.engines.documents import extract_recipe_document, validate_and_prepare_dish_image
 from app.engines.material_eval import run_material_evaluation
 from app.engines.material_index import get_index_manager
@@ -427,6 +428,29 @@ async def post_prepare_dish_image(file: UploadFile = File(...)) -> dict:
         content = await file.read()
         b64, mime, w, h = validate_and_prepare_dish_image(file.filename or "dish.jpg", content)
         return {"base64": b64, "mime_type": mime, "width": w, "height": h}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class GenerateDishCoverHttpRequest(BaseModel):
+    recipe_name: str
+    cuisine: str | None = None
+    category: str | None = None
+    cooking_method: str | None = None
+    provider_config: ProviderRuntimeConfig | None = None
+
+
+@app.post("/v1/recipes/generate-dish-cover")
+async def post_generate_dish_cover(req: GenerateDishCoverHttpRequest) -> dict:
+    try:
+        cfg = req.provider_config.model_dump() if req.provider_config is not None else None
+        return await generate_dish_cover(
+            recipe_name=req.recipe_name,
+            cuisine=req.cuisine,
+            category=req.category,
+            cooking_method=req.cooking_method,
+            provider_config=cfg,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

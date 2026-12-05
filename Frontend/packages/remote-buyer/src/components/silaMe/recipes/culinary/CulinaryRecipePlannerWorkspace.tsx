@@ -8,6 +8,7 @@ import {
   duplicateCulinaryRecipeDraft,
   exportCulinaryRecipeDraft,
   extractCulinaryRecipeDocument,
+  generateCulinaryDishCover,
   generateCulinaryRecipe,
   getCulinaryPlannerContext,
   getCulinaryRecipeDraft,
@@ -160,6 +161,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
   const [draftSearch, setDraftSearch] = useState("");
   const [draftStatusFilter, setDraftStatusFilter] = useState("");
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
 
   // Left Panel Inputs (Modes A-G)
   const [generationMode, setGenerationMode] = useState<CulinaryGenerationMode>("DISH_NAME");
@@ -550,6 +552,58 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       } catch {
         // Matching failures still leave the draft open for manual resolution.
       }
+
+      // Bring a dish picture via Culinary Intelligence when the draft has none yet.
+      const hasCover = Boolean(result.payload?.header?.cover_image_data_url);
+      if (!hasCover && mode === "DISH_IMAGE" && dishImage?.base64) {
+        const mime = dishImage.mime_type || "image/jpeg";
+        setPayload((prev) => {
+          if (!prev) return prev;
+          setDirty(true);
+          return {
+            ...prev,
+            header: {
+              ...prev.header,
+              cover_image_data_url: `data:${mime};base64,${dishImage.base64}`,
+              cover_image_mime: mime,
+              cover_image_source: "UPLOAD",
+            },
+          };
+        });
+      } else if (!hasCover) {
+        try {
+          setCoverBusy(true);
+          setGenerationStage("Creating dish picture with Culinary Intelligence…");
+          const cover = await generateCulinaryDishCover({
+            recipeName: result.recipeName || name || "Chef AI Recipe",
+            cuisine: result.payload?.header?.cuisine ?? cuisine.trim() ?? null,
+            category: result.payload?.header?.category ?? category.trim() ?? null,
+            cookingMethod: result.payload?.header?.cooking_method ?? cookingMethod.trim() ?? null,
+            preferredProvider:
+              context?.canSelectProvider && preferredProvider !== "AUTO" ? preferredProvider : null,
+          });
+          if (cover.dataUrl) {
+            setPayload((prev) => {
+              if (!prev) return prev;
+              setDirty(true);
+              return {
+                ...prev,
+                header: {
+                  ...prev.header,
+                  cover_image_data_url: cover.dataUrl,
+                  cover_image_mime: cover.mimeType,
+                  cover_image_source: cover.source,
+                },
+              };
+            });
+          }
+        } catch {
+          // Picture generation is non-blocking — chef can use Edit → Culinary Intelligence.
+        } finally {
+          setCoverBusy(false);
+        }
+      }
+
       setGenerationStage("Ready for chef review");
       toastService.success(`Generated "${result.recipeName}" with SILA Culinary Intelligence.`);
     } catch (err: unknown) {
@@ -1054,6 +1108,97 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       toastService.error(err instanceof Error ? err.message : "Failed to cancel draft.");
     }
   };
+
+  const applyCoverToPayload = useCallback(
+    (cover: { dataUrl: string; mimeType: string; source: string }) => {
+      updatePayload((prev) => ({
+        ...prev,
+        header: {
+          ...prev.header,
+          cover_image_data_url: cover.dataUrl,
+          cover_image_mime: cover.mimeType,
+          cover_image_source: cover.source,
+        },
+      }));
+    },
+    // updatePayload is stable enough for this workspace; avoid stale closures on payload identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const handleGenerateCover = useCallback(async () => {
+    const name = (payload?.header.proposed_name || recipeName || activeDraft?.recipeName || "").trim();
+    if (!name) {
+      toastService.error("Enter a recipe name before generating a picture.");
+      return;
+    }
+    setCoverBusy(true);
+    try {
+      const cover = await generateCulinaryDishCover({
+        recipeName: name,
+        cuisine: payload?.header.cuisine,
+        category: payload?.header.category,
+        cookingMethod: payload?.header.cooking_method,
+        preferredProvider: preferredProvider !== "AUTO" ? preferredProvider : null,
+      });
+      applyCoverToPayload(cover);
+      toastService.success(
+        cover.source === "AI_GENERATED"
+          ? "Dish picture created with Culinary Intelligence."
+          : "Culinary Intelligence illustration applied.",
+      );
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Unable to generate dish picture.");
+    } finally {
+      setCoverBusy(false);
+    }
+  }, [
+    activeDraft?.recipeName,
+    applyCoverToPayload,
+    payload?.header.category,
+    payload?.header.cooking_method,
+    payload?.header.cuisine,
+    payload?.header.proposed_name,
+    preferredProvider,
+    recipeName,
+  ]);
+
+  const handleUploadCover = useCallback(
+    async (file: File) => {
+      setCoverBusy(true);
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("Could not read the selected picture."));
+          reader.readAsDataURL(file);
+        });
+        applyCoverToPayload({
+          dataUrl,
+          mimeType: file.type || "image/jpeg",
+          source: "UPLOAD",
+        });
+        toastService.success("Recipe picture updated.");
+      } catch (err: unknown) {
+        toastService.error(err instanceof Error ? err.message : "Unable to upload picture.");
+      } finally {
+        setCoverBusy(false);
+      }
+    },
+    [applyCoverToPayload],
+  );
+
+  const handleRemoveCover = useCallback(() => {
+    updatePayload((prev) => ({
+      ...prev,
+      header: {
+        ...prev.header,
+        cover_image_data_url: null,
+        cover_image_mime: null,
+        cover_image_source: null,
+      },
+    }));
+  }, []);
 
   const handleDeleteDraft = async (draftId: string) => {
     setDeletingDraftId(draftId);
@@ -1808,6 +1953,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onNewRecipe={handleNewRecipe}
               onCreateMaterial={(index) => setCreateMaterialFor(payload.ingredients[index] ?? null)}
               onCreatePo={(line) => setCreatePoFor(line)}
+              coverBusy={coverBusy}
+              onGenerateCover={() => { void handleGenerateCover(); }}
+              onUploadCover={(file) => handleUploadCover(file)}
+              onRemoveCover={handleRemoveCover}
               onAiMatchAll={() => {
                 void (async () => {
                   try {

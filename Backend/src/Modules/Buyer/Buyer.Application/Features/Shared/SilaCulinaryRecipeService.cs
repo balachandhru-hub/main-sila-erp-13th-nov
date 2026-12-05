@@ -43,6 +43,9 @@ namespace Buyer.Application.Features.Shared
         Task<CulinaryDishImagePreparedDto> PrepareDishImageAsync(
             Guid organizationId, Guid userId, IFormFile file, CancellationToken cancellationToken);
 
+        Task<CulinaryDishCoverDto> GenerateDishCoverAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken);
+
         Task CancelGenerationAsync(
             Guid organizationId, Guid userId, string generationReference, CancellationToken cancellationToken);
 
@@ -815,6 +818,43 @@ namespace Buyer.Application.Features.Shared
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, Guid.Empty,
                 Common.SILA_AUDIT_CULINARY_RECIPE_IMAGE,
                 $"Image={Truncate(file.FileName, 120)}; Dimensions={dto.Width}x{dto.Height}", userId);
+            await _repository.SaveAsync();
+            return dto;
+        }
+
+        public async Task<CulinaryDishCoverDto> GenerateDishCoverAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(request.RecipeName))
+            {
+                throw new BadRequestCustomException("Recipe name required.", "Enter a dish name before generating a cover picture.");
+            }
+
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryAiConfiguration cfg = await LoadAiConfigAsync(buyer.Id);
+            object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
+
+            CulinaryDishCoverDto dto = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                "/v1/recipes/generate-dish-cover",
+                new
+                {
+                    recipe_name = request.RecipeName.Trim(),
+                    cuisine = request.Cuisine,
+                    category = request.Category,
+                    cooking_method = request.CookingMethod,
+                    provider_config = providerConfig
+                },
+                Math.Max(cfg.RequestTimeoutSeconds, 60),
+                cancellationToken);
+
+            if (string.IsNullOrWhiteSpace(dto.DataUrl))
+            {
+                throw new BadRequestCustomException("Cover generation failed.", "Culinary Intelligence did not return a picture.");
+            }
+
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, Guid.Empty,
+                Common.SILA_AUDIT_CULINARY_RECIPE_IMAGE,
+                $"Cover generated via Culinary Intelligence; source={dto.Source}; dish={Truncate(request.RecipeName, 80)}", userId);
             await _repository.SaveAsync();
             return dto;
         }

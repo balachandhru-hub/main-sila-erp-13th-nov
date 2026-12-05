@@ -122,6 +122,14 @@ namespace Buyer.Domain.Dtos
         public decimal? ServingMeasure { get; set; }
         [JsonPropertyName("serving_measure_uom")]
         public string? ServingMeasureUom { get; set; }
+        /// <summary>Data URL or https URL for the recipe cover shown in Creation Studio.</summary>
+        [JsonPropertyName("cover_image_data_url")]
+        public string? CoverImageDataUrl { get; set; }
+        [JsonPropertyName("cover_image_mime")]
+        public string? CoverImageMime { get; set; }
+        /// <summary>UPLOAD | AI_GENERATED | AI_ILLUSTRATION</summary>
+        [JsonPropertyName("cover_image_source")]
+        public string? CoverImageSource { get; set; }
     }
 
     public class CulinaryCreateManualDraftRequestDto
@@ -536,5 +544,26 @@ namespace Buyer.Domain.Dtos
         public int Width { get; set; }
         [JsonPropertyName("height")]
         public int Height { get; set; }
+    }
+
+    public class CulinaryGenerateDishCoverRequestDto
+    {
+        public string RecipeName { get; set; } = "Recipe";
+        public string? Cuisine { get; set; }
+        public string? Category { get; set; }
+        public string? CookingMethod { get; set; }
+        public string? PreferredProvider { get; set; }
+    }
+
+    public class CulinaryDishCoverDto
+    {
+        [JsonPropertyName("data_url")]
+        public string DataUrl { get; set; } = string.Empty;
+        [JsonPropertyName("mime_type")]
+        public string MimeType { get; set; } = string.Empty;
+        [JsonPropertyName("source")]
+        public string Source { get; set; } = "AI_ILLUSTRATION";
+        [JsonPropertyName("recipe_name")]
+        public string RecipeName { get; set; } = string.Empty;
     }
 }

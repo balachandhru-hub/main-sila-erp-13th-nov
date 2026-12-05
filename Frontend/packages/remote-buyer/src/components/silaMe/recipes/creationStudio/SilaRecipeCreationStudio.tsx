@@ -11,8 +11,8 @@ import type {
   SilaCulinaryMaterialMappingLine,
   SilaCulinaryMaterialWorkspace,
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
-import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
+import RecipeCreationCover from "./RecipeCreationCover";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
 import {
   displayDraftStatus,
@@ -125,6 +125,10 @@ interface SilaRecipeCreationStudioProps {
   onCreatePo: (line: SilaCulinaryMaterialMappingLine) => void;
   onAiMatchAll?: () => void;
   onConfirmMaterialMapping?: (index: number, material: { materialId: string; materialCode: string; description: string }) => void;
+  coverBusy?: boolean;
+  onGenerateCover?: () => void;
+  onUploadCover?: (file: File) => void | Promise<void>;
+  onRemoveCover?: () => void;
   prepSlot?: React.ReactNode;
   subrecipesSlot?: React.ReactNode;
   nutritionSlot?: React.ReactNode;
@@ -173,6 +177,10 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onCreatePo,
   onAiMatchAll,
   onConfirmMaterialMapping,
+  coverBusy,
+  onGenerateCover,
+  onUploadCover,
+  onRemoveCover,
   prepSlot,
   subrecipesSlot,
   nutritionSlot,
@@ -290,13 +298,19 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       data-testid="recipe-creation-studio"
     >
       <header className="rcs-header">
-        <div className="rcs-header__cover">
-          <StudioCover
-            compact
-            kind={resolveStudioKind(payload.header.proposed_name, payload.header.cuisine, payload.header.category)}
-            title={payload.header.proposed_name}
-          />
-        </div>
+        <RecipeCreationCover
+          title={payload.header.proposed_name}
+          cuisine={payload.header.cuisine}
+          category={payload.header.category}
+          coverUrl={payload.header.cover_image_data_url}
+          coverSource={payload.header.cover_image_source}
+          busy={coverBusy}
+          onGenerateAi={() => onGenerateCover?.()}
+          onUploadFile={async (file) => {
+            await onUploadCover?.(file);
+          }}
+          onRemove={() => onRemoveCover?.()}
+        />
         <div className="rcs-header__identity">
           <div className="rcs-header__eyebrow">
             <strong>Recipe Creation Studio</strong>

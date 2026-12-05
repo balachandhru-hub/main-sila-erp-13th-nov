@@ -124,6 +124,19 @@ namespace Buyer.API.Controllers
         }
 
         [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-recipes/generate-dish-cover")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("GenerateCulinaryDishCover")]
+        [SwaggerResponse(200, type: typeof(CulinaryDishCoverDto))]
+        public async Task<IActionResult> GenerateDishCover(
+            [FromBody] CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken)
+        {
+            CulinaryDishCoverDto result = await _service.GenerateDishCoverAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), request, cancellationToken);
+            return Ok(result);
+        }
+
+        [HttpPost]
         [Route("api/v1/buyer/sila/culinary-recipes/cancel-generation/{generationReference}")]
         [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
         [SwaggerOperation("CancelCulinaryGeneration")]

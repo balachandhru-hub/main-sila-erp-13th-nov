@@ -100,6 +100,11 @@ export interface CulinaryRecipeHeader {
   bottle_uom?: string | null;
   serving_measure?: number | null;
   serving_measure_uom?: string | null;
+  /** Data URL for Creation Studio cover (upload or Culinary Intelligence). */
+  cover_image_data_url?: string | null;
+  cover_image_mime?: string | null;
+  /** UPLOAD | AI_GENERATED | AI_ILLUSTRATION */
+  cover_image_source?: string | null;
 }
 
 export interface CulinaryCreateManualDraftRequest {
@@ -506,6 +511,40 @@ export const prepareCulinaryDishImage = async (
     return res.data;
   } catch (err) {
     throw new Error(await readError(err, "Dish photograph validation failed."));
+  }
+};
+
+export interface CulinaryDishCover {
+  dataUrl: string;
+  mimeType: string;
+  source: string;
+  recipeName: string;
+}
+
+export const generateCulinaryDishCover = async (req: {
+  recipeName: string;
+  cuisine?: string | null;
+  category?: string | null;
+  cookingMethod?: string | null;
+  preferredProvider?: string | null;
+}): Promise<CulinaryDishCover> => {
+  try {
+    const res = await axiosInstance.post<Record<string, string>>(`${BASE}/generate-dish-cover`, {
+      recipeName: req.recipeName,
+      cuisine: req.cuisine ?? null,
+      category: req.category ?? null,
+      cookingMethod: req.cookingMethod ?? null,
+      preferredProvider: req.preferredProvider ?? null,
+    }, { timeout: 90000 });
+    const raw = res.data || {};
+    return {
+      dataUrl: raw.dataUrl || raw.data_url || "",
+      mimeType: raw.mimeType || raw.mime_type || "image/png",
+      source: raw.source || "AI_ILLUSTRATION",
+      recipeName: raw.recipeName || raw.recipe_name || req.recipeName,
+    };
+  } catch (err) {
+    throw new Error(await readError(err, "Culinary Intelligence could not create a dish picture."));
   }
 };
 
