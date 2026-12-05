@@ -16,7 +16,12 @@ import {
   type SilaLiveInventoryRow,
   type SilaLocation,
 } from "../../../api/silaMe/silaInventoryApi";
-import type { SilaAlert } from "../../../api/silaMe/silaStockCountApi";
+import {
+  createStockCount,
+  identifyStockCountPhoto,
+  type SilaAlert,
+  type SilaStockCountPhotoCandidate,
+} from "../../../api/silaMe/silaStockCountApi";
 import { createQuickTransfer, createTransfer } from "../../../api/silaMe/silaMovementsApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
 import type { SilaMePermissions } from "../silaMePermissions";
@@ -26,6 +31,7 @@ import SilaPendingRequirementsPanel from "./SilaPendingRequirementsPanel";
 import { resolveLiveInventoryLens } from "./liveInventoryLens";
 import { buildInventoryPriorities } from "./liveInventoryPriorities";
 import "../silaMeTheme.css";
+import "../stockCount/StockCount.css";
 import "./SilaInventory.css";
 
 const byCode = (locations: SilaLocation[], type: string): SilaLocation | undefined =>
@@ -150,9 +156,68 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   const [panelFocus, setPanelFocus] = useState<"" | "transit" | "pending">("");
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoCountId, setPhotoCountId] = useState<string | null>(null);
+  const [photoCandidates, setPhotoCandidates] = useState<SilaStockCountPhotoCandidate[]>([]);
+  const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scanPhotoRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const todayInput = () => new Date().toISOString().slice(0, 10);
+
+  const identifyLivePhoto = async (file: File) => {
+    if (!locationId) {
+      toastService.error("Select a location before Take photo — AI Identify.");
+      return;
+    }
+    setPhotoBusy(true);
+    setPhotoMessage(null);
+    setPhotoCandidates([]);
+    try {
+      let countId = photoCountId;
+      if (!countId) {
+        countId = await createStockCount({
+          locationId,
+          countType: "ADHOC",
+          blindCount: false,
+          businessDate: todayInput(),
+          notes: "Live Inventory Vision AI identify",
+        });
+        setPhotoCountId(countId);
+      }
+      const result = await identifyStockCountPhoto(countId, { photo: file });
+      setPhotoCandidates(result.candidates);
+      setPhotoMessage(result.message || (result.candidates.length > 0 ? "Confirm the material." : "No match. Scan the barcode instead."));
+      if (result.candidates.length === 0) {
+        toastService.info(result.message || "No material match. Enter the material number in Search inventory.");
+      }
+    } catch (err: unknown) {
+      const text = err instanceof Error ? err.message : "Photo identify failed. Scan the barcode instead.";
+      setPhotoMessage(text);
+      toastService.error(text);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const confirmPhotoCandidate = (candidate: SilaStockCountPhotoCandidate) => {
+    setSearch(candidate.materialCode);
+    setPhotoCandidates([]);
+    setPhotoMessage(`Selected ${candidate.materialCode} — ${candidate.materialName}`);
+    openStockCount(
+      [
+        {
+          materialId: candidate.materialId,
+          materialCode: candidate.materialCode,
+          description: candidate.materialName,
+          uom: candidate.baseUom,
+        },
+      ],
+      candidate.materialCode,
+    );
+    searchRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!initialHealth && defaultLens.defaultHealth) setHealth(defaultLens.defaultHealth);
@@ -877,12 +942,13 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
                 <button
                   type="button"
                   className={`liv-chip${scanMode === "photo" ? " liv-chip--on" : ""}`}
+                  disabled={photoBusy || !locationId}
                   onClick={() => {
                     setScanMode("photo");
                     scanPhotoRef.current?.click();
                   }}
                 >
-                  Take photo
+                  {photoBusy ? "Recognising…" : "Take photo — AI"}
                 </button>
                 <input
                   ref={scanPhotoRef}
@@ -891,11 +957,9 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
                   capture="environment"
                   className="liv-sc-file"
                   onChange={(event) => {
-                    if (event.target.files?.[0]) {
-                      toastService.info("Photo captured. Enter the material number in Search inventory.");
-                      searchRef.current?.focus();
-                    }
+                    const file = event.target.files?.[0];
                     event.target.value = "";
+                    if (file) void identifyLivePhoto(file);
                   }}
                 />
               </div>
@@ -910,6 +974,31 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
             </>
           )}
         </div>
+        {(photoMessage || photoCandidates.length > 0) && (
+          <div className="sc-ai" data-testid="live-photo-identify" aria-label="Vision AI candidates">
+            {photoMessage && <p className="liv-sc-sub">{photoMessage}</p>}
+            {photoCandidates.length > 0 && (
+              <ul className="sc-results" aria-label="AI identify candidates">
+                {photoCandidates.map((candidate) => (
+                  <li key={candidate.materialId}>
+                    <button
+                      type="button"
+                      className="sc-result"
+                      disabled={photoBusy}
+                      onClick={() => confirmPhotoCandidate(candidate)}
+                    >
+                      <span>
+                        Confirm {candidate.materialName}
+                        <span className="sc-sub">Material {candidate.materialCode}</span>
+                      </span>
+                      <span className="sc-sub">{candidate.baseUom}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {showFilters && (
           <div className="liv-filters">
             <label className="sila-field">

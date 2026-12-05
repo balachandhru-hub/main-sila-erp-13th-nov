@@ -7,6 +7,12 @@ import {
   searchMaterials,
   type SilaLiveInventoryRow,
 } from "../../../api/silaMe/silaInventoryApi";
+import {
+  createStockCount,
+  type SilaStockCountPhotoCandidate,
+} from "../../../api/silaMe/silaStockCountApi";
+import CountPhotoIdentify from "../stockCount/CountPhotoIdentify";
+import "../stockCount/StockCount.css";
 
 export type LiveStockCountTarget = {
   materialId?: string;
@@ -54,6 +60,8 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
   const [resolving, setResolving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [visionCountId, setVisionCountId] = useState<string | null>(null);
+  const [visionBusy, setVisionBusy] = useState(false);
 
   const resolveTarget = async (target: LiveStockCountTarget): Promise<CountLine> => {
     const term = target.materialCode.trim();
@@ -104,6 +112,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setVisionCountId(null);
     const fromTargets = targets
       .map((item) => ({
         ...item,
@@ -120,15 +129,31 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
 
     setLines([]);
     setError(null);
-    if (list.length === 0) {
-      setError("Select materials in Material availability, or enter a material in Search inventory.");
-      return;
-    }
 
     let cancelled = false;
     setResolving(true);
     (async () => {
       try {
+        if (locationId) {
+          try {
+            const id = await createStockCount({
+              locationId,
+              countType: "ADHOC",
+              blindCount: false,
+              businessDate: new Date().toISOString().slice(0, 10),
+              notes: "Live stock count Vision AI identify",
+            });
+            if (!cancelled) setVisionCountId(id);
+          } catch {
+            // Vision remains optional if ADHOC count cannot start.
+          }
+        }
+
+        if (list.length === 0) {
+          if (!cancelled) setResolving(false);
+          return;
+        }
+
         const resolved: CountLine[] = [];
         for (const target of list) {
           resolved.push(await resolveTarget(target));
@@ -167,6 +192,30 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, physical: value } : line)),
     );
+  };
+
+  const addPhotoCandidate = async (candidate: SilaStockCountPhotoCandidate) => {
+    setVisionBusy(true);
+    setError(null);
+    try {
+      const line = await resolveTarget({
+        materialId: candidate.materialId,
+        materialCode: candidate.materialCode,
+        description: candidate.materialName,
+        uom: candidate.baseUom,
+      });
+      setLines((current) => {
+        if (current.some((row) => row.materialId === line.materialId || row.materialCode === line.materialCode)) {
+          return current;
+        }
+        return [...current, line];
+      });
+      toastService.success(`Added ${candidate.materialCode} from Vision AI.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not add the recognised material.");
+    } finally {
+      setVisionBusy(false);
+    }
   };
 
   const onPostAll = async () => {
@@ -256,6 +305,21 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
         </header>
 
         {resolving && <p className="liv-sc-sub">Resolving materials…</p>}
+
+        {!resolving && visionCountId && (
+          <div className="sc-ai" data-testid="live-stock-count-vision">
+            <p className="sc-ai-title">Vision AI — add material</p>
+            <CountPhotoIdentify
+              stockCountId={visionCountId}
+              disabled={posting || visionBusy}
+              onConfirm={(candidate) => void addPhotoCandidate(candidate)}
+            />
+          </div>
+        )}
+
+        {!resolving && lines.length === 0 && !error && (
+          <p className="liv-sc-sub">Add materials with Vision AI, or open Stock Count from a searched / selected material.</p>
+        )}
 
         {!resolving && lines.length > 0 && (
           <div className="liv-sc-batch">
