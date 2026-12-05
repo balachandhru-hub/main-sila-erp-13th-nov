@@ -3,20 +3,41 @@
 export function displayDraftStatus(status: string | null | undefined): string {
   const key = (status || "").toUpperCase();
   if (!key || key === "GENERATED" || key === "DRAFT") return "Draft";
-  if (key === "VALIDATION_WARNINGS") return "Review Required";
-  if (key === "VALIDATION_FAILED") return "Action Required";
-  if (key === "SUBMITTED" || key === "PENDING_APPROVAL") return "Pending Approval";
+  if (key === "CHEF_REVIEW") return "Chef review";
+  if (key === "READY_FOR_MATERIAL_MAPPING") return "Ready to map";
+  if (key === "VALIDATION_WARNINGS" || key === "VALIDATION_REQUIRED") return "Review needed";
+  if (key === "VALIDATION_FAILED") return "Action needed";
+  if (key === "SUBMITTED" || key === "PENDING_APPROVAL") return "Pending approval";
   if (key === "APPROVED") return "Approved";
   if (key === "REJECTED") return "Rejected";
   if (key === "ACTIVE") return "Active";
+  if (/^[A-Z0-9_]+$/.test(key)) {
+    return key
+      .toLowerCase()
+      .split("_")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+  }
   return status || "Draft";
 }
 
 export function displayValidationStatus(status: string | null | undefined): string {
   const key = (status || "").toUpperCase();
   if (!key || key === "VALID" || key === "OK") return "Ready";
-  if (key === "VALIDATION_WARNINGS" || key === "WARNINGS") return "Review Required";
-  if (key === "VALIDATION_FAILED" || key === "FAILED" || key === "INVALID") return "Action Required";
+  if (key === "VALID_WITH_CHEF_REVIEW" || key === "CHEF_REVIEW") return "Chef review";
+  if (key === "VALIDATION_WARNINGS" || key === "WARNINGS") return "Review needed";
+  if (key === "VALIDATION_FAILED" || key === "FAILED" || key === "INVALID") return "Action needed";
+  if (key === "READY_FOR_MATERIAL_MAPPING") return "Ready to map";
+  // Never dump raw enum tokens into the chrome.
+  if (/^[A-Z0-9_]+$/.test(key)) {
+    return key
+      .toLowerCase()
+      .split("_")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+  }
   return status || "Ready";
 }
 

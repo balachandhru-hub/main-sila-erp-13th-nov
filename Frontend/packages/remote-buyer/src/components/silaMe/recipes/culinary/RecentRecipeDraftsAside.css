@@ -26,12 +26,6 @@
   top: 5.5rem;
 }
 
-/* Align with studio content box, below the creation-studio header strip. */
-.rcs-with-drafts > .rrd-aside {
-  margin-top: 4.75rem;
-  top: 5.25rem;
-}
-
 .rrd-aside.is-minimized {
   padding: 0.4rem 0.55rem;
   max-height: none;
@@ -198,24 +192,86 @@
   color: #35506b;
 }
 
-.rcs-with-drafts,
-.arb-with-drafts {
+/* Icon + popover (Recipe Creation Studio header) */
+.rrd-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rrd-icon__badge {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.22rem;
+  border-radius: 999px;
+  background: #0b6bcb;
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 750;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem);
-  gap: 0.85rem;
-  align-items: start;
+  place-items: center;
+  pointer-events: none;
+}
+
+.rrd-icon__popover {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 40;
+  width: min(20rem, calc(100vw - 1.5rem));
+  max-height: min(26rem, 70vh);
+  overflow: auto;
+  padding: 0.7rem;
+  border-radius: 1rem;
+  border: 1px solid #d5e6f5;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 18px 40px rgba(15, 39, 68, 0.16);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.rrd-icon__popover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.rrd-icon__popover-head strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #0f2744;
+  letter-spacing: -0.01em;
+}
+
+.rrd-icon__popover-head span {
+  display: block;
+  margin-top: 0.12rem;
+  font-size: 0.7rem;
+  color: #5b6b7c;
+}
+
+.rcs-with-drafts {
+  display: block;
   width: 100%;
 }
 
-.arb-with-drafts:has(.rrd-aside.is-minimized),
-.rcs-with-drafts:has(.rrd-aside.is-minimized) {
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 15rem);
-}
-
 .arb-with-drafts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 15rem);
+  gap: 0.85rem;
+  align-items: start;
+  width: 100%;
   max-width: 1100px;
   margin: 0 auto;
   padding: 0 12px 24px;
+}
+
+.arb-with-drafts:has(.rrd-aside.is-minimized) {
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 12.5rem);
 }
 
 .arb-with-drafts > .arb-landing {
@@ -224,13 +280,11 @@
 }
 
 @media (max-width: 980px) {
-  .rcs-with-drafts,
   .arb-with-drafts {
     grid-template-columns: 1fr;
   }
 
-  .arb-with-drafts > .rrd-aside,
-  .rcs-with-drafts > .rrd-aside {
+  .arb-with-drafts > .rrd-aside {
     margin-top: 0.35rem;
   }
 

@@ -2081,6 +2081,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onNewRecipe={handleNewRecipe}
               onCreateMaterial={(index) => setCreateMaterialFor(payload.ingredients[index] ?? null)}
               onCreatePo={(line) => setCreatePoFor(line)}
+              recentDrafts={drafts}
+              deletingDraftId={deletingDraftId}
+              onOpenRecentDraft={(draftId) => { void handleOpenDraft(draftId); }}
+              onDeleteRecentDraft={(draftId) => { void handleDeleteDraft(draftId); }}
               coverBusy={coverBusy}
               onGenerateCover={() => { void handleGenerateCover(); }}
               onUploadCover={(file) => handleUploadCover(file)}
@@ -2173,17 +2177,6 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                   </label>
                 </div>
               }
-            />
-            <RecentRecipeDraftsAside
-              drafts={drafts}
-              activeDraftId={activeDraft.id}
-              deletingId={deletingDraftId}
-              onOpenDraft={(draftId) => {
-                void handleOpenDraft(draftId);
-              }}
-              onDeleteDraft={(draftId) => {
-                void handleDeleteDraft(draftId);
-              }}
             />
             </div>
           ) : (

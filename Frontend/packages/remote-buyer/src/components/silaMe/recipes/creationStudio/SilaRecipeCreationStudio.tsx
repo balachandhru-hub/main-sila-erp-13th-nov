@@ -1,11 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, PanelRightClose, PanelRightOpen } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  Sparkles,
+} from "lucide-react";
 import type {
   CulinaryIngredientLine,
   CulinaryLocationContext,
   CulinaryRecipeDraftDetail,
+  CulinaryRecipeDraftSummary,
   CulinaryStructuredRecipePayload,
 } from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import RecentRecipeDraftsAside from "../culinary/RecentRecipeDraftsAside";
 import type { SilaCulinaryCostingResult } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
 import type {
   SilaCulinaryMaterialMappingLine,
@@ -129,6 +136,10 @@ interface SilaRecipeCreationStudioProps {
   onGenerateCover?: () => void;
   onUploadCover?: (file: File) => void | Promise<void>;
   onRemoveCover?: () => void;
+  recentDrafts?: CulinaryRecipeDraftSummary[];
+  deletingDraftId?: string | null;
+  onOpenRecentDraft?: (draftId: string) => void;
+  onDeleteRecentDraft?: (draftId: string) => void;
   prepSlot?: React.ReactNode;
   subrecipesSlot?: React.ReactNode;
   nutritionSlot?: React.ReactNode;
@@ -181,6 +192,10 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onGenerateCover,
   onUploadCover,
   onRemoveCover,
+  recentDrafts,
+  deletingDraftId,
+  onOpenRecentDraft,
+  onDeleteRecentDraft,
   prepSlot,
   subrecipesSlot,
   nutritionSlot,
@@ -315,7 +330,6 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
           <div className="rcs-header__eyebrow">
             <strong>Recipe Creation Studio</strong>
             <span>Intelligent Culinary Workspace</span>
-            <span className="rcs-chip rcs-chip--status">Culinary Intelligence</span>
           </div>
           <div className="rcs-header__title-row">
             <input
@@ -347,19 +361,30 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
               </strong>
             </span>
           </div>
-          <button type="button" className="rcs-ghost" onClick={() => setDetailsOpen((v) => !v)}>
+          <button type="button" className="rcs-link" onClick={() => setDetailsOpen((v) => !v)}>
             {detailsOpen ? "Hide details" : "Show details"} {detailsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
         </div>
         <div className="rcs-header__actions">
+          {recentDrafts && onOpenRecentDraft && onDeleteRecentDraft ? (
+            <RecentRecipeDraftsAside
+              variant="icon"
+              drafts={recentDrafts}
+              activeDraftId={draft.id}
+              deletingId={deletingDraftId}
+              onOpenDraft={onOpenRecentDraft}
+              onDeleteDraft={onDeleteRecentDraft}
+            />
+          ) : null}
           <button
             type="button"
-            className="rcs-ghost"
+            className={`rcs-icon-btn${!intelCollapsed ? " is-active" : ""}`}
             onClick={() => onIntelCollapsedChange(!intelCollapsed)}
-            title={intelCollapsed ? "Show Culinary Intelligence" : "Collapse Culinary Intelligence"}
+            title={intelCollapsed ? "Show Culinary Intelligence" : "Hide Culinary Intelligence"}
+            aria-label={intelCollapsed ? "Show Culinary Intelligence" : "Hide Culinary Intelligence"}
+            aria-pressed={!intelCollapsed}
           >
-            {intelCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
-            Culinary Intelligence
+            <Sparkles size={16} />
           </button>
         </div>
       </header>
@@ -974,41 +999,46 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       ) : null}
 
       <footer className="rcs-footer">
-        <div className="rcs-footer__left">
-          <span>
-            Draft <strong>{displayDraftStatus(draft.status)}</strong>
+        <div className="rcs-footer__status" aria-label="Draft readiness">
+          <span className="rcs-status-pill">{displayDraftStatus(draft.status)}</span>
+          <span className="rcs-status-pill rcs-status-pill--ready">
+            {displayValidationStatus(draft.validationStatus || materialWorkspace?.readinessStatus || "VALID")}
           </span>
-          <span>
-            Last Saved <strong>{dirty ? "Unsaved changes" : lastSavedLabel || "Saved"}</strong>
-          </span>
-          <span>
-            Readiness Status <strong>{displayValidationStatus(draft.validationStatus || materialWorkspace?.readinessStatus || "VALID")}</strong>
+          <span className={`rcs-status-save${dirty ? " is-dirty" : ""}`}>
+            {dirty ? "Unsaved" : lastSavedLabel || "Saved"}
           </span>
         </div>
-        <div className="rcs-footer__right">
+        <div className="rcs-footer__actions">
           <div className="rcs-more">
-            <button type="button" className="rcs-secondary" onClick={() => setMoreOpen((v) => !v)}>
-              More Actions
+            <button
+              type="button"
+              className="rcs-icon-btn"
+              aria-expanded={moreOpen}
+              aria-label="More actions"
+              title="More actions"
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <MoreHorizontal size={16} />
             </button>
             {moreOpen ? (
-              <div className="rcs-more__menu">
+              <div className="rcs-more__menu" role="menu">
                 {onNewRecipe ? (
-                  <button type="button" onClick={() => { setMoreOpen(false); onNewRecipe(); }}>New Recipe</button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onNewRecipe(); }}>New recipe</button>
                 ) : null}
-                <button type="button" onClick={() => { setMoreOpen(false); onDuplicate(); }}>Duplicate Recipe</button>
-                <button type="button" onClick={() => { setMoreOpen(false); onExport("JSON"); }}>Export JSON</button>
-                <button type="button" onClick={() => { setMoreOpen(false); onExport("CSV"); }}>Export CSV</button>
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onDuplicate(); }}>Duplicate</button>
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onExport("JSON"); }}>Export JSON</button>
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onExport("CSV"); }}>Export CSV</button>
               </div>
             ) : null}
           </div>
-          <button type="button" className="rcs-secondary" onClick={onCancel}>
+          <button type="button" className="rcs-btn rcs-btn--ghost" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="rcs-secondary" disabled={saving} onClick={onSaveDraft}>
-            {saving ? "Saving…" : "Save Draft"}
+          <button type="button" className="rcs-btn rcs-btn--soft" disabled={saving} onClick={onSaveDraft}>
+            {saving ? "Saving…" : "Save"}
           </button>
-          <button type="button" className="rcs-primary" disabled={saving} onClick={onSubmitApproval}>
-            Submit for Approval
+          <button type="button" className="rcs-btn rcs-btn--primary" disabled={saving} onClick={onSubmitApproval}>
+            Submit
           </button>
         </div>
       </footer>
