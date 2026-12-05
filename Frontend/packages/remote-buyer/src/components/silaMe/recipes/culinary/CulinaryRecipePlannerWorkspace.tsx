@@ -162,6 +162,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
   const [draftStatusFilter, setDraftStatusFilter] = useState("");
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState(false);
+  /** Draft ids we already tried to auto-cover (success or fail). */
+  const coverAttemptedRef = useRef<Set<string>>(new Set());
+  /** Draft ids where chef removed the cover — do not auto-recreate. */
+  const coverSkippedRef = useRef<Set<string>>(new Set());
 
   // Left Panel Inputs (Modes A-G)
   const [generationMode, setGenerationMode] = useState<CulinaryGenerationMode>("DISH_NAME");
@@ -553,7 +557,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         // Matching failures still leave the draft open for manual resolution.
       }
 
-      // Bring a dish picture via Culinary Intelligence when the draft has none yet.
+      // Prefer the dish photo as cover when generation was from a photograph.
       const hasCover = Boolean(result.payload?.header?.cover_image_data_url);
       if (!hasCover && mode === "DISH_IMAGE" && dishImage?.base64) {
         const mime = dishImage.mime_type || "image/jpeg";
@@ -570,38 +574,13 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             },
           };
         });
-      } else if (!hasCover) {
-        try {
-          setCoverBusy(true);
-          setGenerationStage("Creating dish picture with Culinary Intelligence…");
-          const cover = await generateCulinaryDishCover({
-            recipeName: result.recipeName || name || "Chef AI Recipe",
-            cuisine: result.payload?.header?.cuisine ?? cuisine.trim() ?? null,
-            category: result.payload?.header?.category ?? category.trim() ?? null,
-            cookingMethod: result.payload?.header?.cooking_method ?? cookingMethod.trim() ?? null,
-            preferredProvider:
-              context?.canSelectProvider && preferredProvider !== "AUTO" ? preferredProvider : null,
-          });
-          if (cover.dataUrl) {
-            setPayload((prev) => {
-              if (!prev) return prev;
-              setDirty(true);
-              return {
-                ...prev,
-                header: {
-                  ...prev.header,
-                  cover_image_data_url: cover.dataUrl,
-                  cover_image_mime: cover.mimeType,
-                  cover_image_source: cover.source,
-                },
-              };
-            });
-          }
-        } catch {
-          // Picture generation is non-blocking — chef can use Edit → Culinary Intelligence.
-        } finally {
-          setCoverBusy(false);
-        }
+        if (result.id) coverAttemptedRef.current.add(result.id);
+      } else if (result.id && !hasCover) {
+        // Allow the studio auto-cover effect to fill Culinary Intelligence picture by default.
+        coverSkippedRef.current.delete(result.id);
+        coverAttemptedRef.current.delete(result.id);
+      } else if (result.id && hasCover) {
+        coverAttemptedRef.current.add(result.id);
       }
 
       setGenerationStage("Ready for chef review");
@@ -1109,21 +1088,84 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     }
   };
 
-  const applyCoverToPayload = useCallback(
-    (cover: { dataUrl: string; mimeType: string; source: string }) => {
-      updatePayload((prev) => ({
-        ...prev,
+  const persistPayloadCover = useCallback(
+    async (
+      nextPayload: CulinaryStructuredRecipePayload,
+      opts?: { quiet?: boolean; changeSummary?: string },
+    ) => {
+      if (!activeDraft) {
+        setPayload(nextPayload);
+        setDirty(true);
+        return;
+      }
+      setPayload(nextPayload);
+      try {
+        const saved = await saveCulinaryRecipeDraft(activeDraft.id, {
+          expectedRevisionNumber: activeDraft.revisionNumber,
+          status: activeDraft.status || "CHEF_REVIEW",
+          changeType: "CHEF_EDIT",
+          changeSummary: opts?.changeSummary ?? "Culinary Intelligence dish picture updated.",
+          payload: {
+            ...nextPayload,
+            header: {
+              ...nextPayload.header,
+              menu_price: menuPrice ? Number(menuPrice) : nextPayload.header.menu_price ?? null,
+              pos_code: posCode.trim() || nextPayload.header.pos_code || null,
+              target_food_cost_percent: targetFoodCostPercent
+                ? Number(targetFoodCostPercent)
+                : nextPayload.header.target_food_cost_percent ?? null,
+              location_ids: locationIds.length ? locationIds : nextPayload.header.location_ids ?? null,
+            },
+          },
+          conversation,
+          validationWarnings,
+        });
+        hydrateDraft(saved);
+        void refreshHistory();
+        if (!opts?.quiet) {
+          toastService.success("Recipe picture saved.");
+        }
+      } catch {
+        setDirty(true);
+        if (!opts?.quiet) {
+          toastService.info("Picture applied locally — save the draft to keep it.");
+        }
+      }
+    },
+    [
+      activeDraft,
+      conversation,
+      hydrateDraft,
+      locationIds,
+      menuPrice,
+      posCode,
+      refreshHistory,
+      targetFoodCostPercent,
+      validationWarnings,
+    ],
+  );
+
+  const applyCoverAndPersist = useCallback(
+    async (
+      cover: { dataUrl: string; mimeType: string; source: string },
+      opts?: { quiet?: boolean },
+    ) => {
+      if (!payload) return;
+      const nextPayload: CulinaryStructuredRecipePayload = {
+        ...payload,
         header: {
-          ...prev.header,
+          ...payload.header,
           cover_image_data_url: cover.dataUrl,
           cover_image_mime: cover.mimeType,
           cover_image_source: cover.source,
         },
-      }));
+      };
+      await persistPayloadCover(nextPayload, {
+        quiet: opts?.quiet,
+        changeSummary: "Culinary Intelligence dish picture applied.",
+      });
     },
-    // updatePayload is stable enough for this workspace; avoid stale closures on payload identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [payload, persistPayloadCover],
   );
 
   const handleGenerateCover = useCallback(async () => {
@@ -1131,6 +1173,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     if (!name) {
       toastService.error("Enter a recipe name before generating a picture.");
       return;
+    }
+    if (activeDraft?.id) {
+      coverSkippedRef.current.delete(activeDraft.id);
+      coverAttemptedRef.current.add(activeDraft.id);
     }
     setCoverBusy(true);
     try {
@@ -1141,7 +1187,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         cookingMethod: payload?.header.cooking_method,
         preferredProvider: preferredProvider !== "AUTO" ? preferredProvider : null,
       });
-      applyCoverToPayload(cover);
+      if (!cover.dataUrl) {
+        throw new Error("Culinary Intelligence did not return a picture.");
+      }
+      await applyCoverAndPersist(cover, { quiet: true });
       toastService.success(
         cover.source === "AI_GENERATED"
           ? "Dish picture created with Culinary Intelligence."
@@ -1153,8 +1202,9 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       setCoverBusy(false);
     }
   }, [
+    activeDraft?.id,
     activeDraft?.recipeName,
-    applyCoverToPayload,
+    applyCoverAndPersist,
     payload?.header.category,
     payload?.header.cooking_method,
     payload?.header.cuisine,
@@ -1165,6 +1215,10 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   const handleUploadCover = useCallback(
     async (file: File) => {
+      if (activeDraft?.id) {
+        coverSkippedRef.current.delete(activeDraft.id);
+        coverAttemptedRef.current.add(activeDraft.id);
+      }
       setCoverBusy(true);
       try {
         const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -1173,11 +1227,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           reader.onerror = () => reject(new Error("Could not read the selected picture."));
           reader.readAsDataURL(file);
         });
-        applyCoverToPayload({
-          dataUrl,
-          mimeType: file.type || "image/jpeg",
-          source: "UPLOAD",
-        });
+        await applyCoverAndPersist(
+          {
+            dataUrl,
+            mimeType: file.type || "image/jpeg",
+            source: "UPLOAD",
+          },
+          { quiet: true },
+        );
         toastService.success("Recipe picture updated.");
       } catch (err: unknown) {
         toastService.error(err instanceof Error ? err.message : "Unable to upload picture.");
@@ -1185,20 +1242,90 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         setCoverBusy(false);
       }
     },
-    [applyCoverToPayload],
+    [activeDraft?.id, applyCoverAndPersist],
   );
 
   const handleRemoveCover = useCallback(() => {
-    updatePayload((prev) => ({
-      ...prev,
+    if (activeDraft?.id) {
+      coverSkippedRef.current.add(activeDraft.id);
+      coverAttemptedRef.current.add(activeDraft.id);
+    }
+    if (!payload) return;
+    const nextPayload: CulinaryStructuredRecipePayload = {
+      ...payload,
       header: {
-        ...prev.header,
+        ...payload.header,
         cover_image_data_url: null,
         cover_image_mime: null,
         cover_image_source: null,
       },
-    }));
-  }, []);
+    };
+    void persistPayloadCover(nextPayload, {
+      quiet: true,
+      changeSummary: "Recipe picture removed.",
+    });
+  }, [activeDraft?.id, payload, persistPayloadCover]);
+
+  // Default dish picture for drafts that never received one (e.g. Mango Fish Curry opened from history).
+  useEffect(() => {
+    if (generating || contextLoading) return;
+    if (!activeDraft?.id || !payload) return;
+    if (payload.header.cover_image_data_url) {
+      coverAttemptedRef.current.add(activeDraft.id);
+      return;
+    }
+    if (coverSkippedRef.current.has(activeDraft.id)) return;
+    if (coverAttemptedRef.current.has(activeDraft.id)) return;
+
+    const draftId = activeDraft.id;
+    const name = (payload.header.proposed_name || activeDraft.recipeName || "").trim();
+    if (!name || name.toLowerCase() === "new recipe") return;
+
+    const cuisine = payload.header.cuisine;
+    const category = payload.header.category;
+    const cookingMethod = payload.header.cooking_method;
+    const snapshotPayload = payload;
+
+    coverAttemptedRef.current.add(draftId);
+    let cancelled = false;
+    void (async () => {
+      setCoverBusy(true);
+      try {
+        const cover = await generateCulinaryDishCover({
+          recipeName: name,
+          cuisine,
+          category,
+          cookingMethod,
+          preferredProvider: preferredProvider !== "AUTO" ? preferredProvider : null,
+        });
+        if (cancelled || !cover.dataUrl) return;
+        const nextPayload: CulinaryStructuredRecipePayload = {
+          ...snapshotPayload,
+          header: {
+            ...snapshotPayload.header,
+            cover_image_data_url: cover.dataUrl,
+            cover_image_mime: cover.mimeType,
+            cover_image_source: cover.source,
+          },
+        };
+        await persistPayloadCover(nextPayload, {
+          quiet: true,
+          changeSummary: "Culinary Intelligence dish picture applied by default.",
+        });
+      } catch {
+        if (!cancelled) {
+          toastService.info("Dish picture not ready yet — use Edit → Culinary Intelligence.");
+        }
+      } finally {
+        setCoverBusy(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one auto-cover attempt per draft id
+  }, [activeDraft?.id, generating, contextLoading, payload?.header.cover_image_data_url, payload?.header.proposed_name]);
 
   const handleDeleteDraft = async (draftId: string) => {
     setDeletingDraftId(draftId);

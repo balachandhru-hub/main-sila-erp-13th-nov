@@ -367,6 +367,41 @@ namespace Buyer.Application.Features.Shared
 
             CulinaryStructuredRecipePayloadDto recipePayload = parsed.Payload ?? parsed.Recipe
                 ?? throw new BadRequestCustomException("AI Recipe generation failed.", "Culinary engine returned an empty recipe payload.");
+
+            // Default dish picture via Culinary Intelligence so Creation Studio opens with a cover.
+            if (string.IsNullOrWhiteSpace(recipePayload.Header.CoverImageDataUrl))
+            {
+                try
+                {
+                    CulinaryDishCoverDto cover = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                        "/v1/recipes/generate-dish-cover",
+                        new
+                        {
+                            recipe_name = string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
+                                ? request.RecipeName
+                                : recipePayload.Header.ProposedName,
+                            cuisine = recipePayload.Header.Cuisine ?? request.Cuisine,
+                            category = recipePayload.Header.Category ?? request.Category,
+                            cooking_method = recipePayload.Header.CookingMethod ?? request.CookingMethod,
+                            provider_config = providerConfig
+                        },
+                        Math.Max(cfg.RequestTimeoutSeconds, 60),
+                        cancellationToken);
+                    if (!string.IsNullOrWhiteSpace(cover.DataUrl))
+                    {
+                        recipePayload.Header.CoverImageDataUrl = cover.DataUrl;
+                        recipePayload.Header.CoverImageMime = cover.MimeType;
+                        recipePayload.Header.CoverImageSource = cover.Source;
+                    }
+                }
+                catch (Exception coverEx)
+                {
+                    _logger.LogInformation(coverEx,
+                        "Culinary dish cover skipped for {RecipeName}; chef can generate from Edit.",
+                        recipePayload.Header.ProposedName);
+                }
+            }
+
             PythonUsage usage = parsed.ResolveUsage();
             string payloadJson = JsonSerializer.Serialize(recipePayload, SnakeJson);
             List<CulinaryValidationWarningDto> parsedWarnings = parsed.ValidationWarnings ?? new List<CulinaryValidationWarningDto>();
