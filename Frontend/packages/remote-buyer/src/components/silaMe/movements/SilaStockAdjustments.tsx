@@ -11,6 +11,7 @@ import {
   type SilaAdjustmentListItem,
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaAdjustmentForm from "./SilaAdjustmentForm";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import { movementLabel } from "./movementFormat";
@@ -297,13 +298,14 @@ const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({ initialAdju
                   <th scope="col">Reason</th>
                   <th scope="col" className="smov-num">Lines</th>
                   <th scope="col">Posted</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.adjustmentNumber}</td>
+                    <td className="sila-cell-strong">
+                      <SilaDocLink label={row.adjustmentNumber} onOpen={() => setOpenId(row.id)} />
+                    </td>
                     <td>{movementLabel(row.adjustmentType)}</td>
                     <td>{row.locationName || "—"}</td>
                     <td>{row.reason || "—"}</td>
@@ -311,16 +313,6 @@ const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({ initialAdju
                     <td>
                       {formatDateTime(row.postedOn)}
                       <span className="smov-sub">{row.postedByName || row.postedBy}</span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        onClick={() => setOpenId(row.id)}
-                        aria-label={`Open ${row.adjustmentNumber}`}
-                      >
-                        Open
-                      </button>
                     </td>
                   </tr>
                 ))}

@@ -9,6 +9,7 @@ import {
   type SilaGoodsIssueListItem,
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaGoodsIssueForm from "./SilaGoodsIssueForm";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import { movementLabel } from "./movementFormat";
@@ -275,13 +276,14 @@ const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({ initialGoodsIssueId = n
                   <th scope="col">Weekly bucket</th>
                   <th scope="col" className="smov-num">Lines</th>
                   <th scope="col">Issued</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.issueNumber}</td>
+                    <td className="sila-cell-strong">
+                      <SilaDocLink label={row.issueNumber} onOpen={() => setOpenId(row.id)} />
+                    </td>
                     <td>{row.fromLocationName || "—"}</td>
                     <td>{row.toLocationName || "—"}</td>
                     <td>{row.bucketCode || "—"}</td>
@@ -289,16 +291,6 @@ const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({ initialGoodsIssueId = n
                     <td>
                       {formatDateTime(row.issuedOn)}
                       <span className="smov-sub">{row.issuedByName || row.issuedBy}</span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        onClick={() => setOpenId(row.id)}
-                        aria-label={`Open ${row.issueNumber}`}
-                      >
-                        Open
-                      </button>
                     </td>
                   </tr>
                 ))}

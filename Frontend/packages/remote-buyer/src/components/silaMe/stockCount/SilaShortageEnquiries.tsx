@@ -9,6 +9,7 @@ import {
   type SilaEnquiry,
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import { formatMoney, formatQty, scBadgeClass, scLabel } from "./stockCountFormat";
 import "../silaMeTheme.css";
 import "./StockCount.css";
@@ -164,14 +165,19 @@ const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview
                   <th scope="col">Justification</th>
                   <th scope="col">Status</th>
                   <th scope="col">Raised</th>
-                  <th scope="col" className="sila-cell-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.enquiryNumber}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={openingId === row.id ? `${row.enquiryNumber}…` : row.enquiryNumber}
+                          disabled={openingId !== null}
+                          onOpen={() => void open(row.id)}
+                        />
+                      </span>
                       <span className="sc-sub">{row.countNumber}</span>
                     </td>
                     <td>
@@ -187,17 +193,6 @@ const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview
                     <td>{categoryLabel(row.justificationCategory)}</td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>{formatDateTime(row.dateCreated)}</td>
-                    <td className="sila-cell-actions">
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        aria-label={`Open ${row.enquiryNumber}`}
-                        disabled={openingId !== null}
-                        onClick={() => open(row.id)}
-                      >
-                        {openingId === row.id ? "Opening..." : "Open"}
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

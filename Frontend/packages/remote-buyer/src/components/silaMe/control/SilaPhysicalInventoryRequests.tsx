@@ -8,6 +8,7 @@ import { formatDate } from "../../cart/lineFormat";
 import PagedListBody from "../receiving/PagedListBody";
 import { usePagedList } from "../receiving/usePagedList";
 import { scBadgeClass, scLabel } from "../stockCount/stockCountFormat";
+import SilaDocLink from "../SilaDocLink";
 import { PhysicalInventoryCancelDialog, PhysicalInventoryRequestDialog, PhysicalInventoryScheduleDialog } from "./PhysicalInventoryDialogs";
 import "../silaMeTheme.css";
 import "../stockCount/StockCount.css";
@@ -117,7 +118,16 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
                     </td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>
-                      {row.countNumber ? (
+                      {row.countNumber && row.stockCountId && onOpenCount ? (
+                        <>
+                          <SilaDocLink
+                            label={row.countNumber}
+                            verb="Open count"
+                            onOpen={() => onOpenCount(row.stockCountId as string)}
+                          />
+                          <span className="sc-sub">{scLabel(row.countStatus)}</span>
+                        </>
+                      ) : row.countNumber ? (
                         <>
                           <span>{row.countNumber}</span>
                           <span className="sc-sub">{scLabel(row.countStatus)}</span>
@@ -126,16 +136,6 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
                     </td>
                     <td className="sila-cell-actions">
                       <div className="sc-actions">
-                        {row.stockCountId && onOpenCount && (
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--secondary sila-btn--sm"
-                            aria-label={`Open count ${row.countNumber ?? ""} of ${row.requestNumber}`}
-                            onClick={() => onOpenCount(row.stockCountId as string)}
-                          >
-                            Open count
-                          </button>
-                        )}
                         {canSchedule && row.status === "SCHEDULED" && (
                           <>
                             <button

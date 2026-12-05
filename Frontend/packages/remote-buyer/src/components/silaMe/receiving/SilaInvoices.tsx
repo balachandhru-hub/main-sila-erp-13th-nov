@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from "react";
 import { PageHeader, toastService } from "@vosox/shared-ui";
 import { copyInvoice, extractInvoice, getInvoice, getInvoices, uploadInvoice, type SilaPage } from "../../../api/silaMe/silaReceivingApi";
 import { formatDate } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import PagedListBody from "./PagedListBody";
 import SilaCreateInvoiceDialog from "./SilaCreateInvoiceDialog";
 import SilaInvoiceReviewDialog from "./SilaInvoiceReviewDialog";
@@ -168,7 +169,12 @@ const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = fa
                 {list.rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.invoiceNumber || row.fileName}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={row.invoiceNumber || row.fileName}
+                          onOpen={() => setOpenId(row.id)}
+                        />
+                      </span>
                       <span className="srcv-sub">Uploaded {formatDate(row.uploadedOn)}</span>
                     </td>
                     <td>{row.supplierName || "Supplier pending"}</td>
@@ -191,9 +197,6 @@ const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = fa
                     </td>
                     <td>
                       <div className="sila-btn-group">
-                        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Open invoice ${row.invoiceNumber || row.fileName}`} onClick={() => setOpenId(row.id)}>
-                          Open
-                        </button>
                         {canProcess && (
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Copy invoice ${row.invoiceNumber || row.fileName}`} disabled={copying === row.id} onClick={() => handleCopy(row.id)}>
                             {copying === row.id ? "Copying..." : "Copy"}

@@ -10,6 +10,7 @@ import {
   type SilaInventoryTransaction,
   type SilaLocation,
 } from "../../../api/silaMe/silaInventoryApi";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -167,24 +168,17 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
               <tbody>
                 {rows.map((row) => {
                   const openable = Boolean(onOpenDocument) && canOpenDocument(row);
+                  const openDoc = () => onOpenDocument?.(row.referenceType, row.referenceId);
+                  const docLabel = row.referenceNumber || row.transactionNumber;
                   return (
-                    <tr
-                      key={row.id}
-                      onClick={openable ? () => onOpenDocument?.(row.referenceType, row.referenceId) : undefined}
-                      onKeyDown={openable ? (event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          onOpenDocument?.(row.referenceType, row.referenceId);
-                        }
-                      } : undefined}
-                      role={openable ? "button" : undefined}
-                      tabIndex={openable ? 0 : undefined}
-                      style={openable ? { cursor: "pointer" } : undefined}
-                      aria-label={openable
-                        ? `Open ${row.referenceNumber || row.transactionNumber}`
-                        : undefined}
-                    >
-                      <td className="sila-cell-strong">{row.transactionNumber}</td>
+                    <tr key={row.id}>
+                      <td className="sila-cell-strong">
+                        {openable && docLabel ? (
+                          <SilaDocLink label={row.transactionNumber} onOpen={openDoc} />
+                        ) : (
+                          row.transactionNumber
+                        )}
+                      </td>
                       <td>{formatDate(row.businessDate)}</td>
                       <td>
                         <span className={`sila-badge ${row.direction === "IN" ? "sila-badge--success" : "sila-badge--warning"}`}>
@@ -208,7 +202,11 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
                       </td>
                       <td className="sinv-num">{formatQty(row.value)}</td>
                       <td>
-                        {row.referenceNumber || silaLabel(row.referenceType)}
+                        {openable && row.referenceNumber ? (
+                          <SilaDocLink label={row.referenceNumber} onOpen={openDoc} />
+                        ) : (
+                          row.referenceNumber || silaLabel(row.referenceType)
+                        )}
                         {row.referenceNumber && <span className="sinv-sub">{silaLabel(row.referenceType)}</span>}
                         {row.reason && <span className="sinv-sub">{row.reason}</span>}
                       </td>

@@ -14,6 +14,7 @@ import {
 } from "../../../api/silaMe/silaTrackerApi";
 import { getErpPostingPayload, reconcileErpPosting } from "../../../api/silaMe/silaReceivingApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "../receiving/SilaReceiving.css";
 import "../recipes/SilaRecipes.css";
@@ -607,7 +608,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                       </td>
                       <td>{formatDateTime(row.occurredOn)}</td>
                       <td>
-                        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => open(row)}>{row.id}</button>
+                        <SilaDocLink label={row.id} verb="Open tracker" onOpen={() => open(row)} />
                         <span className="srcv-sub">{labelOf(row.transactionType)}</span>
                       </td>
                       <td>{labelOf(row.dataClass)}</td>
@@ -617,7 +618,11 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                         <span className="srcv-sub">{[row.propertyName, row.plant, row.storageLocation].filter(Boolean).join(" · ") || row.sourceSystem}</span>
                       </td>
                       <td>
-                        {row.businessReference || "—"}
+                        {row.businessReference ? (
+                          <SilaDocLink label={row.businessReference} onOpen={() => open(row)} />
+                        ) : (
+                          "—"
+                        )}
                         {row.integrationName && <span className="srcv-sub">{row.integrationName}{row.movementType ? ` · ${row.movementType}` : ""}</span>}
                       </td>
                       <td>{erpRefId(row)}</td>

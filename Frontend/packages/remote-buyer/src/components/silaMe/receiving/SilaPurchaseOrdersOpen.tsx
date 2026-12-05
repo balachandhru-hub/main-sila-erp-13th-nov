@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { PageHeader } from "@vosox/shared-ui";
 import { getOpenPurchaseOrders, type SilaPage } from "../../../api/silaMe/silaReceivingApi";
 import { formatDate } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import PagedListBody from "./PagedListBody";
 import SilaPoErpPullPanel from "./SilaPoErpPullPanel";
 import SilaPurchaseOrderDialog from "./SilaPurchaseOrderDialog";
@@ -50,14 +51,15 @@ const SilaPurchaseOrdersOpen: React.FC = () => {
                   <th scope="col">Open lines</th>
                   <th scope="col">Total</th>
                   <th scope="col">Status</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {list.rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.poNumber}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink label={row.poNumber} onOpen={() => setOpenId(row.id)} />
+                      </span>
                       <span className="srcv-sub">{row.lineCount} line item{row.lineCount === 1 ? "" : "s"}</span>
                     </td>
                     <td>{row.entityCode || "—"}</td>
@@ -70,16 +72,6 @@ const SilaPurchaseOrdersOpen: React.FC = () => {
                       {row.totalOrderedQuantity != null && <span className="srcv-sub">{row.totalOrderedQuantity.toLocaleString()} ordered</span>}
                     </td>
                     <td><span className={receivingBadgeClass(row.status)}>{receivingLabel(row.status)}</span></td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        aria-label={`Open purchase order ${row.poNumber}`}
-                        onClick={() => setOpenId(row.id)}
-                      >
-                        Open
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

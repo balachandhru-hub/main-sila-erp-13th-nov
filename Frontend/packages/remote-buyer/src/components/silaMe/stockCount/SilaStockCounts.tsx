@@ -11,6 +11,7 @@ import {
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import { todayInput } from "../movements/movementFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaStockCountSheet from "./SilaStockCountSheet";
 import { formatMoney, scBadgeClass, scLabel } from "./stockCountFormat";
 import "../silaMeTheme.css";
@@ -178,13 +179,18 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCo
                   <th scope="col" className="sila-num">Shortage value</th>
                   <th scope="col">Status</th>
                   <th scope="col">Created by</th>
-                  <th scope="col" className="sila-cell-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.countNumber}</td>
+                    <td className="sila-cell-strong">
+                      <SilaDocLink
+                        label={row.countNumber}
+                        verb={row.status === "IN_PROGRESS" ? "Count" : "Open"}
+                        onOpen={() => setOpenedId(row.id)}
+                      />
+                    </td>
                     <td>
                       {scLabel(row.countType)}
                       {row.blindCount && <span className="sc-sub">Blind count</span>}
@@ -205,16 +211,6 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCo
                     </td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>{row.createdByName || "—"}</td>
-                    <td className="sila-cell-actions">
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        aria-label={`Open ${row.countNumber}`}
-                        onClick={() => setOpenedId(row.id)}
-                      >
-                        {row.status === "IN_PROGRESS" ? "Count" : "Open"}
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

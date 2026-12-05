@@ -7,6 +7,7 @@ import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
 import SilaPriceStatusBadge from "../materials/SilaPriceStatusBadge";
 import { codeLabel, formatPrice, priceStatusLabel } from "../materials/materialFormat";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -159,7 +160,13 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                 {materials.map((material) => (
                   <tr key={material.id}>
                     <td>
-                      <span className="sila-cell-strong">{material.materialCode}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={material.materialCode}
+                          verb={canManage ? "Edit" : "Open"}
+                          onOpen={() => (canManage ? setEditing(material) : setPricing(material))}
+                        />
+                      </span>
                       <span className="sinv-sub">{material.description}</span>
                     </td>
                     <td>{material.materialGroup || "—"}</td>

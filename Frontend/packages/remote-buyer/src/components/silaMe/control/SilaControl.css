@@ -108,24 +108,35 @@
   font-size: var(--sila-text-sm);
 }
 
-/* Link-styled button inside a table cell */
-.sctl-link {
+/* Link-styled button inside a table cell (document numbers open detail) */
+.sctl-link,
+.sila-doc-link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--sila-primary);
   font: inherit;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
-.sctl-link:hover {
+.sctl-link:hover,
+.sila-doc-link:hover {
   text-decoration: underline;
 }
 
-.sctl-link:focus-visible {
+.sctl-link:focus-visible,
+.sila-doc-link:focus-visible {
   outline: none;
   box-shadow: var(--sila-focus-ring);
+}
+
+.sctl-link:disabled,
+.sila-doc-link:disabled {
+  color: var(--sila-text-muted);
+  cursor: not-allowed;
+  text-decoration: none;
 }
 
 .sctl-comment {

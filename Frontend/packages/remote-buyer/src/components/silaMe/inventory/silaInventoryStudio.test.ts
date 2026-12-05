@@ -46,6 +46,7 @@ assert.match(workspace, /initialGoodsIssueId/);
 const transactions = read("SilaInventoryTransactions.tsx");
 assert.match(transactions, /onOpenDocument/);
 assert.match(transactions, /canOpenDocument/);
-assert.match(transactions, /Open \$\{row\.referenceNumber/);
+assert.match(transactions, /SilaDocLink/);
+assert.match(transactions, /referenceNumber/);
 
 console.log("silaInventoryStudio.test.ts: ok");

@@ -7,6 +7,7 @@ import {
   type SilaSubstitutionStatus,
 } from "../../../api/silaMe/silaSubstitutionApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaSubstitutionDetailView from "./SilaSubstitutionDetailView";
 import { substitutionBadgeClass, substitutionLabel } from "./substitutionFormat";
 import "./SilaSubstitutions.css";
@@ -146,13 +147,18 @@ const SilaSubstitutions: React.FC<SilaSubstitutionsProps> = ({ canDecide }) => {
                     <th scope="col">Outlet / property</th>
                     <th scope="col">Status</th>
                     <th scope="col">Raised</th>
-                    <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
-                      <td className="sila-cell-strong">{row.proposalNumber}</td>
+                      <td className="sila-cell-strong">
+                        <SilaDocLink
+                          label={row.proposalNumber}
+                          verb={row.status === "PROPOSED" && canDecide ? "Review" : "Open"}
+                          onOpen={() => setOpenId(row.id)}
+                        />
+                      </td>
                       <td>
                         {row.recipeCode}
                         <span className="ssub-sub">{row.recipeName}</span>
@@ -174,16 +180,6 @@ const SilaSubstitutions: React.FC<SilaSubstitutionsProps> = ({ canDecide }) => {
                         {row.createdVersion ? <span className="ssub-sub">Version {row.createdVersion}</span> : null}
                       </td>
                       <td>{formatDateTime(row.dateCreated)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="sila-btn sila-btn--secondary sila-btn--sm"
-                          aria-label={`Open ${row.proposalNumber}`}
-                          onClick={() => setOpenId(row.id)}
-                        >
-                          {row.status === "PROPOSED" && canDecide ? "Review" : "Open"}
-                        </button>
-                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -11,6 +11,7 @@ import {
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import SilaTransferDetail from "./SilaTransferDetail";
 import SilaTransferForm from "./SilaTransferForm";
+import SilaDocLink from "../SilaDocLink";
 import { formatValue, movementBadgeClass, movementLabel, relationshipLabel } from "./movementFormat";
 import "../silaMeTheme.css";
 import "./SilaMovements.css";
@@ -231,13 +232,14 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
                   <th scope="col" className="smov-num">Value</th>
                   <th scope="col">Status</th>
                   <th scope="col">Requested by</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.itoNumber}</td>
+                    <td className="sila-cell-strong">
+                      <SilaDocLink label={row.itoNumber} onOpen={() => setOpenId(row.id)} />
+                    </td>
                     <td>{movementLabel(row.mode)}</td>
                     <td>{row.fromLocationName || "—"}</td>
                     <td>{row.toLocationName || "—"}</td>
@@ -248,16 +250,6 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
                     <td className="smov-num">{formatValue(row.totalValue, row.currency)}</td>
                     <td><span className={movementBadgeClass(row.status)}>{movementLabel(row.status)}</span></td>
                     <td>{row.requestedByName || row.requestedBy}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        onClick={() => setOpenId(row.id)}
-                        aria-label={`Open ${row.itoNumber}`}
-                      >
-                        Open
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>
