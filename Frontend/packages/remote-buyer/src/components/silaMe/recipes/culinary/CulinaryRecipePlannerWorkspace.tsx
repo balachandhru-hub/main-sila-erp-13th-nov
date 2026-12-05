@@ -869,21 +869,18 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   return (
     <div className="cs2-shell" data-testid="culinary-recipe-planner-workspace">
-      <div className="cs2-header">
-        <div>
-          <h2 className="cs2-title">AI Recipe Builder</h2>
-          <p className="cs2-subtitle">
+      {activeDraft ? (
+        <div className="cs2-header cs2-header--compact">
+          <p className="cs2-subtitle" style={{ margin: 0 }}>
             Enter a dish name — SILA Culinary Intelligence prepares ingredients, mapping, stock checks, and costing for chef review.
           </p>
-        </div>
-        <div className="cs2-actions-row">
-          {activeDraft ? (
+          <div className="cs2-actions-row">
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={handleNewRecipe}>
               New Recipe
             </button>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {workspaceMode === "PHASE0_DEMO" ? (
         <>
