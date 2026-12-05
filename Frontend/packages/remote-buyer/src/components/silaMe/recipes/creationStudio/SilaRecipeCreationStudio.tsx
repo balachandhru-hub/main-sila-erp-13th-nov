@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
-  ChevronRight,
   MoreHorizontal,
   Sparkles,
 } from "lucide-react";
@@ -341,29 +340,37 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             <span className="rcs-chip">Rev {draft.revisionNumber}</span>
             <span className="rcs-chip">{draft.draftReference}</span>
           </div>
-          <div className="rcs-header__meta">
-            <span>
-              Type <strong>{payload.header.recipe_type || "STANDARD_RECIPE"}</strong>
-            </span>
-            <span>
-              Cuisine <strong>{payload.header.cuisine || "—"}</strong>
-            </span>
-            <span>
-              Category <strong>{payload.header.category || "—"}</strong>
-            </span>
-            <span>
-              Portions <strong>{payload.header.base_servings}</strong>
-            </span>
-            <span>
-              Kitchen{" "}
-              <strong>
-                {selectedLocations.map((l) => l.locationName).join(", ") || draft.kitchenName || "—"}
-              </strong>
-            </span>
+          <div className="rcs-header__meta-row">
+            <div className="rcs-header__meta">
+              <span>
+                Type <strong>{payload.header.recipe_type || "STANDARD_RECIPE"}</strong>
+              </span>
+              <span>
+                Cuisine <strong>{payload.header.cuisine || "—"}</strong>
+              </span>
+              <span>
+                Category <strong>{payload.header.category || "—"}</strong>
+              </span>
+              <span>
+                Portions <strong>{payload.header.base_servings}</strong>
+              </span>
+              <span>
+                Kitchen{" "}
+                <strong>
+                  {selectedLocations.map((l) => l.locationName).join(", ") || draft.kitchenName || "—"}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`rcs-details-toggle${detailsOpen ? " is-open" : ""}`}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((v) => !v)}
+            >
+              {detailsOpen ? "Hide details" : "Show details"}
+              <ChevronDown size={14} />
+            </button>
           </div>
-          <button type="button" className="rcs-link" onClick={() => setDetailsOpen((v) => !v)}>
-            {detailsOpen ? "Hide details" : "Show details"} {detailsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
         </div>
         <div className="rcs-header__actions">
           {recentDrafts && onOpenRecentDraft && onDeleteRecentDraft ? (
@@ -391,172 +398,177 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
 
       {detailsOpen ? (
         <div className="rcs-details" data-testid="recipe-creation-details">
-          <div className="rcs-form-grid" style={{ marginBottom: 8 }}>
-            <label>
-              Cuisine
-              <input
-                value={payload.header.cuisine}
-                onChange={(e) => onPayloadHeaderChange({ cuisine: e.target.value })}
-              />
-            </label>
-            <label>
-              Category
-              <input
-                value={payload.header.category}
-                onChange={(e) => onPayloadHeaderChange({ category: e.target.value })}
-              />
-            </label>
-            <label>
-              Recipe type
-              <select
-                value={payload.header.recipe_type}
-                onChange={(e) => onPayloadHeaderChange({ recipe_type: e.target.value })}
-              >
-                <option value="STANDARD_RECIPE">Standard Recipe</option>
-                <option value="BATCH_RECIPE">Batch Recipe</option>
-                <option value="SUB_RECIPE">Sub-recipe</option>
-                <option value="BEVERAGE">Beverage / Cocktail</option>
-                <option value="DIRECT_ITEM">Direct Item</option>
-                <option value="COMPOSITE_RECIPE">Composite Recipe</option>
-                <option value="BANQUET_BATCH">Banquet / Buffet Batch</option>
-              </select>
-            </label>
-            <label>
-              Cooking method
-              <input
-                value={payload.header.cooking_method}
-                onChange={(e) => onPayloadHeaderChange({ cooking_method: e.target.value })}
-              />
-            </label>
-            <label>
-              Base portions
-              <input
-                type="number"
-                min={1}
-                value={payload.header.base_servings}
-                onChange={(e) =>
-                  onPayloadHeaderChange({ base_servings: Math.max(1, Number(e.target.value) || 1) })
-                }
-              />
-            </label>
-            <label>
-              Portion size
-              <input
-                type="number"
-                min={0.01}
-                value={payload.header.serving_size}
-                onChange={(e) =>
-                  onPayloadHeaderChange({ serving_size: Math.max(0.01, Number(e.target.value) || 0.01) })
-                }
-              />
-            </label>
-            <label>
-              Portion UOM
-              <input
-                value={payload.header.serving_uom}
-                onChange={(e) => onPayloadHeaderChange({ serving_uom: e.target.value.toUpperCase() })}
-              />
-            </label>
-            <label className="wide">
-              Operational usage
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
-                {OPERATIONAL_USAGE.map((item) => {
-                  const selected = (payload.header.operational_usage ?? []).includes(item.id);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={selected ? "rcs-primary" : "rcs-secondary"}
-                      onClick={() =>
+          <div className="rcs-details__panel">
+            <div className="rcs-form-grid">
+              <label>
+                Cuisine
+                <input
+                  value={payload.header.cuisine}
+                  onChange={(e) => onPayloadHeaderChange({ cuisine: e.target.value })}
+                />
+              </label>
+              <label>
+                Category
+                <input
+                  value={payload.header.category}
+                  onChange={(e) => onPayloadHeaderChange({ category: e.target.value })}
+                />
+              </label>
+              <label>
+                Recipe type
+                <select
+                  value={payload.header.recipe_type}
+                  onChange={(e) => onPayloadHeaderChange({ recipe_type: e.target.value })}
+                >
+                  <option value="STANDARD_RECIPE">Standard Recipe</option>
+                  <option value="BATCH_RECIPE">Batch Recipe</option>
+                  <option value="SUB_RECIPE">Sub-recipe</option>
+                  <option value="BEVERAGE">Beverage / Cocktail</option>
+                  <option value="DIRECT_ITEM">Direct Item</option>
+                  <option value="COMPOSITE_RECIPE">Composite Recipe</option>
+                  <option value="BANQUET_BATCH">Banquet / Buffet Batch</option>
+                </select>
+              </label>
+              <label>
+                Cooking method
+                <input
+                  value={payload.header.cooking_method}
+                  onChange={(e) => onPayloadHeaderChange({ cooking_method: e.target.value })}
+                />
+              </label>
+              <div className="rcs-form-row rcs-form-row--3">
+                <label>
+                  Base portions
+                  <input
+                    type="number"
+                    min={1}
+                    value={payload.header.base_servings}
+                    onChange={(e) =>
+                      onPayloadHeaderChange({ base_servings: Math.max(1, Number(e.target.value) || 1) })
+                    }
+                  />
+                </label>
+                <label>
+                  Portion size
+                  <input
+                    type="number"
+                    min={0.01}
+                    value={payload.header.serving_size}
+                    onChange={(e) =>
+                      onPayloadHeaderChange({ serving_size: Math.max(0.01, Number(e.target.value) || 0.01) })
+                    }
+                  />
+                </label>
+                <label>
+                  Portion UOM
+                  <input
+                    value={payload.header.serving_uom}
+                    onChange={(e) => onPayloadHeaderChange({ serving_uom: e.target.value.toUpperCase() })}
+                  />
+                </label>
+              </div>
+              <label className="wide">
+                Operational usage
+                <div className="rcs-usage-chips" role="group" aria-label="Operational usage">
+                  {OPERATIONAL_USAGE.map((item) => {
+                    const selected = (payload.header.operational_usage ?? []).includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`rcs-usage-chip${selected ? " is-on" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onPayloadHeaderChange({
+                            operational_usage: toggleUsage(payload.header.operational_usage, item.id),
+                          })
+                        }
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </label>
+              {isBatch ? (
+                <>
+                  <label>
+                    Batch / output qty
+                    <input
+                      type="number"
+                      min={0}
+                      value={payload.header.expected_yield_qty ?? payload.header.batch_size ?? ""}
+                      onChange={(e) => {
+                        const value = e.target.value === "" ? null : Number(e.target.value);
                         onPayloadHeaderChange({
-                          operational_usage: toggleUsage(payload.header.operational_usage, item.id),
+                          expected_yield_qty: value,
+                          batch_size: value,
+                        });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Output UOM
+                    <input
+                      value={payload.header.expected_yield_uom || ""}
+                      onChange={(e) => onPayloadHeaderChange({ expected_yield_uom: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                </>
+              ) : null}
+              {isBeverage ? (
+                <>
+                  <label>
+                    Bottle size
+                    <input
+                      type="number"
+                      min={0}
+                      value={payload.header.bottle_size ?? ""}
+                      onChange={(e) =>
+                        onPayloadHeaderChange({
+                          bottle_size: e.target.value === "" ? null : Number(e.target.value),
                         })
                       }
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </label>
-            {isBatch ? (
-              <>
-                <label>
-                  Batch / output qty
-                  <input
-                    type="number"
-                    min={0}
-                    value={payload.header.expected_yield_qty ?? payload.header.batch_size ?? ""}
-                    onChange={(e) => {
-                      const value = e.target.value === "" ? null : Number(e.target.value);
-                      onPayloadHeaderChange({
-                        expected_yield_qty: value,
-                        batch_size: value,
-                      });
-                    }}
-                  />
-                </label>
-                <label>
-                  Output UOM
-                  <input
-                    value={payload.header.expected_yield_uom || ""}
-                    onChange={(e) => onPayloadHeaderChange({ expected_yield_uom: e.target.value.toUpperCase() })}
-                  />
-                </label>
-              </>
-            ) : null}
-            {isBeverage ? (
-              <>
-                <label>
-                  Bottle size
-                  <input
-                    type="number"
-                    min={0}
-                    value={payload.header.bottle_size ?? ""}
-                    onChange={(e) =>
-                      onPayloadHeaderChange({
-                        bottle_size: e.target.value === "" ? null : Number(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Bottle UOM
-                  <input
-                    value={payload.header.bottle_uom || ""}
-                    onChange={(e) => onPayloadHeaderChange({ bottle_uom: e.target.value.toUpperCase() })}
-                  />
-                </label>
-                <label>
-                  Serving measure
-                  <input
-                    type="number"
-                    min={0}
-                    value={payload.header.serving_measure ?? ""}
-                    onChange={(e) =>
-                      onPayloadHeaderChange({
-                        serving_measure: e.target.value === "" ? null : Number(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Serving measure UOM
-                  <input
-                    value={payload.header.serving_measure_uom || ""}
-                    onChange={(e) => onPayloadHeaderChange({ serving_measure_uom: e.target.value.toUpperCase() })}
-                  />
-                </label>
-              </>
-            ) : null}
-            <label className="wide">
-              Description
-              <textarea
-                rows={2}
-                value={payload.header.description}
-                onChange={(e) => onPayloadHeaderChange({ description: e.target.value })}
-              />
-            </label>
+                    />
+                  </label>
+                  <label>
+                    Bottle UOM
+                    <input
+                      value={payload.header.bottle_uom || ""}
+                      onChange={(e) => onPayloadHeaderChange({ bottle_uom: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                  <label>
+                    Serving measure
+                    <input
+                      type="number"
+                      min={0}
+                      value={payload.header.serving_measure ?? ""}
+                      onChange={(e) =>
+                        onPayloadHeaderChange({
+                          serving_measure: e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Serving measure UOM
+                    <input
+                      value={payload.header.serving_measure_uom || ""}
+                      onChange={(e) => onPayloadHeaderChange({ serving_measure_uom: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                </>
+              ) : null}
+              <label className="wide">
+                Description
+                <textarea
+                  rows={3}
+                  value={payload.header.description}
+                  onChange={(e) => onPayloadHeaderChange({ description: e.target.value })}
+                />
+              </label>
+            </div>
           </div>
         </div>
       ) : null}

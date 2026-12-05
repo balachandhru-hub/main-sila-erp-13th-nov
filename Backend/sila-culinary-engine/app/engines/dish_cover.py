@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 import logging
 import os
 import re
 from typing import Any
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +192,39 @@ async def _try_gemini_image(
     return None
 
 
+async def _try_wikipedia_photo(name: str, cuisine: str, category: str) -> tuple[str, str, str] | None:
+    try:
+        from urllib.parse import quote as url_quote
+
+        query = " ".join(part for part in (name, cuisine, category, "dish") if part).strip()
+        api = (
+            "https://en.wikipedia.org/w/api.php?action=query&generator=search"
+            f"&gsrsearch={url_quote(query)}"
+            "&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*"
+        )
+        req = Request(api, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
+        with urlopen(req, timeout=12) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        pages = (payload.get("query") or {}).get("pages") or {}
+        for page in pages.values():
+            thumb = (page.get("thumbnail") or {}).get("source")
+            if not thumb:
+                continue
+            img_req = Request(thumb, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
+            with urlopen(img_req, timeout=12) as img_resp:
+                raw = img_resp.read()
+                mime = img_resp.headers.get_content_type() or "image/jpeg"
+            if len(raw) < 256:
+                continue
+            if not str(mime).startswith("image/"):
+                mime = "image/jpeg"
+            b64 = base64.b64encode(raw).decode("ascii")
+            return f"data:{mime};base64,{b64}", str(mime), "WEB_PHOTO"
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Wikipedia dish photo unavailable: %s", exc)
+    return None
+
+
 async def generate_dish_cover(
     *,
     recipe_name: str,
@@ -209,6 +244,12 @@ async def generate_dish_cover(
         api_key=gemini_key,
         model=gemini_model if isinstance(gemini_model, str) else None,
     )
+    if not generated:
+        generated = await _try_wikipedia_photo(
+            _safe_text(recipe_name, "Recipe"),
+            _safe_text(cuisine, "International"),
+            _safe_text(category, "Main Course"),
+        )
     if generated:
         data_url, mime, source = generated
     else:

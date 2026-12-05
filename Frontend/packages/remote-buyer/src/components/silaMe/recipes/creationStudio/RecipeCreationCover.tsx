@@ -134,7 +134,9 @@ const RecipeCreationCover: React.FC<RecipeCreationCoverProps> = ({
 
 function coverSourceLabel(source: string): string {
   const key = source.toUpperCase();
-  if (key === "AI_GENERATED") return "AI photo";
+  if (key === "AI_GENERATED") return "Gemini photo";
+  if (key === "GOOGLE_SEARCH") return "Google image";
+  if (key === "WEB_PHOTO") return "Web photo";
   if (key === "AI_ILLUSTRATION") return "AI illustration";
   if (key === "UPLOAD") return "Uploaded";
   return source;

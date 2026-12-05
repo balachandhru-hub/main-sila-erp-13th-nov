@@ -1212,7 +1212,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       toastService.success(
         cover.source === "AI_GENERATED"
           ? "Dish picture created with Gemini."
-          : "Illustration applied — Gemini photo unavailable. Check Gemini image access in AI Engine Setup.",
+          : cover.source === "GOOGLE_SEARCH"
+            ? "Dish picture found via Google image search."
+            : cover.source === "WEB_PHOTO"
+              ? "Dish picture found from culinary web sources."
+              : "Illustration applied — Gemini photo unavailable. Check Gemini image model access in AI Engine Setup.",
       );
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Unable to generate dish picture.");
