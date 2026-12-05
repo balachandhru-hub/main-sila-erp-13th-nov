@@ -37,7 +37,11 @@ import {
 import { triggerBlobDownload } from "./culinaryRecipePlannerHelpers";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
 import { CulinaryKpis } from "./CulinaryWorkspaceKit";
+import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
+import "../SilaRecipeStudio.css";
 import "./CulinarySuite.css";
+
+type IngredientViewMode = "cards" | "compact" | "list";
 
 interface CulinaryMaterialIntelligenceWorkspaceProps {
   mode: "materials" | "material-requests";
@@ -166,6 +170,7 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
   };
   const [sortKey, setSortKey] = useState<SortKey>("REF");
   const [groupByStatus, setGroupByStatus] = useState(false);
+  const [ingredientViewMode, setIngredientViewMode] = useState<IngredientViewMode>("cards");
 
   // Interactive scaling inputs (§30)
   const [scaleServings, setScaleServings] = useState<number>(10);
@@ -948,7 +953,7 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
               <div className="cs2-actions-row">
                 {(
                   [
-                    ["table", "Material Mapping Table"],
+                    ["table", "Ingredient Mapping"],
                     ["dashboard", "Intelligence Dashboard"],
                     ["aliases", "Alias Governance"],
                     ["history", "Audit History"],
@@ -1097,154 +1102,128 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
                     />
                     Group by Status
                   </label>
+                  <div className="cs2-ing-view-toggle" role="group" aria-label="Ingredient view mode">
+                    {(
+                      [
+                        ["cards", "Cards"],
+                        ["compact", "Compact"],
+                        ["list", "List"],
+                      ] as [IngredientViewMode, string][]
+                    ).map(([modeKey, label]) => (
+                      <button
+                        key={modeKey}
+                        type="button"
+                        className={ingredientViewMode === modeKey ? "is-active" : undefined}
+                        aria-pressed={ingredientViewMode === modeKey}
+                        onClick={() => setIngredientViewMode(modeKey)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="cs2-table-wrap">
-                <table className="cs2-table">
-                  <thead>
-                    <tr>
-                      <th>Ingredient</th>
-                      <th>Required Qty</th>
-                      <th>Suggested Material &amp; Code</th>
-                      <th>Base / Purchase UOM</th>
-                      <th>Converted &amp; Packs</th>
-                      <th>Available Stock</th>
-                      <th>Price</th>
-                      <th>Method / Score</th>
-                      <th>Status</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredLines.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="cs2-empty-note">
-                          No ingredient rows match the active filter.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredLines.map((line) => (
-                        <tr key={line.ingredientTempRef}>
-                          <td>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                              <Thumbnail url={line.ingredientImageUrl} label={line.originalDescription} />
-                              <div>
-                                <div>
-                                  <strong>{line.originalDescription}</strong>{" "}
-                                  <span className="cs2-empty-note">({line.ingredientTempRef})</span>
-                                </div>
-                                <div className="cs2-empty-note">norm: {line.normalizedDescription}</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <strong>{line.requiredQuantity}</strong> {line.recipeUom}
-                          </td>
-                          <td>
-                            {line.materialCode ? (
-                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                                <Thumbnail
-                                  url={line.materialImageUrl}
-                                  label={line.materialDescription ?? line.materialCode}
-                                />
-                                <div>
-                                  <code>{line.materialCode}</code>
-                                  <div className="cs2-empty-note">{line.materialDescription}</div>
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="cs2-empty-note">— Unmatched —</span>
-                            )}
-                          </td>
-                          <td>
-                            {line.baseUom ? (
-                              <>
-                                <div>{line.baseUom}</div>
-                                {line.purchasingUom && (
-                                  <div className="cs2-empty-note">Order: {line.purchasingUom}</div>
-                                )}
-                              </>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td>
-                            {line.convertedQuantity != null ? (
-                              <>
-                                <div>
-                                  <strong>{line.convertedQuantity}</strong> {line.baseUom}
-                                </div>
-                                {line.indicativeWholePacks != null && (
-                                  <div className="cs2-empty-note">
-                                    ~{line.indicativeWholePacks} pack(s)
-                                    {line.excessAfterPackRounding != null
-                                      ? ` (+${line.excessAfterPackRounding} excess)`
-                                      : ""}
-                                  </div>
-                                )}
-                              </>
-                            ) : (
-                              <span className="cs2-empty-note">
-                                {line.uomCompatible ? "—" : "UOM Conflict"}
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            {line.stockStatus === "UNKNOWN" || line.availableStock == null ? (
-                              <span className="cs2-badge cs2-badge--planned">Unknown</span>
-                            ) : (
-                              <div>
-                                <strong>{line.availableStock}</strong> {line.stockUom}
-                                {(line.indicativeShortage ?? 0) > 0 && (
-                                  <div className="cs2-empty-note" style={{ color: "#b91c1c" }}>
-                                    Short: {line.indicativeShortage} {line.baseUom}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            {!workspace.canViewCost ? (
-                              <span className="cs2-badge cs2-badge--planned">Restricted</span>
-                            ) : line.priceStatus === "MISSING" || line.unitPrice == null ? (
-                              <span className="cs2-badge cs2-badge--warn">Missing</span>
-                            ) : (
-                              <div>
-                                <strong>
-                                  {line.currency} {line.unitPrice.toFixed(2)}
-                                </strong>{" "}
-                                / {line.priceUom}
-                                <div className="cs2-empty-note">{line.priceSource}</div>
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <div>{line.matchMethod}</div>
-                            <div className="cs2-empty-note">
-                              Score: {(line.matchScore * 100).toFixed(0)}%
-                            </div>
-                          </td>
-                          <td>
+              <div
+                className={`cs2-ing-catalog${
+                  ingredientViewMode === "compact"
+                    ? " cs2-ing-catalog--compact"
+                    : ingredientViewMode === "list"
+                      ? " cs2-ing-catalog--list"
+                      : ""
+                }`}
+                data-testid="p1b-ingredient-catalog"
+              >
+                {filteredLines.length === 0 ? (
+                  <div className="cs2-ing-empty">No ingredient rows match the active filter.</div>
+                ) : (
+                  filteredLines.map((line) => {
+                    const coverTitle = line.originalDescription || line.ingredientTempRef;
+                    return (
+                      <article
+                        key={line.ingredientTempRef}
+                        className="cs2-ing-card rstudio-ingredient-card"
+                        data-testid="p1b-ingredient-card"
+                      >
+                        <div className="cs2-ing-card__media">
+                          {line.ingredientImageUrl ? (
+                            <Thumbnail url={line.ingredientImageUrl} label={coverTitle} />
+                          ) : (
+                            <StudioCover
+                              compact
+                              kind={resolveStudioKind(
+                                line.originalDescription,
+                                line.normalizedDescription,
+                                line.recipeUom
+                              )}
+                              title={coverTitle}
+                            />
+                          )}
+                        </div>
+                        <div className="cs2-ing-card__body">
+                          <h3 className="cs2-ing-card__title">{line.originalDescription}</h3>
+                          <p className="cs2-ing-card__sub">
+                            {line.ingredientTempRef}
+                            {line.normalizedDescription ? ` · ${line.normalizedDescription}` : ""}
+                          </p>
+                          <p className="cs2-ing-card__qty">
+                            {line.requiredQuantity} {line.recipeUom}
+                            {line.convertedQuantity != null
+                              ? ` · ${line.convertedQuantity} ${line.baseUom ?? ""}`.trim()
+                              : ""}
+                          </p>
+                          <div className="cs2-ing-card__meta">
                             <span className={`cs2-badge ${statusBadgeClass(line.mappingStatus)}`}>
                               {line.mappingStatus}
                             </span>
-                            {line.isSubstitution && (
-                              <div className="cs2-empty-note">
-                                Sub from <code>{line.substitutedFromMaterialCode}</code>
-                              </div>
+                            {line.materialCode ? (
+                              <span>
+                                <strong>{line.materialCode}</strong>
+                                {line.materialDescription ? ` · ${line.materialDescription}` : ""}
+                              </span>
+                            ) : (
+                              <span>Unmatched material</span>
                             )}
-                          </td>
-                          <td>
-                            <div className="cs2-actions-row">
-                              <button
-                                type="button"
-                                className="sila-btn sila-btn--sm sila-btn--secondary"
-                                onClick={() => openDrawerForLine(line)}
-                              >
-                                Inspect
-                              </button>
-                              {line.materialId && line.mappingStatus !== "CONFIRMED" && line.uomCompatible && line.specificationCompatible && (
+                            <span>
+                              {line.matchMethod || "—"} · {(line.matchScore * 100).toFixed(0)}%
+                            </span>
+                            {line.stockStatus === "UNKNOWN" || line.availableStock == null ? (
+                              <span>Stock unknown</span>
+                            ) : (
+                              <span>
+                                Stock <strong>{line.availableStock}</strong> {line.stockUom}
+                                {(line.indicativeShortage ?? 0) > 0
+                                  ? ` · Short ${line.indicativeShortage}`
+                                  : ""}
+                              </span>
+                            )}
+                            {!workspace.canViewCost ? (
+                              <span>Price restricted</span>
+                            ) : line.priceStatus === "MISSING" || line.unitPrice == null ? (
+                              <span>COST PENDING</span>
+                            ) : (
+                              <span className="rstudio-ingredient-card__cost">
+                                {line.currency} {line.unitPrice.toFixed(2)} / {line.priceUom}
+                              </span>
+                            )}
+                            {line.isSubstitution ? (
+                              <span>
+                                Sub from <code>{line.substitutedFromMaterialCode}</code>
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="cs2-ing-card__actions">
+                            <button
+                              type="button"
+                              className="sila-btn sila-btn--sm sila-btn--secondary"
+                              onClick={() => openDrawerForLine(line)}
+                            >
+                              Inspect
+                            </button>
+                            {line.materialId &&
+                              line.mappingStatus !== "CONFIRMED" &&
+                              line.uomCompatible &&
+                              line.specificationCompatible && (
                                 <button
                                   type="button"
                                   className="sila-btn sila-btn--sm sila-btn--primary"
@@ -1259,13 +1238,12 @@ const CulinaryMaterialIntelligenceWorkspace: React.FC<
                                   Confirm
                                 </button>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })
+                )}
               </div>
             </section>
           )}
