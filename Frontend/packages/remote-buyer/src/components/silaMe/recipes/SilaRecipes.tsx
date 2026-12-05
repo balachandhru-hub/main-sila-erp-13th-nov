@@ -63,6 +63,7 @@ import type { SilaMePermissions } from "../silaMePermissions";
 import SilaRecipeStudio2Workspaces, {
   isCulinaryWorkspaceRoute,
 } from "./culinary/SilaRecipeStudio2Workspaces";
+import { isIntelligenceFocusKind } from "./culinary/culinaryIntelligenceFocus";
 import {
   loadStudioViewMode,
   resolveStudioKind,
@@ -488,6 +489,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
 
   const isOverview = effectiveRoute.kind === "overview";
   const isCulinaryRoute = isCulinaryWorkspaceRoute(effectiveRoute);
+  const isIntelligenceFocus =
+    isCulinaryRoute && isIntelligenceFocusKind(effectiveRoute.kind);
 
   const heroSection = (
     <RspHeader
@@ -577,8 +580,12 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   // --- Culinary Intelligence Workspaces (including default Overview landing screen) ---
   if (isCulinaryRoute) {
     return (
-      <StudioShell className="sila-me srec-page rstudio-page rsp-page rsp-stack">
-        {heroSection}
+      <StudioShell
+        className={`sila-me srec-page rstudio-page rsp-page rsp-stack${
+          isIntelligenceFocus ? " rsp-page--intelligence-focus" : ""
+        }`}
+      >
+        {!isIntelligenceFocus ? heroSection : null}
         <SilaRecipeStudio2Workspaces
           route={effectiveRoute}
           flags={culinaryFlags}
@@ -586,7 +593,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           dashboard={dashboard}
           totalCatalogCount={total}
           permissions={permissions}
-          showOptions={showCulinaryOptions}
+          showOptions={!isIntelligenceFocus && showCulinaryOptions}
           onSelectRecipeRoute={selectCulinaryRoute}
           onNavigateGlobal={onNavigate}
           onOpenRecipeView={(query) => navigate(silaRecipeCatalogPath(query))}

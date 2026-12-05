@@ -882,20 +882,6 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               New Recipe
             </button>
           ) : null}
-          <button
-            type="button"
-            className={`sila-btn sila-btn--sm ${workspaceMode === "PHASE1A" ? "sila-btn--primary" : "sila-btn--secondary"}`}
-            onClick={() => setWorkspaceMode("PHASE1A")}
-          >
-            AI Recipe Builder
-          </button>
-          <button
-            type="button"
-            className="sila-btn sila-btn--sm sila-btn--secondary"
-            onClick={() => onOpenWorkspace("ai-setup")}
-          >
-            AI Setup
-          </button>
         </div>
       </div>
 
