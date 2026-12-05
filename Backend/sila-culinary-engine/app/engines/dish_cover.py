@@ -192,36 +192,178 @@ async def _try_gemini_image(
     return None
 
 
-async def _try_wikipedia_photo(name: str, cuisine: str, category: str) -> tuple[str, str, str] | None:
-    try:
-        from urllib.parse import quote as url_quote
+_STOP = {
+    "a", "an", "the", "of", "and", "or", "with", "for", "to", "in", "on", "by", "from",
+    "dish", "recipe", "food", "style", "plate", "plated", "photo", "image", "file", "jpg", "png",
+}
+_GENERIC = {
+    "curry", "soup", "stew", "salad", "sauce", "rice", "noodles", "pasta", "bread",
+    "grilled", "fried", "baked", "roast", "roasted", "steamed", "boiled",
+    "special", "house", "classic", "signature", "homemade", "fresh",
+}
 
-        query = " ".join(part for part in (name, cuisine, category, "dish") if part).strip()
-        api = (
-            "https://en.wikipedia.org/w/api.php?action=query&generator=search"
-            f"&gsrsearch={url_quote(query)}"
-            "&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*"
-        )
-        req = Request(api, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
-        with urlopen(req, timeout=12) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        pages = (payload.get("query") or {}).get("pages") or {}
-        for page in pages.values():
-            thumb = (page.get("thumbnail") or {}).get("source")
-            if not thumb:
-                continue
-            img_req = Request(thumb, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
-            with urlopen(img_req, timeout=12) as img_resp:
-                raw = img_resp.read()
-                mime = img_resp.headers.get_content_type() or "image/jpeg"
-            if len(raw) < 256:
-                continue
-            if not str(mime).startswith("image/"):
-                mime = "image/jpeg"
-            b64 = base64.b64encode(raw).decode("ascii")
-            return f"data:{mime};base64,{b64}", str(mime), "WEB_PHOTO"
+
+def _significant_dish_tokens(recipe_name: str) -> list[str]:
+    parts = re.split(r"[\s\-/(),]+", recipe_name or "")
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        token = part.strip(" .'\"")
+        key = token.lower()
+        if len(token) < 3 or key in _STOP or key in seen:
+            continue
+        seen.add(key)
+        out.append(token)
+    return out
+
+
+def is_dish_photo_title_relevant(recipe_name: str, candidate_title: str | None) -> bool:
+    """Reject unrelated Wikipedia/Commons hits (e.g. Puttu for Mango Fish Curry)."""
+    if not recipe_name or not candidate_title:
+        return False
+    title = re.sub(r"^(File:|Image:)", "", candidate_title, flags=re.I).strip()
+    title = re.sub(r"\.[a-z0-9]{2,5}$", "", title, flags=re.I)
+    title = title.replace("_", " ").replace("-", " ")
+    tokens = _significant_dish_tokens(recipe_name)
+    if not tokens:
+        return recipe_name.strip().lower() in title.lower()
+    title_l = title.lower()
+    if recipe_name.strip().lower() in title_l:
+        return True
+    distinctive = [t for t in tokens if t.lower() not in _GENERIC]
+    required = distinctive or tokens
+    return all(t.lower() in title_l for t in required)
+
+
+def _score_dish_photo_title(recipe_name: str, candidate_title: str | None) -> int:
+    if not is_dish_photo_title_relevant(recipe_name, candidate_title):
+        return 0
+    title = re.sub(r"^(File:|Image:)", "", candidate_title or "", flags=re.I)
+    title = re.sub(r"\.[a-z0-9]{2,5}$", "", title, flags=re.I)
+    title = title.replace("_", " ").replace("-", " ").strip().lower()
+    recipe = recipe_name.strip().lower()
+    tokens = _significant_dish_tokens(recipe_name)
+    hits = sum(1 for t in tokens if t.lower() in title)
+    phrase_bonus = 0
+    if recipe in title:
+        phrase_bonus = 40
+    elif len(tokens) >= 2 and all(t.lower() in title for t in tokens):
+        title_words = len([w for w in title.split() if w])
+        phrase_bonus = max(0, 24 - max(0, title_words - len(tokens)) * 4)
+    return hits * 10 + phrase_bonus - min(len(title), 60)
+
+
+def _download_image_data_url(url: str) -> tuple[str, str] | None:
+    img_req = Request(url, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
+    with urlopen(img_req, timeout=12) as img_resp:
+        raw = img_resp.read()
+        mime = img_resp.headers.get_content_type() or "image/jpeg"
+    if len(raw) < 256:
+        return None
+    if not str(mime).startswith("image/") or "svg" in str(mime).lower():
+        return None
+    b64 = base64.b64encode(raw).decode("ascii")
+    return f"data:{mime};base64,{b64}", str(mime)
+
+
+async def _try_commons_photo(name: str, cuisine: str) -> tuple[str, str, str] | None:
+    from urllib.parse import quote as url_quote
+
+    queries: list[str] = []
+    for q in (name, f"{name} dish", " ".join(t for t in _significant_dish_tokens(name) if t.lower() not in _GENERIC), f"{name} {cuisine}".strip()):
+        q = (q or "").strip()
+        if len(q) < 2 or q in queries:
+            continue
+        queries.append(q)
+
+    candidates: list[tuple[int, str, str]] = []
+    for query in queries:
+        try:
+            api = (
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+                f"&gsrsearch={url_quote(query)}&gsrnamespace=6&gsrlimit=10"
+                "&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*"
+            )
+            req = Request(api, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
+            with urlopen(req, timeout=12) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            for page in ((payload.get("query") or {}).get("pages") or {}).values():
+                title = page.get("title") or ""
+                score = _score_dish_photo_title(name, title)
+                if score <= 0:
+                    continue
+                info = (page.get("imageinfo") or [{}])[0]
+                url = info.get("thumburl") or info.get("url")
+                mime = str(info.get("mime") or "image/jpeg")
+                if not url or not mime.startswith("image/") or "svg" in mime:
+                    continue
+                if any(c[2] == url for c in candidates):
+                    continue
+                candidates.append((score, title, url))
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Commons dish photo query failed: %s", exc)
+
+    for score, title, url in sorted(candidates, key=lambda c: c[0], reverse=True):
+        downloaded = _download_image_data_url(url)
+        if downloaded:
+            logger.info("Dish photo accepted from Commons '%s' (score %s) for '%s'", title, score, name)
+            return downloaded[0], downloaded[1], "WEB_PHOTO"
+    return None
+
+
+async def _try_wikipedia_photo(name: str, cuisine: str, category: str) -> tuple[str, str, str] | None:
+    commons = await _try_commons_photo(name, cuisine)
+    if commons:
+        return commons
+
+    from urllib.parse import quote as url_quote
+
+    queries: list[str] = []
+    for q in (name, f'"{name}"', f"{name} dish", f"{name} {cuisine}".strip()):
+        q = (q or "").strip()
+        if len(q) < 2 or q in queries:
+            continue
+        queries.append(q)
+    distinctive = [t for t in _significant_dish_tokens(name) if t.lower() not in _GENERIC]
+    if len(distinctive) >= 2:
+        joined = " ".join(distinctive)
+        if joined not in queries:
+            queries.append(joined)
+
+    candidates: list[tuple[int, str, str]] = []
+    try:
+        for query in queries:
+            api = (
+                "https://en.wikipedia.org/w/api.php?action=query&generator=search"
+                f"&gsrsearch={url_quote(query)}"
+                "&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*"
+            )
+            req = Request(api, headers={"User-Agent": "SILA-CulinaryIntelligence/1.0 (recipe-cover)"})
+            with urlopen(req, timeout=12) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            for page in ((payload.get("query") or {}).get("pages") or {}).values():
+                title = page.get("title") or ""
+                score = _score_dish_photo_title(name, title)
+                if score <= 0:
+                    continue
+                thumb = (page.get("thumbnail") or {}).get("source")
+                if not thumb:
+                    continue
+                if any(c[2] == thumb for c in candidates):
+                    continue
+                candidates.append((score, title, thumb))
     except Exception as exc:  # noqa: BLE001
         logger.info("Wikipedia dish photo unavailable: %s", exc)
+        return None
+
+    for score, title, thumb in sorted(candidates, key=lambda c: c[0], reverse=True):
+        try:
+            downloaded = _download_image_data_url(thumb)
+            if downloaded:
+                logger.info("Dish photo accepted from Wikipedia '%s' (score %s) for '%s'", title, score, name)
+                return downloaded[0], downloaded[1], "WEB_PHOTO"
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Wikipedia thumb download failed: %s", exc)
     return None
 
 

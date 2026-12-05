@@ -2008,6 +2008,79 @@ namespace Buyer.Application.Features.Shared
             return null;
         }
 
+        private static readonly HashSet<string> DishPhotoStopWords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "a", "an", "the", "of", "and", "or", "with", "for", "to", "in", "on", "by", "from",
+            "dish", "recipe", "food", "style", "plate", "plated", "photo", "image", "file", "jpg", "png",
+        };
+
+        private static readonly HashSet<string> DishPhotoGenericTokens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "curry", "soup", "stew", "salad", "sauce", "rice", "noodles", "pasta", "bread",
+            "grilled", "fried", "baked", "roast", "roasted", "steamed", "boiled",
+            "special", "house", "classic", "signature", "homemade", "fresh",
+        };
+
+        /// <summary>
+        /// Only accept web photos whose title clearly matches the dish.
+        /// Distinctive tokens (e.g. mango + fish) must all appear — prevents Puttu for Mango Fish Curry.
+        /// </summary>
+        internal static bool IsDishPhotoTitleRelevant(string recipeName, string? candidateTitle)
+        {
+            if (string.IsNullOrWhiteSpace(recipeName) || string.IsNullOrWhiteSpace(candidateTitle)) return false;
+            string title = Regex.Replace(candidateTitle, @"^(File:|Image:)", "", RegexOptions.IgnoreCase).Trim();
+            title = Regex.Replace(title, @"\.[a-z0-9]{2,5}$", "", RegexOptions.IgnoreCase);
+            title = title.Replace('_', ' ').Replace('-', ' ');
+
+            List<string> tokens = SignificantDishTokens(recipeName);
+            if (tokens.Count == 0)
+            {
+                return title.Contains(recipeName.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+
+            string titleLower = title.ToLowerInvariant();
+            if (titleLower.Contains(recipeName.Trim().ToLowerInvariant())) return true;
+
+            List<string> distinctive = tokens
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            List<string> required = distinctive.Count > 0 ? distinctive : tokens;
+            return required.All(t => titleLower.Contains(t.ToLowerInvariant()));
+        }
+
+        private static List<string> SignificantDishTokens(string recipeName)
+        {
+            return recipeName
+                .Split(new[] { ' ', '-', '/', ',', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Trim().Trim('.', '"', '\''))
+                .Where(t => t.Length >= 3 && !DishPhotoStopWords.Contains(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static int ScoreDishPhotoTitle(string recipeName, string? candidateTitle)
+        {
+            if (!IsDishPhotoTitleRelevant(recipeName, candidateTitle)) return 0;
+            string title = Regex.Replace(candidateTitle ?? "", @"^(File:|Image:)", "", RegexOptions.IgnoreCase);
+            title = Regex.Replace(title, @"\.[a-z0-9]{2,5}$", "", RegexOptions.IgnoreCase)
+                .Replace('_', ' ')
+                .Replace('-', ' ')
+                .Trim()
+                .ToLowerInvariant();
+            string recipe = recipeName.Trim().ToLowerInvariant();
+            List<string> tokens = SignificantDishTokens(recipeName);
+            int hits = tokens.Count(t => title.Contains(t.ToLowerInvariant()));
+            int phraseBonus = 0;
+            if (title.Contains(recipe)) phraseBonus = 40;
+            else if (tokens.Count >= 2 && tokens.All(t => title.Contains(t.ToLowerInvariant())))
+            {
+                // Prefer compact titles ("Fish Mango curry") over buffet plates with extra dishes.
+                int titleWords = title.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                phraseBonus = Math.Max(0, 24 - Math.Max(0, titleWords - tokens.Count) * 4);
+            }
+            return hits * 10 + phraseBonus - Math.Min(title.Length, 60);
+        }
+
         private async Task<CulinaryDishCoverDto?> TryFetchGoogleImageSearchAsync(
             string recipeName,
             string? cuisine,
@@ -2028,13 +2101,13 @@ namespace Buyer.Application.Features.Shared
 
             try
             {
-                string query = $"{recipeName} {cuisine} {category} plated food dish photo".Trim();
+                string query = $"\"{recipeName}\" plated food dish photo".Trim();
                 string url =
                     "https://www.googleapis.com/customsearch/v1" +
                     $"?key={Uri.EscapeDataString(apiKey)}" +
                     $"&cx={Uri.EscapeDataString(cx)}" +
                     $"&q={Uri.EscapeDataString(query)}" +
-                    "&searchType=image&imgType=photo&safe=active&num=3";
+                    "&searchType=image&imgType=photo&safe=active&num=6";
                 HttpClient client = _httpClientFactory.CreateClient();
                 using HttpResponseMessage response = await client.GetAsync(url, cancellationToken);
                 string raw = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -2050,13 +2123,24 @@ namespace Buyer.Application.Features.Shared
                     return null;
                 }
 
+                List<(int Score, string Link, string Mime, string Title)> ranked = new();
                 foreach (JsonElement item in items.EnumerateArray())
                 {
                     string? link = item.TryGetProperty("link", out JsonElement linkEl) ? linkEl.GetString() : null;
                     string? mime = item.TryGetProperty("mime", out JsonElement mimeEl) ? mimeEl.GetString() : "image/jpeg";
+                    string title = item.TryGetProperty("title", out JsonElement titleEl) ? titleEl.GetString() ?? "" : "";
+                    string snippet = item.TryGetProperty("snippet", out JsonElement snEl) ? snEl.GetString() ?? "" : "";
                     if (string.IsNullOrWhiteSpace(link)) continue;
+                    string haystack = $"{title} {snippet} {link}";
+                    int score = ScoreDishPhotoTitle(recipeName, haystack);
+                    if (score <= 0) continue;
+                    ranked.Add((score, link, mime ?? "image/jpeg", title));
+                }
+
+                foreach ((int Score, string Link, string Mime, string Title) row in ranked.OrderByDescending(r => r.Score))
+                {
                     CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
-                        link, mime ?? "image/jpeg", "GOOGLE_SEARCH", recipeName, cancellationToken);
+                        row.Link, row.Mime, "GOOGLE_SEARCH", recipeName, cancellationToken);
                     if (downloaded != null) return downloaded;
                 }
             }
@@ -2074,6 +2158,12 @@ namespace Buyer.Application.Features.Shared
             string? category,
             CancellationToken cancellationToken)
         {
+            // Prefer Commons file titles (often "Fish Mango curry.jpg") over Wikipedia article
+            // thumbnails, which frequently mismatch (e.g. Puttu for Mango Fish Curry).
+            CulinaryDishCoverDto? commons = await TryFetchWikimediaCommonsDishPhotoAsync(
+                recipeName, cuisine, cancellationToken);
+            if (commons != null) return commons;
+
             List<string> queries = new();
             void AddQuery(string? q)
             {
@@ -2084,18 +2174,16 @@ namespace Buyer.Application.Features.Shared
             }
 
             AddQuery(recipeName);
+            AddQuery($"\"{recipeName}\"");
             AddQuery($"{recipeName} dish");
-            AddQuery($"{recipeName} food");
             AddQuery(string.Join(" ", new[] { recipeName, cuisine }.Where(s => !string.IsNullOrWhiteSpace(s))));
-            AddQuery(string.Join(" ", new[] { cuisine, category, "dish" }.Where(s => !string.IsNullOrWhiteSpace(s))));
-
-            // Prefer distinctive words from the dish name when the full title has no wiki page
-            // (e.g. "Charcoal Grilled Chicken" → "grilled chicken").
-            string[] tokens = recipeName.Split(new[] { ' ', '-', '/' }, StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length >= 2)
+            // Keep distinctive tokens together — never search cuisine/category alone.
+            List<string> distinctive = SignificantDishTokens(recipeName)
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            if (distinctive.Count >= 2)
             {
-                AddQuery(string.Join(" ", tokens.TakeLast(2)));
-                AddQuery(string.Join(" ", tokens.Where(t => t.Length > 3).TakeLast(3)));
+                AddQuery(string.Join(" ", distinctive));
             }
 
             try
@@ -2107,12 +2195,14 @@ namespace Buyer.Application.Features.Shared
                         "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
                 }
 
+                List<(int Score, string Title, string ThumbUrl)> candidates = new();
+
                 foreach (string query in queries)
                 {
                     string api =
                         "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
                         $"&gsrsearch={Uri.EscapeDataString(query)}" +
-                        "&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+                        "&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
                     using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
                     string raw = await response.Content.ReadAsStringAsync(cancellationToken);
                     if (!response.IsSuccessStatusCode) continue;
@@ -2127,6 +2217,11 @@ namespace Buyer.Application.Features.Shared
 
                     foreach (JsonProperty page in pages.EnumerateObject())
                     {
+                        string pageTitle = page.Value.TryGetProperty("title", out JsonElement titleEl)
+                            ? titleEl.GetString() ?? ""
+                            : "";
+                        int score = ScoreDishPhotoTitle(recipeName, pageTitle);
+                        if (score <= 0) continue;
                         if (!page.Value.TryGetProperty("thumbnail", out JsonElement thumb)
                             || !thumb.TryGetProperty("source", out JsonElement sourceEl))
                         {
@@ -2134,15 +2229,125 @@ namespace Buyer.Application.Features.Shared
                         }
                         string? thumbUrl = sourceEl.GetString();
                         if (string.IsNullOrWhiteSpace(thumbUrl)) continue;
-                        CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
-                            thumbUrl, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
-                        if (downloaded != null) return downloaded;
+                        if (candidates.Any(c => c.ThumbUrl == thumbUrl)) continue;
+                        candidates.Add((score, pageTitle, thumbUrl));
+                    }
+                }
+
+                foreach ((int Score, string Title, string ThumbUrl) row in candidates.OrderByDescending(c => c.Score))
+                {
+                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                        row.ThumbUrl, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
+                    if (downloaded != null)
+                    {
+                        _logger.LogInfo($"Dish photo accepted from Wikipedia '{row.Title}' (score {row.Score}) for '{recipeName}'.");
+                        return downloaded;
                     }
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogInfo($"Wikipedia dish photo unavailable: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryFetchWikimediaCommonsDishPhotoAsync(
+            string recipeName,
+            string? cuisine,
+            CancellationToken cancellationToken)
+        {
+            List<string> queries = new();
+            void AddQuery(string? q)
+            {
+                string cleaned = (q ?? "").Trim();
+                if (cleaned.Length < 2) return;
+                if (queries.Any(x => string.Equals(x, cleaned, StringComparison.OrdinalIgnoreCase))) return;
+                queries.Add(cleaned);
+            }
+
+            AddQuery(recipeName);
+            AddQuery($"{recipeName} dish");
+            List<string> distinctive = SignificantDishTokens(recipeName)
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            if (distinctive.Count >= 2) AddQuery(string.Join(" ", distinctive));
+            if (!string.IsNullOrWhiteSpace(cuisine)) AddQuery($"{recipeName} {cuisine}");
+
+            try
+            {
+                HttpClient client = _httpClientFactory.CreateClient();
+                if (!client.DefaultRequestHeaders.UserAgent.Any())
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(
+                        "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
+                }
+
+                List<(int Score, string Title, string Url)> candidates = new();
+                foreach (string query in queries)
+                {
+                    string api =
+                        "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+                        $"&gsrsearch={Uri.EscapeDataString(query)}" +
+                        "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*";
+                    using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
+                    string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                    if (!response.IsSuccessStatusCode) continue;
+
+                    using JsonDocument doc = JsonDocument.Parse(raw);
+                    if (!doc.RootElement.TryGetProperty("query", out JsonElement queryEl)
+                        || !queryEl.TryGetProperty("pages", out JsonElement pages)
+                        || pages.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    foreach (JsonProperty page in pages.EnumerateObject())
+                    {
+                        string pageTitle = page.Value.TryGetProperty("title", out JsonElement titleEl)
+                            ? titleEl.GetString() ?? ""
+                            : "";
+                        int score = ScoreDishPhotoTitle(recipeName, pageTitle);
+                        if (score <= 0) continue;
+                        if (!page.Value.TryGetProperty("imageinfo", out JsonElement info)
+                            || info.ValueKind != JsonValueKind.Array
+                            || info.GetArrayLength() == 0)
+                        {
+                            continue;
+                        }
+                        JsonElement first = info[0];
+                        string? url = first.TryGetProperty("thumburl", out JsonElement thumbEl)
+                            ? thumbEl.GetString()
+                            : null;
+                        url ??= first.TryGetProperty("url", out JsonElement urlEl) ? urlEl.GetString() : null;
+                        string mime = first.TryGetProperty("mime", out JsonElement mimeEl)
+                            ? mimeEl.GetString() ?? "image/jpeg"
+                            : "image/jpeg";
+                        if (string.IsNullOrWhiteSpace(url)) continue;
+                        if (!mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || mime.Contains("svg"))
+                        {
+                            continue;
+                        }
+                        if (candidates.Any(c => c.Url == url)) continue;
+                        candidates.Add((score, pageTitle, url));
+                    }
+                }
+
+                foreach ((int Score, string Title, string Url) row in candidates.OrderByDescending(c => c.Score))
+                {
+                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                        row.Url, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
+                    if (downloaded != null)
+                    {
+                        _logger.LogInfo($"Dish photo accepted from Commons '{row.Title}' (score {row.Score}) for '{recipeName}'.");
+                        return downloaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInfo($"Wikimedia Commons dish photo unavailable: {ex.Message}");
             }
 
             return null;

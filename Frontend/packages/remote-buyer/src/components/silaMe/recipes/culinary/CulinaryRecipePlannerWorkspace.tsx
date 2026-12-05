@@ -1316,7 +1316,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     });
   }, [activeDraft?.id, payload, persistPayloadCover]);
 
-  // Default dish picture for drafts without a real photo; also upgrade AI illustrations once.
+  // Default dish picture; upgrade illustrations; re-fetch WEB_PHOTO once with relevance filter.
   useEffect(() => {
     if (generating || contextLoading) return;
     if (!activeDraft?.id || !payload) return;
@@ -1327,16 +1327,20 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     const isIllustration =
       source === "AI_ILLUSTRATION" ||
       (Boolean(existing) && (payload.header.cover_image_mime || "").includes("svg"));
-    const needsPhoto = !existing || isIllustration;
+    const isUnverifiedWebPhoto = source === "WEB_PHOTO" || source === "GOOGLE_SEARCH";
+    const needsPhoto = !existing || isIllustration || isUnverifiedWebPhoto;
     if (!needsPhoto) {
       coverAttemptedRef.current.add(activeDraft.id);
       return;
     }
-    if (coverAttemptedRef.current.has(activeDraft.id) && existing && !isIllustration) return;
-    if (coverAttemptedRef.current.has(`upgrade:${activeDraft.id}`) && isIllustration) return;
-    if (coverAttemptedRef.current.has(activeDraft.id) && !existing) return;
-
     const draftId = activeDraft.id;
+    const relevanceKey = `relevance:${draftId}`;
+    const upgradeKey = `upgrade:${draftId}`;
+    if (isUnverifiedWebPhoto && coverAttemptedRef.current.has(relevanceKey)) return;
+    if (isIllustration && coverAttemptedRef.current.has(upgradeKey)) return;
+    if (!existing && coverAttemptedRef.current.has(draftId)) return;
+    if (existing && !isIllustration && !isUnverifiedWebPhoto && coverAttemptedRef.current.has(draftId)) return;
+
     const name = (payload.header.proposed_name || activeDraft.recipeName || "").trim();
     if (!name || name.toLowerCase() === "new recipe") return;
 
@@ -1344,7 +1348,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     const category = payload.header.category;
     const cookingMethod = payload.header.cooking_method;
     const snapshotPayload = payload;
-    const attemptKey = isIllustration ? `upgrade:${draftId}` : draftId;
+    const attemptKey = isUnverifiedWebPhoto ? relevanceKey : isIllustration ? upgradeKey : draftId;
 
     coverAttemptedRef.current.add(attemptKey);
     coverAttemptedRef.current.add(draftId);
@@ -1365,12 +1369,17 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           return;
         }
         const coverSource = (cover.source || "").toUpperCase();
-        // Keep an existing illustration if the refresh still cannot find a real photo.
-        if (
-          isIllustration &&
-          existing &&
-          (coverSource === "AI_ILLUSTRATION" || !coverSource)
-        ) {
+        const isReal =
+          coverSource === "AI_GENERATED" ||
+          coverSource === "GOOGLE_SEARCH" ||
+          coverSource === "WEB_PHOTO" ||
+          coverSource === "UPLOAD";
+        // Keep an existing picture if refresh cannot find a relevant real photo.
+        if (existing && !isReal) {
+          return;
+        }
+        // Relevance re-check for prior web photos: only replace when we got a real photo back.
+        if (isUnverifiedWebPhoto && !isReal) {
           return;
         }
         const nextPayload: CulinaryStructuredRecipePayload = {
@@ -1384,9 +1393,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         };
         await persistPayloadCover(nextPayload, {
           quiet: true,
-          changeSummary: isIllustration
-            ? "Culinary Intelligence upgraded dish picture to a real photo."
-            : "Culinary Intelligence dish picture applied by default.",
+          changeSummary: isUnverifiedWebPhoto
+            ? "Culinary Intelligence replaced dish picture with a relevance-matched photo."
+            : isIllustration
+              ? "Culinary Intelligence upgraded dish picture to a real photo."
+              : "Culinary Intelligence dish picture applied by default.",
         });
       } catch {
         coverAttemptedRef.current.delete(attemptKey);

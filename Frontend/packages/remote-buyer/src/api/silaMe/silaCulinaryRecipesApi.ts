@@ -1,6 +1,11 @@
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
 import { buildCulinaryDishCoverIllustration } from "./culinaryDishCoverIllustration";
+import {
+  isDishPhotoTitleRelevant,
+  scoreDishPhotoTitle,
+  significantDishTokens,
+} from "../../components/silaMe/recipes/creationStudio/dishPhotoRelevance";
 
 const BASE = "/api/v1/buyer/sila/culinary-recipes";
 
@@ -545,56 +550,113 @@ const isRealDishPhotoSource = (source: string | null | undefined): boolean => {
   return key === "AI_GENERATED" || key === "GOOGLE_SEARCH" || key === "WEB_PHOTO" || key === "UPLOAD";
 };
 
-/** Browser-side Wikimedia photo when the buyer API still returns an illustration. */
+const dishPhotoSearchQueries = (recipeName: string, cuisine?: string | null): string[] => {
+  const distinctive = significantDishTokens(recipeName).filter(
+    (t) => !["curry", "soup", "stew", "salad", "sauce", "rice", "grilled", "fried", "baked"].includes(t.toLowerCase()),
+  );
+  return [
+    recipeName,
+    `${recipeName} dish`,
+    [recipeName, cuisine].filter(Boolean).join(" "),
+    distinctive.length >= 2 ? distinctive.join(" ") : "",
+  ].filter((q, idx, arr) => q.trim().length > 2 && arr.indexOf(q) === idx);
+};
+
+const blobToDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
+
+/** Browser-side Wikimedia/Commons photo — title must match the dish before accept. */
 const tryFetchWikimediaDishPhoto = async (req: {
   recipeName: string;
   cuisine?: string | null;
   category?: string | null;
 }): Promise<CulinaryDishCover | null> => {
-  const queries = [
-    req.recipeName,
-    `${req.recipeName} dish`,
-    [req.recipeName, req.cuisine].filter(Boolean).join(" "),
-    req.recipeName.split(/\s+/).filter((t) => t.length > 3).slice(-2).join(" "),
-  ].filter((q, idx, arr) => q.trim().length > 2 && arr.indexOf(q) === idx);
+  const queries = dishPhotoSearchQueries(req.recipeName, req.cuisine);
+  type Candidate = { score: number; title: string; url: string };
+  const candidates: Candidate[] = [];
+
+  for (const query of queries) {
+    try {
+      const commonsApi =
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+        `&gsrsearch=${encodeURIComponent(query)}` +
+        "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*";
+      const commonsRes = await fetch(commonsApi);
+      if (commonsRes.ok) {
+        const json = (await commonsRes.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; mime?: string }> }
+            >;
+          };
+        };
+        for (const page of Object.values(json.query?.pages || {})) {
+          const title = page.title || "";
+          const score = scoreDishPhotoTitle(req.recipeName, title);
+          if (score <= 0) continue;
+          const info = page.imageinfo?.[0];
+          const url = info?.thumburl || info?.url;
+          const mime = info?.mime || "image/jpeg";
+          if (!url || !mime.startsWith("image/") || mime.includes("svg")) continue;
+          if (candidates.some((c) => c.url === url)) continue;
+          candidates.push({ score, title, url });
+        }
+      }
+    } catch {
+      // try Wikipedia
+    }
+  }
 
   for (const query of queries) {
     try {
       const api =
         "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
         `&gsrsearch=${encodeURIComponent(query)}` +
-        "&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+        "&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
       const res = await fetch(api);
       if (!res.ok) continue;
       const json = (await res.json()) as {
-        query?: { pages?: Record<string, { thumbnail?: { source?: string } }> };
+        query?: { pages?: Record<string, { title?: string; thumbnail?: { source?: string } }> };
       };
-      const pages = Object.values(json.query?.pages || {});
-      for (const page of pages) {
+      for (const page of Object.values(json.query?.pages || {})) {
+        const title = page.title || "";
+        if (!isDishPhotoTitleRelevant(req.recipeName, title)) continue;
+        const score = scoreDishPhotoTitle(req.recipeName, title);
         const thumbUrl = page.thumbnail?.source;
-        if (!thumbUrl) continue;
-        const imgRes = await fetch(thumbUrl);
-        if (!imgRes.ok) continue;
-        const blob = await imgRes.blob();
-        if (blob.size < 256 || blob.size > 5_000_000) continue;
-        const mime = blob.type || "image/jpeg";
-        if (!mime.startsWith("image/") || mime.includes("svg")) continue;
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ""));
-          reader.onerror = () => reject(new Error("read failed"));
-          reader.readAsDataURL(blob);
-        });
-        if (!dataUrl.startsWith("data:image/")) continue;
-        return {
-          dataUrl,
-          mimeType: mime,
-          source: "WEB_PHOTO",
-          recipeName: req.recipeName,
-        };
+        if (!thumbUrl || score <= 0) continue;
+        if (candidates.some((c) => c.url === thumbUrl)) continue;
+        candidates.push({ score, title, url: thumbUrl });
       }
     } catch {
       // try next query
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  for (const candidate of candidates) {
+    try {
+      const imgRes = await fetch(candidate.url);
+      if (!imgRes.ok) continue;
+      const blob = await imgRes.blob();
+      if (blob.size < 256 || blob.size > 5_000_000) continue;
+      const mime = blob.type || "image/jpeg";
+      if (!mime.startsWith("image/") || mime.includes("svg")) continue;
+      const dataUrl = await blobToDataUrl(blob);
+      if (!dataUrl.startsWith("data:image/")) continue;
+      return {
+        dataUrl,
+        mimeType: mime,
+        source: "WEB_PHOTO",
+        recipeName: req.recipeName,
+      };
+    } catch {
+      // try next candidate
     }
   }
   return null;
