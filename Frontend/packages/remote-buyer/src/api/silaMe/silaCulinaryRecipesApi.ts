@@ -1,5 +1,11 @@
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
+import { buildCulinaryDishCoverIllustration } from "./culinaryDishCoverIllustration";
+import {
+  isDishPhotoTitleRelevant,
+  scoreDishPhotoTitle,
+  significantDishTokens,
+} from "../../components/silaMe/recipes/creationStudio/dishPhotoRelevance";
 
 const BASE = "/api/v1/buyer/sila/culinary-recipes";
 
@@ -61,6 +67,15 @@ export interface CulinaryPlannerContext {
   availableStock: CulinaryAvailableStockItem[];
 }
 
+export interface CulinaryOutletAssignment {
+  location_id: string;
+  outlet_id?: string | null;
+  label?: string | null;
+  menu_price?: number | null;
+  pos_code?: string | null;
+  target_food_cost_percent?: number | null;
+}
+
 export interface CulinaryRecipeHeader {
   proposed_name: string;
   description: string;
@@ -85,11 +100,48 @@ export interface CulinaryRecipeHeader {
   shelf_life_suggestion: string;
   chef_verification_required: boolean;
   nutrition_status: string;
+  /** Per-portion macros for dish tags (AI estimate or chef-entered). */
+  calories_kcal?: number | null;
+  protein_g?: number | null;
+  carbs_g?: number | null;
+  fat_g?: number | null;
+  fiber_g?: number | null;
+  nutrition_benefits?: string | null;
   /** Optional menu / POS commercial fields persisted on the draft payload. */
   menu_price?: number | null;
   pos_code?: string | null;
   target_food_cost_percent?: number | null;
   location_ids?: string[] | null;
+  /** Per-outlet POS code and selling price assignments. */
+  outlet_assignments?: CulinaryOutletAssignment[] | null;
+  /** Operational usage contexts — separate from structural recipe_type. */
+  operational_usage?: string[] | null;
+  guest_count?: number | null;
+  participation_percent?: number | null;
+  servings_per_participant?: number | null;
+  production_buffer_percent?: number | null;
+  bottle_size?: number | null;
+  bottle_uom?: string | null;
+  serving_measure?: number | null;
+  serving_measure_uom?: string | null;
+  /** Data URL for Creation Studio cover (upload or Culinary Intelligence). */
+  cover_image_data_url?: string | null;
+  cover_image_mime?: string | null;
+  /** UPLOAD | AI_GENERATED | AI_ILLUSTRATION */
+  cover_image_source?: string | null;
+}
+
+export interface CulinaryCreateManualDraftRequest {
+  recipeName?: string;
+  recipeType?: string;
+  servings?: number;
+  servingSize?: number;
+  servingUom?: string;
+  cuisine?: string;
+  category?: string;
+  locationId?: string | null;
+  locationIds?: string[];
+  operationalUsage?: string[];
 }
 
 export interface CulinaryIngredientLine {
@@ -486,6 +538,179 @@ export const prepareCulinaryDishImage = async (
   }
 };
 
+export interface CulinaryDishCover {
+  dataUrl: string;
+  mimeType: string;
+  source: string;
+  recipeName: string;
+}
+
+const isRealDishPhotoSource = (source: string | null | undefined): boolean => {
+  const key = (source || "").trim().toUpperCase();
+  return key === "AI_GENERATED" || key === "GOOGLE_SEARCH" || key === "WEB_PHOTO" || key === "UPLOAD";
+};
+
+const dishPhotoSearchQueries = (recipeName: string, cuisine?: string | null): string[] => {
+  const distinctive = significantDishTokens(recipeName).filter(
+    (t) => !["curry", "soup", "stew", "salad", "sauce", "rice", "grilled", "fried", "baked"].includes(t.toLowerCase()),
+  );
+  return [
+    recipeName,
+    `${recipeName} dish`,
+    [recipeName, cuisine].filter(Boolean).join(" "),
+    distinctive.length >= 2 ? distinctive.join(" ") : "",
+  ].filter((q, idx, arr) => q.trim().length > 2 && arr.indexOf(q) === idx);
+};
+
+const blobToDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
+
+/** Browser-side Wikimedia/Commons photo — title must match the dish before accept. */
+const tryFetchWikimediaDishPhoto = async (req: {
+  recipeName: string;
+  cuisine?: string | null;
+  category?: string | null;
+}): Promise<CulinaryDishCover | null> => {
+  const queries = dishPhotoSearchQueries(req.recipeName, req.cuisine);
+  type Candidate = { score: number; title: string; url: string };
+  const candidates: Candidate[] = [];
+
+  for (const query of queries) {
+    try {
+      const commonsApi =
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+        `&gsrsearch=${encodeURIComponent(query)}` +
+        "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*";
+      const commonsRes = await fetch(commonsApi);
+      if (commonsRes.ok) {
+        const json = (await commonsRes.json()) as {
+          query?: {
+            pages?: Record<
+              string,
+              { title?: string; imageinfo?: Array<{ thumburl?: string; url?: string; mime?: string }> }
+            >;
+          };
+        };
+        for (const page of Object.values(json.query?.pages || {})) {
+          const title = page.title || "";
+          const score = scoreDishPhotoTitle(req.recipeName, title);
+          if (score <= 0) continue;
+          const info = page.imageinfo?.[0];
+          const url = info?.thumburl || info?.url;
+          const mime = info?.mime || "image/jpeg";
+          if (!url || !mime.startsWith("image/") || mime.includes("svg")) continue;
+          if (candidates.some((c) => c.url === url)) continue;
+          candidates.push({ score, title, url });
+        }
+      }
+    } catch {
+      // try Wikipedia
+    }
+  }
+
+  for (const query of queries) {
+    try {
+      const api =
+        "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
+        `&gsrsearch=${encodeURIComponent(query)}` +
+        "&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+      const res = await fetch(api);
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        query?: { pages?: Record<string, { title?: string; thumbnail?: { source?: string } }> };
+      };
+      for (const page of Object.values(json.query?.pages || {})) {
+        const title = page.title || "";
+        if (!isDishPhotoTitleRelevant(req.recipeName, title)) continue;
+        const score = scoreDishPhotoTitle(req.recipeName, title);
+        const thumbUrl = page.thumbnail?.source;
+        if (!thumbUrl || score <= 0) continue;
+        if (candidates.some((c) => c.url === thumbUrl)) continue;
+        candidates.push({ score, title, url: thumbUrl });
+      }
+    } catch {
+      // try next query
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  for (const candidate of candidates) {
+    try {
+      const imgRes = await fetch(candidate.url);
+      if (!imgRes.ok) continue;
+      const blob = await imgRes.blob();
+      if (blob.size < 256 || blob.size > 5_000_000) continue;
+      const mime = blob.type || "image/jpeg";
+      if (!mime.startsWith("image/") || mime.includes("svg")) continue;
+      const dataUrl = await blobToDataUrl(blob);
+      if (!dataUrl.startsWith("data:image/")) continue;
+      return {
+        dataUrl,
+        mimeType: mime,
+        source: "WEB_PHOTO",
+        recipeName: req.recipeName,
+      };
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+};
+
+export const generateCulinaryDishCover = async (req: {
+  recipeName: string;
+  cuisine?: string | null;
+  category?: string | null;
+  cookingMethod?: string | null;
+  preferredProvider?: string | null;
+}): Promise<CulinaryDishCover> => {
+  const localFallback = (): CulinaryDishCover => {
+    const illustration = buildCulinaryDishCoverIllustration({
+      recipeName: req.recipeName,
+      cuisine: req.cuisine,
+      category: req.category,
+    });
+    return {
+      dataUrl: illustration.dataUrl,
+      mimeType: illustration.mimeType,
+      source: illustration.source,
+      recipeName: illustration.recipeName,
+    };
+  };
+
+  try {
+    const res = await axiosInstance.post<Record<string, string>>(`${BASE}/generate-dish-cover`, {
+      recipeName: req.recipeName,
+      cuisine: req.cuisine ?? null,
+      category: req.category ?? null,
+      cookingMethod: req.cookingMethod ?? null,
+      preferredProvider: req.preferredProvider ?? null,
+    }, { timeout: 90000 });
+    const raw = (res.data || {}) as Record<string, string>;
+    const dataUrl = raw.dataUrl || raw.data_url || raw.DataUrl || "";
+    const source = raw.source || raw.Source || "AI_ILLUSTRATION";
+    if (dataUrl && isRealDishPhotoSource(source)) {
+      return {
+        dataUrl,
+        mimeType: raw.mimeType || raw.mime_type || raw.MimeType || "image/png",
+        source,
+        recipeName: raw.recipeName || raw.recipe_name || raw.RecipeName || req.recipeName,
+      };
+    }
+  } catch {
+    // Fall through to Wikimedia / illustration.
+  }
+
+  const wiki = await tryFetchWikimediaDishPhoto(req);
+  if (wiki) return wiki;
+  return localFallback();
+};
+
 export const cancelCulinaryGeneration = async (generationReference: string): Promise<void> => {
   try {
     await axiosInstance.post(`${BASE}/cancel-generation/${encodeURIComponent(generationReference)}`);
@@ -519,6 +744,29 @@ export const getCulinaryRecipeDraft = async (
     return res.data;
   } catch (err) {
     throw new Error(await readError(err, "Unable to load recipe draft."));
+  }
+};
+
+/** Create an empty editable culinary draft without calling external AI (manual Create Recipe). */
+export const createCulinaryManualRecipeDraft = async (
+  request: CulinaryCreateManualDraftRequest = {}
+): Promise<CulinaryRecipeDraftDetail> => {
+  try {
+    const res = await axiosInstance.post<CulinaryRecipeDraftDetail>(`${BASE}/drafts/manual`, {
+      recipeName: request.recipeName ?? "New Recipe",
+      recipeType: request.recipeType ?? "STANDARD_RECIPE",
+      servings: request.servings ?? 10,
+      servingSize: request.servingSize ?? 180,
+      servingUom: request.servingUom ?? "G",
+      cuisine: request.cuisine ?? "",
+      category: request.category ?? "",
+      locationId: request.locationId ?? null,
+      locationIds: request.locationIds ?? [],
+      operationalUsage: request.operationalUsage ?? [],
+    });
+    return res.data;
+  } catch (err) {
+    throw new Error(await readError(err, "Unable to create manual recipe draft."));
   }
 };
 
@@ -574,6 +822,14 @@ export const cancelCulinaryRecipeDraft = async (
     return res.data;
   } catch (err) {
     throw new Error(await readError(err, "Failed to cancel recipe draft."));
+  }
+};
+
+export const deleteCulinaryRecipeDraft = async (draftId: string): Promise<void> => {
+  try {
+    await axiosInstance.delete(`${BASE}/drafts/${draftId}`);
+  } catch (err) {
+    throw new Error(await readError(err, "Failed to delete recipe draft."));
   }
 };
 

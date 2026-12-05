@@ -95,6 +95,18 @@ namespace Buyer.Domain.Dtos
         public bool ChefVerificationRequired { get; set; } = true;
         [JsonPropertyName("nutrition_status")]
         public string NutritionStatus { get; set; } = "UNAVAILABLE_OR_UNVERIFIED";
+        [JsonPropertyName("calories_kcal")]
+        public decimal? CaloriesKcal { get; set; }
+        [JsonPropertyName("protein_g")]
+        public decimal? ProteinG { get; set; }
+        [JsonPropertyName("carbs_g")]
+        public decimal? CarbsG { get; set; }
+        [JsonPropertyName("fat_g")]
+        public decimal? FatG { get; set; }
+        [JsonPropertyName("fiber_g")]
+        public decimal? FiberG { get; set; }
+        [JsonPropertyName("nutrition_benefits")]
+        public string? NutritionBenefits { get; set; }
         [JsonPropertyName("menu_price")]
         public decimal? MenuPrice { get; set; }
         [JsonPropertyName("pos_code")]
@@ -103,6 +115,49 @@ namespace Buyer.Domain.Dtos
         public decimal? TargetFoodCostPercent { get; set; }
         [JsonPropertyName("location_ids")]
         public List<string>? LocationIds { get; set; }
+        [JsonPropertyName("outlet_assignments")]
+        public List<CulinaryOutletAssignmentDto>? OutletAssignments { get; set; }
+        /// <summary>Operational usage contexts (A_LA_CARTE, BUFFET, BANQUET, etc.). Separate from recipe_type structure.</summary>
+        [JsonPropertyName("operational_usage")]
+        public List<string>? OperationalUsage { get; set; }
+        [JsonPropertyName("guest_count")]
+        public decimal? GuestCount { get; set; }
+        [JsonPropertyName("participation_percent")]
+        public decimal? ParticipationPercent { get; set; }
+        [JsonPropertyName("servings_per_participant")]
+        public decimal? ServingsPerParticipant { get; set; }
+        [JsonPropertyName("production_buffer_percent")]
+        public decimal? ProductionBufferPercent { get; set; }
+        [JsonPropertyName("bottle_size")]
+        public decimal? BottleSize { get; set; }
+        [JsonPropertyName("bottle_uom")]
+        public string? BottleUom { get; set; }
+        [JsonPropertyName("serving_measure")]
+        public decimal? ServingMeasure { get; set; }
+        [JsonPropertyName("serving_measure_uom")]
+        public string? ServingMeasureUom { get; set; }
+        /// <summary>Data URL or https URL for the recipe cover shown in Creation Studio.</summary>
+        [JsonPropertyName("cover_image_data_url")]
+        public string? CoverImageDataUrl { get; set; }
+        [JsonPropertyName("cover_image_mime")]
+        public string? CoverImageMime { get; set; }
+        /// <summary>UPLOAD | AI_GENERATED | AI_ILLUSTRATION</summary>
+        [JsonPropertyName("cover_image_source")]
+        public string? CoverImageSource { get; set; }
+    }
+
+    public class CulinaryCreateManualDraftRequestDto
+    {
+        public string RecipeName { get; set; } = "New Recipe";
+        public string RecipeType { get; set; } = "STANDARD_RECIPE";
+        public decimal Servings { get; set; } = 10m;
+        public decimal ServingSize { get; set; } = 180m;
+        public string ServingUom { get; set; } = "G";
+        public string Cuisine { get; set; } = "";
+        public string Category { get; set; } = "";
+        public Guid? LocationId { get; set; }
+        public List<Guid> LocationIds { get; set; } = new();
+        public List<string>? OperationalUsage { get; set; }
     }
 
     public class CulinaryIngredientLineDto
@@ -503,5 +558,42 @@ namespace Buyer.Domain.Dtos
         public int Width { get; set; }
         [JsonPropertyName("height")]
         public int Height { get; set; }
+    }
+
+    public class CulinaryGenerateDishCoverRequestDto
+    {
+        public string RecipeName { get; set; } = "Recipe";
+        public string? Cuisine { get; set; }
+        public string? Category { get; set; }
+        public string? CookingMethod { get; set; }
+        public string? PreferredProvider { get; set; }
+    }
+
+    public class CulinaryOutletAssignmentDto
+    {
+        [JsonPropertyName("location_id")]
+        public string LocationId { get; set; } = string.Empty;
+        [JsonPropertyName("outlet_id")]
+        public string? OutletId { get; set; }
+        [JsonPropertyName("label")]
+        public string? Label { get; set; }
+        [JsonPropertyName("menu_price")]
+        public decimal? MenuPrice { get; set; }
+        [JsonPropertyName("pos_code")]
+        public string? PosCode { get; set; }
+        [JsonPropertyName("target_food_cost_percent")]
+        public decimal? TargetFoodCostPercent { get; set; }
+    }
+
+    public class CulinaryDishCoverDto
+    {
+        [JsonPropertyName("data_url")]
+        public string DataUrl { get; set; } = string.Empty;
+        [JsonPropertyName("mime_type")]
+        public string MimeType { get; set; } = string.Empty;
+        [JsonPropertyName("source")]
+        public string Source { get; set; } = "AI_ILLUSTRATION";
+        [JsonPropertyName("recipe_name")]
+        public string RecipeName { get; set; } = string.Empty;
     }
 }

@@ -39,6 +39,15 @@ ProvenanceKind = Literal["AI_GENERATED", "CHEF_EDITED", "LOCKED"]
 ProviderKind = Literal["LOCAL", "GEMINI", "CLAUDE"]
 
 
+class OutletAssignmentContract(BaseModel):
+    location_id: str = Field(min_length=1, max_length=80)
+    outlet_id: str | None = Field(default=None, max_length=80)
+    label: str | None = Field(default=None, max_length=200)
+    menu_price: Decimal | None = None
+    pos_code: str | None = Field(default=None, max_length=80)
+    target_food_cost_percent: Decimal | None = None
+
+
 class RecipeHeaderContract(BaseModel):
     proposed_name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
@@ -63,6 +72,31 @@ class RecipeHeaderContract(BaseModel):
     shelf_life_suggestion: str = Field(default="Requires chef & food safety verification", max_length=300)
     chef_verification_required: bool = True
     nutrition_status: str = "UNAVAILABLE_OR_UNVERIFIED"
+    calories_kcal: Decimal | None = None
+    protein_g: Decimal | None = None
+    carbs_g: Decimal | None = None
+    fat_g: Decimal | None = None
+    fiber_g: Decimal | None = None
+    nutrition_benefits: str | None = Field(default=None, max_length=2000)
+    # Creation Studio / POS fields (must survive /v1/recipes/validate round-trips).
+    menu_price: Decimal | None = None
+    pos_code: str | None = Field(default=None, max_length=80)
+    target_food_cost_percent: Decimal | None = None
+    location_ids: list[str] | None = None
+    outlet_assignments: list[OutletAssignmentContract] | None = None
+    operational_usage: list[str] | None = None
+    guest_count: Decimal | None = None
+    participation_percent: Decimal | None = None
+    servings_per_participant: Decimal | None = None
+    production_buffer_percent: Decimal | None = None
+    bottle_size: Decimal | None = None
+    bottle_uom: str | None = Field(default=None, max_length=20)
+    serving_measure: Decimal | None = None
+    serving_measure_uom: str | None = Field(default=None, max_length=20)
+    # Dish cover (Gemini photo / upload / illustration) — data URLs can be multi-MB.
+    cover_image_data_url: str | None = Field(default=None, max_length=12_000_000)
+    cover_image_mime: str | None = Field(default=None, max_length=80)
+    cover_image_source: str | None = Field(default=None, max_length=40)
 
 
 class IngredientLineContract(BaseModel):

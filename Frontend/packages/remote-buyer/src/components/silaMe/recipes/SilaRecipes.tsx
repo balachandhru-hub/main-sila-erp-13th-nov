@@ -52,6 +52,8 @@ import {
   silaRecipeLegacyUploadPath,
   silaRecipeNewPath,
   silaRecipeOverviewPath,
+  resolveSilaRecipeBackPath,
+  withSilaRecipeReturnTo,
   type CulinaryWorkspaceKind,
 } from "./silaRecipeRoutes";
 import {
@@ -63,6 +65,7 @@ import type { SilaMePermissions } from "../silaMePermissions";
 import SilaRecipeStudio2Workspaces, {
   isCulinaryWorkspaceRoute,
 } from "./culinary/SilaRecipeStudio2Workspaces";
+import RecipeCreationStudioEntry from "./creationStudio/RecipeCreationStudioEntry";
 import { isIntelligenceFocusKind } from "./culinary/culinaryIntelligenceFocus";
 import {
   loadStudioViewMode,
@@ -124,7 +127,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   permissions,
   onNavigate,
 }) => {
-  const { pathname, search: locationSearch, key: locationKey } = useLocation();
+  const location = useLocation();
+  const { pathname, search: locationSearch, key: locationKey, state: locationState } = location;
   const navigate = useNavigate();
   const route = useMemo(() => parseSilaRecipePath(pathname), [pathname]);
 
@@ -257,6 +261,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
 
   const goOverview = () => navigate(silaRecipeOverviewPath());
   const goCatalog = () => navigate(silaRecipeCatalogPath());
+  const goRecipeBack = (fallback: string = silaRecipeCatalogPath()) => {
+    navigate(resolveSilaRecipeBackPath(pathname, locationState, fallback));
+  };
   const clearRecipeFilters = () => {
     setStatus("");
     setFamilyId("");
@@ -292,7 +299,11 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     if (route.kind !== "list" || locationSearch) navigate(silaRecipeCatalogPath(), { replace: route.kind === "list" });
   };
   const toggleOverview = () => (route.kind === "overview" ? goCatalog() : goOverview());
-  const goDetail = (recipeId: string) => navigate(silaRecipeDetailPath(recipeId));
+  const recipeReturnState = () =>
+    withSilaRecipeReturnTo(pathname, locationSearch, locationState);
+
+  const goDetail = (recipeId: string) =>
+    navigate(silaRecipeDetailPath(recipeId), { state: recipeReturnState() });
   const goNew = () => {
     if (!canManage) {
       toastService.error("You do not have permission to create or edit recipes.");
@@ -302,7 +313,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       setNewShellEpoch((epoch) => epoch + 1);
       return;
     }
-    navigate(silaRecipeNewPath(), { replace: false });
+    navigate(silaRecipeNewPath(), { replace: false, state: recipeReturnState() });
   };
   const goEdit = (recipeId: string) => {
     if (!canManage) {
@@ -314,7 +325,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       toastService.error("Cannot open Edit: recipe id is missing.");
       return;
     }
-    navigate(silaRecipeEditPath(id));
+    navigate(silaRecipeEditPath(id), { state: recipeReturnState() });
   };
 
   const cloneRecipeRow = async (row: SilaRecipeListItem) => {
@@ -381,9 +392,10 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     } else if (target === "list") {
       goCatalog();
     } else if (target === "legacy-upload") {
-      navigate(silaRecipeLegacyUploadPath());
+      navigate(silaRecipeLegacyUploadPath(), { state: recipeReturnState() });
     } else {
-      navigate(silaRecipeCulinaryPath(target));
+      // Preserve return path when hopping between Culinary Intelligence focus tabs.
+      navigate(silaRecipeCulinaryPath(target), { state: recipeReturnState() });
     }
   };
 
@@ -417,7 +429,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     );
   }
 
-  // --- New Recipe: Recipe Studio workspace ---
+  // --- New Recipe: opens the same Recipe Creation Studio as AI Recipe Builder (empty manual draft) ---
   if (effectiveRoute.kind === "new") {
     if (!canManage) {
       return withPrototypeSkin(
@@ -436,12 +448,16 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       );
     }
     return withPrototypeSkin(
-      <SilaRecipeWorkspaceShell
-        key={`new-recipe-shell-${locationKey}-${newShellEpoch}`}
-        mode="new"
-        onBackToCatalog={goCatalog}
-        onDraftSaved={goDetail}
-      />
+      <StudioShell
+        className="sila-me srec-page rstudio-page rsp-page rsp-stack rsp-page--intelligence-focus"
+        data-testid="recipe-creation-studio-entry"
+      >
+        <RecipeCreationStudioEntry
+          shellKey={`new-recipe-studio-${locationKey}-${newShellEpoch}`}
+          onOpenWorkspace={selectCulinaryRoute}
+          onExit={goCatalog}
+        />
+      </StudioShell>
     );
   }
 
@@ -468,7 +484,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         key={`edit-recipe-shell-${locationKey}-${effectiveRoute.recipeId}`}
         mode="edit"
         recipeId={effectiveRoute.recipeId}
-        onBackToCatalog={goCatalog}
+        onBackToCatalog={() => goRecipeBack(silaRecipeCatalogPath())}
       />
     );
   }
@@ -479,7 +495,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       <SilaRecipeDetailView
         recipeId={effectiveRoute.recipeId}
         canManage={canManage}
-        onBack={goCatalog}
+        onBack={() => goRecipeBack(silaRecipeCatalogPath())}
         onEdit={(recipe) => goEdit(recipe.id)}
         onChanged={load}
         onOpenCreated={(id) => goEdit(id)}

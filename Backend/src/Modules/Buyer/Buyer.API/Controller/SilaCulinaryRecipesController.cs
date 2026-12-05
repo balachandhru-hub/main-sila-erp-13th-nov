@@ -124,6 +124,19 @@ namespace Buyer.API.Controllers
         }
 
         [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-recipes/generate-dish-cover")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("GenerateCulinaryDishCover")]
+        [SwaggerResponse(200, type: typeof(CulinaryDishCoverDto))]
+        public async Task<IActionResult> GenerateDishCover(
+            [FromBody] CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken)
+        {
+            CulinaryDishCoverDto result = await _service.GenerateDishCoverAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), request, cancellationToken);
+            return Ok(result);
+        }
+
+        [HttpPost]
         [Route("api/v1/buyer/sila/culinary-recipes/cancel-generation/{generationReference}")]
         [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
         [SwaggerOperation("CancelCulinaryGeneration")]
@@ -131,6 +144,20 @@ namespace Buyer.API.Controllers
         {
             await _service.CancelGenerationAsync(GetOrganizationId(), GetUserId(), generationReference, cancellationToken);
             return Ok(new { cancelled = true, generationReference });
+        }
+
+        [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-recipes/drafts/manual")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("CreateManualCulinaryRecipeDraft")]
+        [SwaggerResponse(200, type: typeof(CulinaryRecipeDraftDetailDto))]
+        public async Task<IActionResult> CreateManualDraft(
+            [FromBody] CulinaryCreateManualDraftRequestDto request,
+            CancellationToken cancellationToken)
+        {
+            CulinaryRecipeDraftDetailDto result = await _service.CreateManualDraftAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), request, cancellationToken);
+            return Ok(result);
         }
 
         [HttpGet]
@@ -209,6 +236,18 @@ namespace Buyer.API.Controllers
             CulinaryRecipeDraftDetailDto result = await _service.CancelDraftAsync(
                 GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), draftId, cancellationToken);
             return Ok(result);
+        }
+
+        [HttpDelete]
+        [Route("api/v1/buyer/sila/culinary-recipes/drafts/{draftId:guid}")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("DeleteCulinaryRecipeDraft")]
+        [SwaggerResponse(204)]
+        public async Task<IActionResult> DeleteDraft(Guid draftId, CancellationToken cancellationToken)
+        {
+            await _service.DeleteDraftAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), draftId, cancellationToken);
+            return NoContent();
         }
 
         [HttpGet]

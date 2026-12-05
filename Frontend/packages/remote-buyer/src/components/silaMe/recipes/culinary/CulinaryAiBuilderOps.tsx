@@ -8,6 +8,7 @@ import {
   type SilaCulinaryMaterialRequest,
 } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
 import {
+  bulkAcceptExactMappings,
   getMaterialWorkspace,
   matchDraftMaterials,
   type SilaCulinaryMaterialMappingLine,
@@ -636,29 +637,107 @@ export const CulinaryAiBuilderCreatePoModal: React.FC<CulinaryAiBuilderCreatePoM
   );
 };
 
+const needsAutomaticMatch = (ws: SilaCulinaryMaterialWorkspace): boolean => {
+  if (!ws.lines.length) return true;
+  // Fresh sync creates UNMATCHED rows before the matcher runs.
+  // Only auto-match when the draft has never been matched (avoid rematch loops on unresolved lines).
+  if (ws.lastMatchedOnUtc) return false;
+  return ws.lines.some((line) => {
+    const status = (line.mappingStatus || "").toUpperCase();
+    if (/CONFIRMED|REJECTED|PENDING_MATERIAL_REQUEST|EXACT_MATCH|VERIFIED_ALIAS|SUGGESTED_MATCH|MULTIPLE_CANDIDATES/i.test(status)) {
+      return false;
+    }
+    return /UNMATCHED|MISSING|PENDING|NO_MATERIAL/i.test(status) || (!line.materialCode && !(line.candidates?.length));
+  });
+};
+
 export function useAiBuilderMaterialWorkspace(draftId: string | null | undefined) {
   const [workspace, setWorkspace] = useState<SilaCulinaryMaterialWorkspace | null>(null);
   const [loading, setLoading] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const [matchSummary, setMatchSummary] = useState<{
+    totalIngredients: number;
+    successfullyMatched: number;
+    suggestedMatches: number;
+    needsReview: number;
+    noEligibleMaterial: number;
+  } | null>(null);
   const [submittedRequests, setSubmittedRequests] = useState<Record<string, SilaCulinaryMaterialRequest>>({});
 
-  const refresh = useCallback(async () => {
-    if (!draftId) {
-      setWorkspace(null);
-      return;
-    }
-    setLoading(true);
-    try {
-      let ws = await getMaterialWorkspace(draftId);
-      if (!ws.lines.length) {
-        ws = await matchDraftMaterials(draftId, {});
+  const applyWorkspace = useCallback((ws: SilaCulinaryMaterialWorkspace) => {
+    setWorkspace(ws);
+    setMatchSummary({
+      totalIngredients: ws.kpis.totalIngredients,
+      successfullyMatched: ws.kpis.confirmedMappings + ws.kpis.exactMatches + ws.kpis.aliasMatches,
+      suggestedMatches: ws.kpis.suggestedMatches,
+      needsReview: ws.kpis.pendingReview,
+      noEligibleMaterial: ws.kpis.missingMaterials,
+    });
+  }, []);
+
+  const runMatch = useCallback(
+    async (opts?: { unresolvedOnly?: boolean; useAiDisambiguation?: boolean; bulkAcceptExact?: boolean }) => {
+      if (!draftId) return null;
+      setMatching(true);
+      try {
+        let ws = await matchDraftMaterials(draftId, {
+          unresolvedOnly: opts?.unresolvedOnly ?? true,
+          useAiDisambiguation: opts?.useAiDisambiguation ?? true,
+        });
+        if (opts?.bulkAcceptExact !== false) {
+          try {
+            ws = await bulkAcceptExactMappings(draftId);
+          } catch {
+            // Exact bulk accept is best-effort after ranking.
+          }
+        }
+        applyWorkspace(ws);
+        return ws;
+      } finally {
+        setMatching(false);
       }
-      setWorkspace(ws);
-    } catch {
-      setWorkspace(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [draftId]);
+    },
+    [applyWorkspace, draftId],
+  );
+
+  const refresh = useCallback(
+    async (opts?: { forceMatch?: boolean }) => {
+      if (!draftId) {
+        setWorkspace(null);
+        setMatchSummary(null);
+        return null;
+      }
+      setLoading(true);
+      try {
+        let ws = await getMaterialWorkspace(draftId);
+        if (opts?.forceMatch || needsAutomaticMatch(ws)) {
+          setMatching(true);
+          try {
+            ws = await matchDraftMaterials(draftId, {
+              unresolvedOnly: true,
+              useAiDisambiguation: true,
+            });
+            try {
+              ws = await bulkAcceptExactMappings(draftId);
+            } catch {
+              // ignore bulk accept failures; ranked suggestions remain for chef review
+            }
+          } finally {
+            setMatching(false);
+          }
+        }
+        applyWorkspace(ws);
+        return ws;
+      } catch {
+        setWorkspace(null);
+        setMatchSummary(null);
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applyWorkspace, draftId],
+  );
 
   useEffect(() => {
     void refresh();
@@ -673,7 +752,11 @@ export function useAiBuilderMaterialWorkspace(draftId: string | null | undefined
   return {
     workspace,
     loading,
+    matching,
+    matchSummary,
     refresh,
+    runMatch,
+    matchAll: () => runMatch({ unresolvedOnly: true, useAiDisambiguation: true, bulkAcceptExact: true }),
     lineByTempRef,
     submittedRequests,
     rememberRequest: (tempRef: string, request: SilaCulinaryMaterialRequest) =>

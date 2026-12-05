@@ -16,14 +16,83 @@
   gap: 0;
 }
 
+.cs2-shell--creation-studio {
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+
 .cs2-workspace-fs.is-fullscreen {
   position: fixed;
   inset: 0;
   z-index: 1200;
   background: #f5faff;
-  overflow: auto;
-  padding: 0 0 20px;
+  /* Landing / long workspaces scroll the fullscreen viewport itself. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0;
   gap: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cs2-workspace-fs.is-fullscreen::-webkit-scrollbar {
+  width: 12px;
+}
+
+.cs2-workspace-fs.is-fullscreen::-webkit-scrollbar-track {
+  background: #e8f2fb;
+}
+
+.cs2-workspace-fs.is-fullscreen::-webkit-scrollbar-thumb {
+  background: #9dbbd8;
+  border-radius: 999px;
+  border: 2px solid #e8f2fb;
+}
+
+.cs2-workspace-fs.is-fullscreen::-webkit-scrollbar-thumb:hover {
+  background: #6f97bc;
+}
+
+/* Keep chrome pinned while the fullscreen surface scrolls. */
+.cs2-workspace-fs.is-fullscreen > .cs2-focus-chrome {
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+}
+
+.cs2-workspace-fs.is-fullscreen > *:not(.cs2-focus-chrome) {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+}
+
+.cs2-workspace-fs.is-fullscreen .cs2-shell--focus {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * Recipe Creation Studio also uses the fullscreen viewport scroller.
+ * Do not lock overflow here — wheel/trackpad must work over header, KPI, tabs,
+ * ingredient grid, and Culinary Intelligence (same issue as AI planner landing).
+ */
+.cs2-workspace-fs.is-fullscreen .rcs-shell {
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: calc(100vh - 3.5rem);
+  overflow: visible;
+}
+
+.cs2-workspace-fs.is-fullscreen .cs2-shell--creation-studio {
+  overflow: visible;
 }
 
 /* Immersive Culinary Intelligence: reclaim the global SILA topbar space. */
@@ -111,8 +180,12 @@ body.sila-intelligence-focus .sila-content {
 }
 
 .cs2-workspace-fs.is-fullscreen > .cs2-shell,
-.cs2-workspace-fs.is-fullscreen > [data-testid] {
+.cs2-workspace-fs.is-fullscreen > [data-testid]:not([data-testid="recipe-creation-studio"]) {
   padding: 12px 16px 0;
+}
+
+.cs2-workspace-fs.is-fullscreen [data-testid="recipe-creation-studio"] {
+  padding: 0;
 }
 
 .cs2-workspace-fs.is-fullscreen .cs2-header {

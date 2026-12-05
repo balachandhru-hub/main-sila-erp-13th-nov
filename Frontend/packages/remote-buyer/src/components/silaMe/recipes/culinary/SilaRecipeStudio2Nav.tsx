@@ -321,7 +321,10 @@ const SilaRecipeStudio2Nav: React.FC<SilaRecipeStudio2NavProps> = ({
         rightContent={
           <>
             <span className="sila-studio-status-pill sila-studio-status-pill--info">
-              AI Mode: {aiMode}
+              Culinary Intelligence
+            </span>
+            <span className="sila-studio-status-pill sila-studio-status-pill--neutral" title={`Provider diagnostics: ${aiMode}`}>
+              Workspace ready
             </span>
             <span className={`sila-studio-status-pill ${externalAiEnabled ? "sila-studio-status-pill--success" : "sila-studio-status-pill--neutral"}`}>
               External AI: {externalAiEnabled ? "Enabled" : "Disabled"}

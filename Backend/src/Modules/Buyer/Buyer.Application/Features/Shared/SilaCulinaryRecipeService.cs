@@ -43,6 +43,9 @@ namespace Buyer.Application.Features.Shared
         Task<CulinaryDishImagePreparedDto> PrepareDishImageAsync(
             Guid organizationId, Guid userId, IFormFile file, CancellationToken cancellationToken);
 
+        Task<CulinaryDishCoverDto> GenerateDishCoverAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken);
+
         Task CancelGenerationAsync(
             Guid organizationId, Guid userId, string generationReference, CancellationToken cancellationToken);
 
@@ -56,6 +59,10 @@ namespace Buyer.Application.Features.Shared
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId,
             CulinarySaveDraftRequestDto request, CancellationToken cancellationToken);
 
+        Task<CulinaryRecipeDraftDetailDto> CreateManualDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName,
+            CulinaryCreateManualDraftRequestDto request, CancellationToken cancellationToken);
+
         Task<CulinaryRecipeDraftDetailDto> DuplicateDraftAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
 
@@ -63,6 +70,9 @@ namespace Buyer.Application.Features.Shared
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, int revisionNumber, CancellationToken cancellationToken);
 
         Task<CulinaryRecipeDraftDetailDto> CancelDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
+
+        Task DeleteDraftAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
 
         Task<(byte[] Content, string ContentType, string FileName)> ExportDraftAsync(
@@ -357,6 +367,58 @@ namespace Buyer.Application.Features.Shared
 
             CulinaryStructuredRecipePayloadDto recipePayload = parsed.Payload ?? parsed.Recipe
                 ?? throw new BadRequestCustomException("AI Recipe generation failed.", "Culinary engine returned an empty recipe payload.");
+
+            // Default dish picture via Culinary Intelligence so Creation Studio opens with a cover.
+            if (string.IsNullOrWhiteSpace(recipePayload.Header.CoverImageDataUrl))
+            {
+                string dishName = string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
+                    ? request.RecipeName
+                    : recipePayload.Header.ProposedName;
+                string? dishCuisine = recipePayload.Header.Cuisine ?? request.Cuisine;
+                string? dishCategory = recipePayload.Header.Category ?? request.Category;
+                string? dishMethod = recipePayload.Header.CookingMethod ?? request.CookingMethod;
+                CulinaryDishCoverDto? cover = null;
+                try
+                {
+                    cover = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                        "/v1/recipes/generate-dish-cover",
+                        new
+                        {
+                            recipe_name = dishName,
+                            cuisine = dishCuisine,
+                            category = dishCategory,
+                            cooking_method = dishMethod,
+                            provider_config = providerConfig
+                        },
+                        Math.Max(cfg.RequestTimeoutSeconds, 90),
+                        cancellationToken);
+                }
+                catch (Exception coverEx)
+                {
+                    _logger.LogInfo(
+                        $"Culinary engine dish cover unavailable for {dishName}; trying Gemini directly. {coverEx.Message}");
+                }
+
+                if (cover == null || string.IsNullOrWhiteSpace(cover.DataUrl) || !IsRealDishPhotoSource(cover.Source))
+                {
+                    CulinaryDishCoverDto? photo = await TryResolveRealDishPhotoAsync(
+                        dishName, dishCuisine, dishCategory, dishMethod, cfg, cancellationToken);
+                    if (photo != null && !string.IsNullOrWhiteSpace(photo.DataUrl))
+                    {
+                        cover = photo;
+                    }
+                }
+
+                if (cover == null || string.IsNullOrWhiteSpace(cover.DataUrl))
+                {
+                    cover = BuildDishCoverIllustration(dishName, dishCuisine, dishCategory);
+                }
+
+                recipePayload.Header.CoverImageDataUrl = cover.DataUrl;
+                recipePayload.Header.CoverImageMime = cover.MimeType;
+                recipePayload.Header.CoverImageSource = cover.Source;
+            }
+
             PythonUsage usage = parsed.ResolveUsage();
             string payloadJson = JsonSerializer.Serialize(recipePayload, SnakeJson);
             List<CulinaryValidationWarningDto> parsedWarnings = parsed.ValidationWarnings ?? new List<CulinaryValidationWarningDto>();
@@ -812,6 +874,63 @@ namespace Buyer.Application.Features.Shared
             return dto;
         }
 
+        public async Task<CulinaryDishCoverDto> GenerateDishCoverAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(request.RecipeName))
+            {
+                throw new BadRequestCustomException("Recipe name required.", "Enter a dish name before generating a cover picture.");
+            }
+
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryAiConfiguration cfg = await GetEffectiveConfigAsync(buyer.Id);
+            object providerConfig = BuildProviderConfigPayload(cfg, buyer.Id, request.PreferredProvider, roleId);
+
+            CulinaryDishCoverDto? dto = null;
+            try
+            {
+                dto = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                    "/v1/recipes/generate-dish-cover",
+                    new
+                    {
+                        recipe_name = request.RecipeName.Trim(),
+                        cuisine = request.Cuisine,
+                        category = request.Category,
+                        cooking_method = request.CookingMethod,
+                        provider_config = providerConfig
+                    },
+                    Math.Max(cfg.RequestTimeoutSeconds, 90),
+                    cancellationToken);
+            }
+            catch (Exception engineEx)
+            {
+                _logger.LogInfo(
+                    $"Culinary engine dish cover unavailable for {request.RecipeName}; trying Gemini directly. {engineEx.Message}");
+            }
+
+            // Prefer a real photo: Gemini image models → Google image search → Wikimedia → illustration.
+            if (dto == null || string.IsNullOrWhiteSpace(dto.DataUrl) || !IsRealDishPhotoSource(dto.Source))
+            {
+                CulinaryDishCoverDto? photo = await TryResolveRealDishPhotoAsync(
+                    request.RecipeName.Trim(), request.Cuisine, request.Category, request.CookingMethod, cfg, cancellationToken);
+                if (photo != null && !string.IsNullOrWhiteSpace(photo.DataUrl))
+                {
+                    dto = photo;
+                }
+            }
+
+            if (dto == null || string.IsNullOrWhiteSpace(dto.DataUrl))
+            {
+                dto = BuildDishCoverIllustration(request.RecipeName.Trim(), request.Cuisine, request.Category);
+            }
+
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, Guid.Empty,
+                Common.SILA_AUDIT_CULINARY_RECIPE_IMAGE,
+                $"Cover generated via Culinary Intelligence; source={dto.Source}; dish={Truncate(request.RecipeName, 80)}", userId);
+            await _repository.SaveAsync();
+            return dto;
+        }
+
         public async Task CancelGenerationAsync(
             Guid organizationId, Guid userId, string generationReference, CancellationToken cancellationToken)
         {
@@ -892,6 +1011,9 @@ namespace Buyer.Application.Features.Shared
             PythonValidationResponse validated = await PostCulinaryEngineAsync<PythonValidationResponse>(
                 "/v1/recipes/validate", request.Payload, 15, cancellationToken);
 
+            // Preserve Creation Studio fields the validator historically stripped (cover, POS, outlets).
+            MergeStudioHeaderFields(request.Payload.Header, validated.Recipe.Header);
+
             string payloadJson = JsonSerializer.Serialize(validated.Recipe, SnakeJson);
             List<CulinaryValidationWarningDto> validatedWarnings = validated.Warnings ?? new List<CulinaryValidationWarningDto>();
             string warningsJson = JsonSerializer.Serialize(validatedWarnings, SnakeJson);
@@ -940,6 +1062,144 @@ namespace Buyer.Application.Features.Shared
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
                 Common.SILA_AUDIT_CULINARY_RECIPE_REVISED,
                 $"Draft={draft.DraftReference}; Change={Truncate(request.ChangeSummary, 150)}", userId);
+
+            await _repository.SaveAsync();
+            return await MapDetailDtoAsync(draft, cancellationToken);
+        }
+
+        public async Task<CulinaryRecipeDraftDetailDto> CreateManualDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName,
+            CulinaryCreateManualDraftRequestDto request, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryAiConfiguration cfg = await GetEffectiveConfigAsync(buyer.Id);
+            EnsurePhase1AEnabled(cfg);
+
+            string recipeName = string.IsNullOrWhiteSpace(request.RecipeName) ? "New Recipe" : Truncate(request.RecipeName.Trim(), 200);
+            decimal servings = request.Servings > 0 ? request.Servings : 10m;
+            decimal servingSize = request.ServingSize > 0 ? request.ServingSize : 180m;
+            string servingUom = string.IsNullOrWhiteSpace(request.ServingUom) ? "G" : Truncate(request.ServingUom.Trim().ToUpperInvariant(), 20);
+            string recipeType = string.IsNullOrWhiteSpace(request.RecipeType) ? "STANDARD_RECIPE" : Truncate(request.RecipeType.Trim().ToUpperInvariant(), 60);
+
+            InventoryLocation? selectedLocation = null;
+            string? propertyName = null;
+            string? outletName = null;
+            Guid? primaryLocationId = request.LocationId
+                ?? request.LocationIds.FirstOrDefault();
+            if (primaryLocationId.HasValue && primaryLocationId.Value != Guid.Empty)
+            {
+                await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyer.Id, userId, roleId, primaryLocationId.Value, cancellationToken);
+                selectedLocation = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, primaryLocationId.Value);
+                BuyerProperty? prop = await _repository.BuyerProperty.FindFirstByConditionAsync(
+                    x => x.Id == selectedLocation.PropertyId && x.BuyerId == buyer.Id && x.IsActive);
+                propertyName = prop?.PropertyName;
+                if (selectedLocation.OutletId.HasValue)
+                {
+                    BuyerOutlet? outlet = await _repository.BuyerOutlet.FindFirstByConditionAsync(
+                        x => x.Id == selectedLocation.OutletId.Value && x.BuyerId == buyer.Id && x.IsActive);
+                    outletName = outlet?.OutletName;
+                }
+            }
+
+            List<string> locationIdStrings = request.LocationIds
+                .Where(id => id != Guid.Empty)
+                .Select(id => id.ToString())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (primaryLocationId.HasValue && primaryLocationId.Value != Guid.Empty
+                && !locationIdStrings.Contains(primaryLocationId.Value.ToString(), StringComparer.OrdinalIgnoreCase))
+            {
+                locationIdStrings.Insert(0, primaryLocationId.Value.ToString());
+            }
+
+            CulinaryStructuredRecipePayloadDto payload = new()
+            {
+                Header = new CulinaryRecipeHeaderDto
+                {
+                    ProposedName = recipeName,
+                    Description = string.Empty,
+                    Cuisine = request.Cuisine?.Trim() ?? string.Empty,
+                    Category = request.Category?.Trim() ?? string.Empty,
+                    RecipeType = recipeType,
+                    BaseServings = servings,
+                    ServingSize = servingSize,
+                    ServingUom = servingUom,
+                    PrepDurationMinutes = 0,
+                    CookDurationMinutes = 0,
+                    TotalDurationMinutes = 0,
+                    CookingMethod = string.Empty,
+                    Difficulty = "MEDIUM",
+                    ChefVerificationRequired = true,
+                    NutritionStatus = "UNAVAILABLE_OR_UNVERIFIED",
+                    LocationIds = locationIdStrings.Count > 0 ? locationIdStrings : null,
+                    OperationalUsage = request.OperationalUsage?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim().ToUpperInvariant()).Distinct().ToList()
+                },
+                Ingredients = new List<CulinaryIngredientLineDto>(),
+                Instructions = new List<CulinaryInstructionStepDto>(),
+                SubRecipes = new List<CulinarySubRecipeDto>(),
+                Assumptions = new List<string> { "Manual draft created without AI generation." },
+                Warnings = new List<string>(),
+                ChefNotes = string.Empty,
+                CostValidationNote = "Costing available after ingredients and materials are mapped."
+            };
+
+            string payloadJson = JsonSerializer.Serialize(payload, SnakeJson);
+            string draftRef = $"MAN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+
+            SilaCulinaryRecipeDraft draft = new()
+            {
+                Id = Guid.NewGuid(),
+                BuyerId = buyer.Id,
+                DraftReference = draftRef,
+                RecipeName = recipeName,
+                GenerationMode = "MANUAL",
+                Status = "DRAFT",
+                PropertyId = selectedLocation?.PropertyId,
+                PropertyName = propertyName,
+                LocationId = selectedLocation?.Id,
+                KitchenName = selectedLocation == null
+                    ? null
+                    : (string.IsNullOrWhiteSpace(selectedLocation.LocationName) ? selectedLocation.LocationCode : selectedLocation.LocationName),
+                OutletId = selectedLocation?.OutletId,
+                OutletName = outletName,
+                BaseServings = servings,
+                IngredientCount = 0,
+                Provider = "MANUAL",
+                Model = "NONE",
+                PromptVersion = SilaCulinaryAiSettings.PROMPT_VERSION_V1,
+                GenerationReference = draftRef,
+                ValidationStatus = "PENDING_CHEF_INPUT",
+                RevisionNumber = 1,
+                PayloadJson = payloadJson,
+                ValidationWarningsJson = "[]",
+                ConversationJson = "[]",
+                TotalInputTokens = 0,
+                TotalOutputTokens = 0,
+                EstimatedCostUsd = 0m,
+                CreatedByUserId = userId,
+                CreatedByName = actorName,
+                IsActive = true
+            };
+
+            _repository.SilaCulinaryRecipeDraft.Create(draft);
+            _repository.SilaCulinaryRecipeRevision.Create(new SilaCulinaryRecipeRevision
+            {
+                Id = Guid.NewGuid(),
+                DraftId = draft.Id,
+                BuyerId = buyer.Id,
+                RevisionNumber = 1,
+                ChangeType = "MANUAL_CREATE",
+                ChangeSummary = "Empty manual recipe draft opened in Recipe Creation Studio.",
+                PayloadJson = payloadJson,
+                Provider = "MANUAL",
+                Model = "NONE",
+                ActorUserId = userId,
+                ActorName = actorName,
+                IsActive = true
+            });
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
+                Common.SILA_AUDIT_CULINARY_RECIPE_SAVED,
+                $"ManualDraft={draft.DraftReference}; Type={recipeType}", userId);
 
             await _repository.SaveAsync();
             return await MapDetailDtoAsync(draft, cancellationToken);
@@ -1083,6 +1343,37 @@ namespace Buyer.Application.Features.Shared
 
             await _repository.SaveAsync();
             return await MapDetailDtoAsync(draft, cancellationToken);
+        }
+
+        public async Task DeleteDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryRecipeDraft draft = await GetAuthorizedDraftAsync(buyer.Id, userId, roleId, draftId, cancellationToken);
+            draft.Status = "CANCELLED";
+            draft.IsActive = false;
+            draft.RevisionNumber += 1;
+
+            _repository.SilaCulinaryRecipeRevision.Create(new SilaCulinaryRecipeRevision
+            {
+                Id = Guid.NewGuid(),
+                DraftId = draft.Id,
+                BuyerId = buyer.Id,
+                RevisionNumber = draft.RevisionNumber,
+                ChangeType = "DELETED",
+                ChangeSummary = "Draft deleted from Recent recipe drafts.",
+                PayloadJson = draft.PayloadJson,
+                Provider = draft.Provider,
+                Model = draft.Model,
+                ActorUserId = userId,
+                ActorName = actorName,
+                IsActive = true
+            });
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
+                Common.SILA_AUDIT_CULINARY_RECIPE_CANCELLED,
+                $"Draft={draft.DraftReference} deleted from recent drafts", userId);
+
+            await _repository.SaveAsync();
         }
 
         public async Task<(byte[] Content, string ContentType, string FileName)> ExportDraftAsync(
@@ -1593,6 +1884,677 @@ namespace Buyer.Application.Features.Shared
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
             return value.Length <= maxLen ? value : value[..maxLen];
+        }
+
+        private static bool IsRealDishPhotoSource(string? source)
+        {
+            string key = (source ?? "").Trim().ToUpperInvariant();
+            return key is "AI_GENERATED" or "GOOGLE_SEARCH" or "WEB_PHOTO" or "UPLOAD";
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryResolveRealDishPhotoAsync(
+            string recipeName,
+            string? cuisine,
+            string? category,
+            string? cookingMethod,
+            SilaCulinaryAiConfiguration cfg,
+            CancellationToken cancellationToken)
+        {
+            if (cfg.AllowExternalAi && cfg.GeminiEnabled)
+            {
+                CulinaryDishCoverDto? gemini = await TryGenerateGeminiDishCoverAsync(
+                    recipeName, cuisine, category, cookingMethod, cfg, cancellationToken);
+                if (gemini != null) return gemini;
+
+                CulinaryDishCoverDto? google = await TryFetchGoogleImageSearchAsync(
+                    recipeName, cuisine, category, cfg, cancellationToken);
+                if (google != null) return google;
+            }
+
+            return await TryFetchWikipediaDishPhotoAsync(recipeName, cuisine, category, cancellationToken);
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryGenerateGeminiDishCoverAsync(
+            string recipeName,
+            string? cuisine,
+            string? category,
+            string? cookingMethod,
+            SilaCulinaryAiConfiguration cfg,
+            CancellationToken cancellationToken)
+        {
+            string? apiKey = UnprotectOrNull(cfg.ProtectedGeminiApiKey);
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                return null;
+            }
+
+            string prompt =
+                $"Generate a photorealistic food photograph of \"{Truncate(recipeName, 80)}\" as a plated restaurant dish. " +
+                $"Cuisine: {cuisine ?? "International"}. Category: {category ?? "Main Course"}. Cooking method: {cookingMethod ?? "chef prepared"}. " +
+                "Appetizing plated food, soft natural light, no text, no watermark, no logos. Square composition.";
+
+            string[] models =
+            {
+                "gemini-2.5-flash-image",
+                "gemini-2.5-flash-image-preview",
+                "gemini-3.1-flash-image",
+                "gemini-3.1-flash-lite-image",
+                "gemini-nano-banana-2.1",
+                "gemini-3-pro-image",
+                "gemini-2.0-flash-preview-image-generation"
+            };
+
+            string[][] modalitySets =
+            {
+                new[] { "IMAGE" },
+                new[] { "TEXT", "IMAGE" }
+            };
+
+            HttpClient client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(120);
+            foreach (string model in models)
+            {
+                foreach (string[] modalities in modalitySets)
+                {
+                    try
+                    {
+                        string url =
+                            $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+                        var body = new
+                        {
+                            contents = new[]
+                            {
+                                new { parts = new[] { new { text = prompt } } }
+                            },
+                            generationConfig = new
+                            {
+                                responseModalities = modalities
+                            }
+                        };
+                        string json = JsonSerializer.Serialize(body, CamelJson);
+                        using StringContent content = new(json, Encoding.UTF8, "application/json");
+                        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 90 : cfg.RequestTimeoutSeconds, 45, 120)));
+                        using HttpResponseMessage response = await client.PostAsync(url, content, cts.Token);
+                        string raw = await response.Content.ReadAsStringAsync(cts.Token);
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            _logger.LogInfo($"Gemini dish cover model {model} failed: {(int)response.StatusCode} {Truncate(raw, 220)}");
+                            continue;
+                        }
+
+                        using JsonDocument doc = JsonDocument.Parse(raw);
+                        if (!TryExtractGeminiInlineImage(doc.RootElement, out string dataUrl, out string mimeType))
+                        {
+                            _logger.LogInfo($"Gemini dish cover model {model} returned no image parts.");
+                            continue;
+                        }
+
+                        return new CulinaryDishCoverDto
+                        {
+                            DataUrl = dataUrl,
+                            MimeType = mimeType,
+                            Source = "AI_GENERATED",
+                            RecipeName = recipeName
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogInfo($"Gemini dish cover model {model} unavailable: {ex.Message}");
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static readonly HashSet<string> DishPhotoStopWords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "a", "an", "the", "of", "and", "or", "with", "for", "to", "in", "on", "by", "from",
+            "dish", "recipe", "food", "style", "plate", "plated", "photo", "image", "file", "jpg", "png",
+        };
+
+        private static readonly HashSet<string> DishPhotoGenericTokens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "curry", "soup", "stew", "salad", "sauce", "rice", "noodles", "pasta", "bread",
+            "grilled", "fried", "baked", "roast", "roasted", "steamed", "boiled",
+            "special", "house", "classic", "signature", "homemade", "fresh",
+        };
+
+        /// <summary>
+        /// Only accept web photos whose title clearly matches the dish.
+        /// Distinctive tokens (e.g. mango + fish) must all appear — prevents Puttu for Mango Fish Curry.
+        /// </summary>
+        internal static bool IsDishPhotoTitleRelevant(string recipeName, string? candidateTitle)
+        {
+            if (string.IsNullOrWhiteSpace(recipeName) || string.IsNullOrWhiteSpace(candidateTitle)) return false;
+            string title = Regex.Replace(candidateTitle, @"^(File:|Image:)", "", RegexOptions.IgnoreCase).Trim();
+            title = Regex.Replace(title, @"\.[a-z0-9]{2,5}$", "", RegexOptions.IgnoreCase);
+            title = title.Replace('_', ' ').Replace('-', ' ');
+
+            List<string> tokens = SignificantDishTokens(recipeName);
+            if (tokens.Count == 0)
+            {
+                return title.Contains(recipeName.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+
+            string titleLower = title.ToLowerInvariant();
+            if (titleLower.Contains(recipeName.Trim().ToLowerInvariant())) return true;
+
+            List<string> distinctive = tokens
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            List<string> required = distinctive.Count > 0 ? distinctive : tokens;
+            return required.All(t => titleLower.Contains(t.ToLowerInvariant()));
+        }
+
+        private static List<string> SignificantDishTokens(string recipeName)
+        {
+            return recipeName
+                .Split(new[] { ' ', '-', '/', ',', '(', ')' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(t => t.Trim().Trim('.', '"', '\''))
+                .Where(t => t.Length >= 3 && !DishPhotoStopWords.Contains(t))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static int ScoreDishPhotoTitle(string recipeName, string? candidateTitle)
+        {
+            if (!IsDishPhotoTitleRelevant(recipeName, candidateTitle)) return 0;
+            string title = Regex.Replace(candidateTitle ?? "", @"^(File:|Image:)", "", RegexOptions.IgnoreCase);
+            title = Regex.Replace(title, @"\.[a-z0-9]{2,5}$", "", RegexOptions.IgnoreCase)
+                .Replace('_', ' ')
+                .Replace('-', ' ')
+                .Trim()
+                .ToLowerInvariant();
+            string recipe = recipeName.Trim().ToLowerInvariant();
+            List<string> tokens = SignificantDishTokens(recipeName);
+            int hits = tokens.Count(t => title.Contains(t.ToLowerInvariant()));
+            int phraseBonus = 0;
+            if (title.Contains(recipe)) phraseBonus = 40;
+            else if (tokens.Count >= 2 && tokens.All(t => title.Contains(t.ToLowerInvariant())))
+            {
+                // Prefer compact titles ("Fish Mango curry") over buffet plates with extra dishes.
+                int titleWords = title.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                phraseBonus = Math.Max(0, 24 - Math.Max(0, titleWords - tokens.Count) * 4);
+            }
+            return hits * 10 + phraseBonus - Math.Min(title.Length, 60);
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryFetchGoogleImageSearchAsync(
+            string recipeName,
+            string? cuisine,
+            string? category,
+            SilaCulinaryAiConfiguration cfg,
+            CancellationToken cancellationToken)
+        {
+            string? apiKey = UnprotectOrNull(cfg.ProtectedGeminiApiKey);
+            string? cx = FirstNonEmpty(
+                Environment.GetEnvironmentVariable("GOOGLE_CSE_ID"),
+                Environment.GetEnvironmentVariable("GOOGLE_SEARCH_ENGINE_ID"),
+                _configuration["Google:SearchEngineId"],
+                _configuration["Culinary:GoogleSearchEngineId"]);
+            if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(cx))
+            {
+                return null;
+            }
+
+            try
+            {
+                string query = $"\"{recipeName}\" plated food dish photo".Trim();
+                string url =
+                    "https://www.googleapis.com/customsearch/v1" +
+                    $"?key={Uri.EscapeDataString(apiKey)}" +
+                    $"&cx={Uri.EscapeDataString(cx)}" +
+                    $"&q={Uri.EscapeDataString(query)}" +
+                    "&searchType=image&imgType=photo&safe=active&num=6";
+                HttpClient client = _httpClientFactory.CreateClient();
+                using HttpResponseMessage response = await client.GetAsync(url, cancellationToken);
+                string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogInfo($"Google image search failed: {(int)response.StatusCode} {Truncate(raw, 180)}");
+                    return null;
+                }
+
+                using JsonDocument doc = JsonDocument.Parse(raw);
+                if (!doc.RootElement.TryGetProperty("items", out JsonElement items) || items.ValueKind != JsonValueKind.Array)
+                {
+                    return null;
+                }
+
+                List<(int Score, string Link, string Mime, string Title)> ranked = new();
+                foreach (JsonElement item in items.EnumerateArray())
+                {
+                    string? link = item.TryGetProperty("link", out JsonElement linkEl) ? linkEl.GetString() : null;
+                    string? mime = item.TryGetProperty("mime", out JsonElement mimeEl) ? mimeEl.GetString() : "image/jpeg";
+                    string title = item.TryGetProperty("title", out JsonElement titleEl) ? titleEl.GetString() ?? "" : "";
+                    string snippet = item.TryGetProperty("snippet", out JsonElement snEl) ? snEl.GetString() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(link)) continue;
+                    string haystack = $"{title} {snippet} {link}";
+                    int score = ScoreDishPhotoTitle(recipeName, haystack);
+                    if (score <= 0) continue;
+                    ranked.Add((score, link, mime ?? "image/jpeg", title));
+                }
+
+                foreach ((int Score, string Link, string Mime, string Title) row in ranked.OrderByDescending(r => r.Score))
+                {
+                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                        row.Link, row.Mime, "GOOGLE_SEARCH", recipeName, cancellationToken);
+                    if (downloaded != null) return downloaded;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInfo($"Google image search unavailable: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryFetchWikipediaDishPhotoAsync(
+            string recipeName,
+            string? cuisine,
+            string? category,
+            CancellationToken cancellationToken)
+        {
+            // Prefer Commons file titles (often "Fish Mango curry.jpg") over Wikipedia article
+            // thumbnails, which frequently mismatch (e.g. Puttu for Mango Fish Curry).
+            CulinaryDishCoverDto? commons = await TryFetchWikimediaCommonsDishPhotoAsync(
+                recipeName, cuisine, cancellationToken);
+            if (commons != null) return commons;
+
+            List<string> queries = new();
+            void AddQuery(string? q)
+            {
+                string cleaned = (q ?? "").Trim();
+                if (cleaned.Length < 2) return;
+                if (queries.Any(x => string.Equals(x, cleaned, StringComparison.OrdinalIgnoreCase))) return;
+                queries.Add(cleaned);
+            }
+
+            AddQuery(recipeName);
+            AddQuery($"\"{recipeName}\"");
+            AddQuery($"{recipeName} dish");
+            AddQuery(string.Join(" ", new[] { recipeName, cuisine }.Where(s => !string.IsNullOrWhiteSpace(s))));
+            // Keep distinctive tokens together — never search cuisine/category alone.
+            List<string> distinctive = SignificantDishTokens(recipeName)
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            if (distinctive.Count >= 2)
+            {
+                AddQuery(string.Join(" ", distinctive));
+            }
+
+            try
+            {
+                HttpClient client = _httpClientFactory.CreateClient();
+                if (!client.DefaultRequestHeaders.UserAgent.Any())
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(
+                        "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
+                }
+
+                List<(int Score, string Title, string ThumbUrl)> candidates = new();
+
+                foreach (string query in queries)
+                {
+                    string api =
+                        "https://en.wikipedia.org/w/api.php?action=query&generator=search" +
+                        $"&gsrsearch={Uri.EscapeDataString(query)}" +
+                        "&gsrlimit=10&prop=pageimages&piprop=thumbnail&pithumbsize=1024&format=json&origin=*";
+                    using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
+                    string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                    if (!response.IsSuccessStatusCode) continue;
+
+                    using JsonDocument doc = JsonDocument.Parse(raw);
+                    if (!doc.RootElement.TryGetProperty("query", out JsonElement queryEl)
+                        || !queryEl.TryGetProperty("pages", out JsonElement pages)
+                        || pages.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    foreach (JsonProperty page in pages.EnumerateObject())
+                    {
+                        string pageTitle = page.Value.TryGetProperty("title", out JsonElement titleEl)
+                            ? titleEl.GetString() ?? ""
+                            : "";
+                        int score = ScoreDishPhotoTitle(recipeName, pageTitle);
+                        if (score <= 0) continue;
+                        if (!page.Value.TryGetProperty("thumbnail", out JsonElement thumb)
+                            || !thumb.TryGetProperty("source", out JsonElement sourceEl))
+                        {
+                            continue;
+                        }
+                        string? thumbUrl = sourceEl.GetString();
+                        if (string.IsNullOrWhiteSpace(thumbUrl)) continue;
+                        if (candidates.Any(c => c.ThumbUrl == thumbUrl)) continue;
+                        candidates.Add((score, pageTitle, thumbUrl));
+                    }
+                }
+
+                foreach ((int Score, string Title, string ThumbUrl) row in candidates.OrderByDescending(c => c.Score))
+                {
+                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                        row.ThumbUrl, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
+                    if (downloaded != null)
+                    {
+                        _logger.LogInfo($"Dish photo accepted from Wikipedia '{row.Title}' (score {row.Score}) for '{recipeName}'.");
+                        return downloaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInfo($"Wikipedia dish photo unavailable: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryFetchWikimediaCommonsDishPhotoAsync(
+            string recipeName,
+            string? cuisine,
+            CancellationToken cancellationToken)
+        {
+            List<string> queries = new();
+            void AddQuery(string? q)
+            {
+                string cleaned = (q ?? "").Trim();
+                if (cleaned.Length < 2) return;
+                if (queries.Any(x => string.Equals(x, cleaned, StringComparison.OrdinalIgnoreCase))) return;
+                queries.Add(cleaned);
+            }
+
+            AddQuery(recipeName);
+            AddQuery($"{recipeName} dish");
+            List<string> distinctive = SignificantDishTokens(recipeName)
+                .Where(t => !DishPhotoGenericTokens.Contains(t))
+                .ToList();
+            if (distinctive.Count >= 2) AddQuery(string.Join(" ", distinctive));
+            if (!string.IsNullOrWhiteSpace(cuisine)) AddQuery($"{recipeName} {cuisine}");
+
+            try
+            {
+                HttpClient client = _httpClientFactory.CreateClient();
+                if (!client.DefaultRequestHeaders.UserAgent.Any())
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(
+                        "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
+                }
+
+                List<(int Score, string Title, string Url)> candidates = new();
+                foreach (string query in queries)
+                {
+                    string api =
+                        "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+                        $"&gsrsearch={Uri.EscapeDataString(query)}" +
+                        "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*";
+                    using HttpResponseMessage response = await client.GetAsync(api, cancellationToken);
+                    string raw = await response.Content.ReadAsStringAsync(cancellationToken);
+                    if (!response.IsSuccessStatusCode) continue;
+
+                    using JsonDocument doc = JsonDocument.Parse(raw);
+                    if (!doc.RootElement.TryGetProperty("query", out JsonElement queryEl)
+                        || !queryEl.TryGetProperty("pages", out JsonElement pages)
+                        || pages.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    foreach (JsonProperty page in pages.EnumerateObject())
+                    {
+                        string pageTitle = page.Value.TryGetProperty("title", out JsonElement titleEl)
+                            ? titleEl.GetString() ?? ""
+                            : "";
+                        int score = ScoreDishPhotoTitle(recipeName, pageTitle);
+                        if (score <= 0) continue;
+                        if (!page.Value.TryGetProperty("imageinfo", out JsonElement info)
+                            || info.ValueKind != JsonValueKind.Array
+                            || info.GetArrayLength() == 0)
+                        {
+                            continue;
+                        }
+                        JsonElement first = info[0];
+                        string? url = first.TryGetProperty("thumburl", out JsonElement thumbEl)
+                            ? thumbEl.GetString()
+                            : null;
+                        url ??= first.TryGetProperty("url", out JsonElement urlEl) ? urlEl.GetString() : null;
+                        string mime = first.TryGetProperty("mime", out JsonElement mimeEl)
+                            ? mimeEl.GetString() ?? "image/jpeg"
+                            : "image/jpeg";
+                        if (string.IsNullOrWhiteSpace(url)) continue;
+                        if (!mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || mime.Contains("svg"))
+                        {
+                            continue;
+                        }
+                        if (candidates.Any(c => c.Url == url)) continue;
+                        candidates.Add((score, pageTitle, url));
+                    }
+                }
+
+                foreach ((int Score, string Title, string Url) row in candidates.OrderByDescending(c => c.Score))
+                {
+                    CulinaryDishCoverDto? downloaded = await TryDownloadImageAsDataUrlAsync(
+                        row.Url, "image/jpeg", "WEB_PHOTO", recipeName, cancellationToken);
+                    if (downloaded != null)
+                    {
+                        _logger.LogInfo($"Dish photo accepted from Commons '{row.Title}' (score {row.Score}) for '{recipeName}'.");
+                        return downloaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInfo($"Wikimedia Commons dish photo unavailable: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        private async Task<CulinaryDishCoverDto?> TryDownloadImageAsDataUrlAsync(
+            string imageUrl,
+            string fallbackMime,
+            string source,
+            string recipeName,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                HttpClient client = _httpClientFactory.CreateClient();
+                if (!client.DefaultRequestHeaders.UserAgent.Any())
+                {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(
+                        "User-Agent", "SILA-CulinaryIntelligence/1.0 (recipe-cover; contact=sila)");
+                }
+                using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(25));
+                using HttpResponseMessage response = await client.GetAsync(imageUrl, cts.Token);
+                if (!response.IsSuccessStatusCode) return null;
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
+                if (bytes.Length < 256 || bytes.Length > 5_000_000) return null;
+
+                string mime = response.Content.Headers.ContentType?.MediaType ?? fallbackMime;
+                if (!mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                {
+                    mime = fallbackMime;
+                }
+                // Keep only common raster formats for reliable <img> rendering.
+                if (!mime.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)
+                    && !mime.Equals("image/jpg", StringComparison.OrdinalIgnoreCase)
+                    && !mime.Equals("image/png", StringComparison.OrdinalIgnoreCase)
+                    && !mime.Equals("image/webp", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                return new CulinaryDishCoverDto
+                {
+                    DataUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}",
+                    MimeType = mime,
+                    Source = source,
+                    RecipeName = recipeName
+                };
+            }
+            catch (Exception ex)
+            {
+                _logger.LogInfo($"Dish photo download failed for {Truncate(imageUrl, 120)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static string? FirstNonEmpty(params string?[] values)
+        {
+            foreach (string? value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) return value.Trim();
+            }
+            return null;
+        }
+
+        private static bool TryExtractGeminiInlineImage(JsonElement root, out string dataUrl, out string mimeType)
+        {
+            dataUrl = string.Empty;
+            mimeType = "image/png";
+            if (!root.TryGetProperty("candidates", out JsonElement candidates) || candidates.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (JsonElement candidate in candidates.EnumerateArray())
+            {
+                if (!candidate.TryGetProperty("content", out JsonElement content)
+                    || !content.TryGetProperty("parts", out JsonElement parts)
+                    || parts.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (JsonElement part in parts.EnumerateArray())
+                {
+                    if (part.TryGetProperty("thought", out JsonElement thought) && thought.ValueKind == JsonValueKind.True)
+                    {
+                        continue;
+                    }
+                    if (!part.TryGetProperty("inlineData", out JsonElement inline)
+                        && !part.TryGetProperty("inline_data", out inline))
+                    {
+                        continue;
+                    }
+
+                    string? b64 = inline.TryGetProperty("data", out JsonElement dataEl) ? dataEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(b64) || b64.Length < 64)
+                    {
+                        continue;
+                    }
+
+                    string? mime = null;
+                    if (inline.TryGetProperty("mimeType", out JsonElement mimeEl) || inline.TryGetProperty("mime_type", out mimeEl))
+                    {
+                        mime = mimeEl.GetString();
+                    }
+                    mimeType = string.IsNullOrWhiteSpace(mime) ? "image/png" : mime!;
+                    dataUrl = $"data:{mimeType};base64,{b64}";
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void MergeStudioHeaderFields(CulinaryRecipeHeaderDto incoming, CulinaryRecipeHeaderDto validated)
+        {
+            if (incoming == null || validated == null) return;
+
+            if (!string.IsNullOrWhiteSpace(incoming.CoverImageDataUrl))
+            {
+                validated.CoverImageDataUrl = incoming.CoverImageDataUrl;
+                validated.CoverImageMime = incoming.CoverImageMime ?? validated.CoverImageMime;
+                validated.CoverImageSource = incoming.CoverImageSource ?? validated.CoverImageSource;
+            }
+            if (incoming.CaloriesKcal != null) validated.CaloriesKcal = incoming.CaloriesKcal;
+            if (incoming.ProteinG != null) validated.ProteinG = incoming.ProteinG;
+            if (incoming.CarbsG != null) validated.CarbsG = incoming.CarbsG;
+            if (incoming.FatG != null) validated.FatG = incoming.FatG;
+            if (incoming.FiberG != null) validated.FiberG = incoming.FiberG;
+            if (!string.IsNullOrWhiteSpace(incoming.NutritionBenefits)) validated.NutritionBenefits = incoming.NutritionBenefits;
+            if (!string.IsNullOrWhiteSpace(incoming.NutritionStatus) &&
+                !string.Equals(incoming.NutritionStatus, "UNAVAILABLE_OR_UNVERIFIED", StringComparison.OrdinalIgnoreCase))
+            {
+                validated.NutritionStatus = incoming.NutritionStatus;
+            }
+            if (incoming.MenuPrice != null) validated.MenuPrice = incoming.MenuPrice;
+            if (!string.IsNullOrWhiteSpace(incoming.PosCode)) validated.PosCode = incoming.PosCode;
+            if (incoming.TargetFoodCostPercent != null) validated.TargetFoodCostPercent = incoming.TargetFoodCostPercent;
+            if (incoming.LocationIds != null) validated.LocationIds = incoming.LocationIds;
+            if (incoming.OutletAssignments != null) validated.OutletAssignments = incoming.OutletAssignments;
+            if (incoming.OperationalUsage != null) validated.OperationalUsage = incoming.OperationalUsage;
+            if (incoming.GuestCount != null) validated.GuestCount = incoming.GuestCount;
+            if (incoming.ParticipationPercent != null) validated.ParticipationPercent = incoming.ParticipationPercent;
+            if (incoming.ServingsPerParticipant != null) validated.ServingsPerParticipant = incoming.ServingsPerParticipant;
+            if (incoming.ProductionBufferPercent != null) validated.ProductionBufferPercent = incoming.ProductionBufferPercent;
+            if (incoming.BottleSize != null) validated.BottleSize = incoming.BottleSize;
+            if (!string.IsNullOrWhiteSpace(incoming.BottleUom)) validated.BottleUom = incoming.BottleUom;
+            if (incoming.ServingMeasure != null) validated.ServingMeasure = incoming.ServingMeasure;
+            if (!string.IsNullOrWhiteSpace(incoming.ServingMeasureUom)) validated.ServingMeasureUom = incoming.ServingMeasureUom;
+        }
+
+        private static CulinaryDishCoverDto BuildDishCoverIllustration(string recipeName, string? cuisine, string? category)
+        {
+            string name = string.IsNullOrWhiteSpace(recipeName) ? "Recipe" : recipeName.Trim();
+            string cuisineLabel = string.IsNullOrWhiteSpace(cuisine) ? "International" : cuisine.Trim();
+            string categoryLabel = string.IsNullOrWhiteSpace(category) ? "Main Course" : category.Trim();
+            (string hue, string accent, string deep) = ResolveDishCoverPalette(name, cuisineLabel, categoryLabel);
+            string title = System.Net.WebUtility.HtmlEncode(Truncate(name, 42));
+            string sub = System.Net.WebUtility.HtmlEncode(Truncate($"{cuisineLabel} · {categoryLabel}", 48));
+            string initials = System.Net.WebUtility.HtmlEncode(Truncate(name, 2).ToUpperInvariant());
+            if (string.IsNullOrWhiteSpace(initials)) initials = "RC";
+
+            string svg = $"""
+                <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+                  <defs>
+                    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="{hue}"/>
+                      <stop offset="55%" stop-color="#ffffff"/>
+                      <stop offset="100%" stop-color="{accent}" stop-opacity="0.35"/>
+                    </linearGradient>
+                    <radialGradient id="glow" cx="70%" cy="20%" r="55%">
+                      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85"/>
+                      <stop offset="100%" stop-color="{accent}" stop-opacity="0"/>
+                    </radialGradient>
+                  </defs>
+                  <rect width="1024" height="1024" fill="url(#g)"/>
+                  <rect width="1024" height="1024" fill="url(#glow)"/>
+                  <circle cx="512" cy="430" r="210" fill="{hue}" stroke="{accent}" stroke-width="10"/>
+                  <circle cx="512" cy="430" r="126" fill="{accent}" fill-opacity="0.18"/>
+                  <text x="512" y="455" text-anchor="middle" font-family="Georgia, serif" font-size="92" font-weight="700" fill="{deep}">{initials}</text>
+                  <text x="512" y="720" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" fill="{deep}">{title}</text>
+                  <text x="512" y="780" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="{accent}">{sub}</text>
+                  <text x="512" y="960" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="{deep}" fill-opacity="0.55">Culinary Intelligence illustration</text>
+                </svg>
+                """;
+
+            // charset=utf-8 form is more reliable than base64 SVG for <img src> in locked-down browsers.
+            string dataUrl = "data:image/svg+xml;charset=utf-8," + Uri.EscapeDataString(svg);
+            return new CulinaryDishCoverDto
+            {
+                DataUrl = dataUrl,
+                MimeType = "image/svg+xml",
+                Source = "AI_ILLUSTRATION",
+                RecipeName = name
+            };
+        }
+
+        private static (string Hue, string Accent, string Deep) ResolveDishCoverPalette(string name, string cuisine, string category)
+        {
+            string text = $"{name} {cuisine} {category}".ToLowerInvariant();
+            if (Regex.IsMatch(text, @"chicken|butter|tikka|curry|masala|mango")) return ("#fff1e8", "#c45f3a", "#7a2e14");
+            if (Regex.IsMatch(text, @"fish|seafood|salmon|prawn|shrimp")) return ("#e8f5ff", "#2f7fb8", "#123f63");
+            if (Regex.IsMatch(text, @"salad|veg|green|herb")) return ("#eaf8ef", "#2f9e6d", "#145239");
+            if (Regex.IsMatch(text, @"dessert|cake|sweet|chocolate|ice")) return ("#ffeaf4", "#c44f86", "#6d2348");
+            if (Regex.IsMatch(text, @"drink|beverage|cocktail|mocktail|juice")) return ("#e8f7ff", "#1f8fbf", "#0c4c6b");
+            return ("#eef6ff", "#3b7cc9", "#1d446f");
         }
 
         private static string CsvCell(string? value)

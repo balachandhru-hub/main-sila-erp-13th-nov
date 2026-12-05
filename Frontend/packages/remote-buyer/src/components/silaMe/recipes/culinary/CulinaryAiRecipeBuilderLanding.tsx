@@ -32,10 +32,14 @@ interface CulinaryAiRecipeBuilderLandingProps {
   generationStage: string | null;
   drafts: CulinaryRecipeDraftSummary[];
   onOpenDraft: (draftId: string) => void;
+  onDeleteDraft?: (draftId: string) => void;
+  deletingDraftId?: string | null;
   onGenerate: (action?: AiBuilderQuickAction) => void;
   onPickDocument: () => void;
   onPickPhoto: () => void;
   voiceEnabled?: boolean;
+  /** When false, recent drafts are rendered by the parent aside. */
+  showInlineRecentDrafts?: boolean;
 }
 
 const EXAMPLES = [
@@ -152,10 +156,13 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
   generationStage,
   drafts,
   onOpenDraft,
+  onDeleteDraft,
+  deletingDraftId = null,
   onGenerate,
   onPickDocument,
   onPickPhoto,
   voiceEnabled = false,
+  showInlineRecentDrafts = false,
 }) => {
   const [suggestions, setSuggestions] = useState<SilaRecipeListItem[]>([]);
   const [suggesting, setSuggesting] = useState(false);
@@ -181,7 +188,10 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
     };
   }, [prompt]);
 
-  const recentDrafts = useMemo(() => drafts.slice(0, 5), [drafts]);
+  const recentDrafts = useMemo(
+    () => drafts.filter((d) => !/CANCELLED|DELETED/i.test(d.status)).slice(0, 5),
+    [drafts],
+  );
 
   return (
     <div className="arb-landing" data-testid="ai-recipe-builder-landing">
@@ -340,17 +350,31 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
         </div>
       ) : null}
 
-      {recentDrafts.length > 0 ? (
+      {showInlineRecentDrafts && recentDrafts.length > 0 ? (
         <section className="arb-landing__recent" aria-label="Recent recipe drafts">
           <h2>Recent recipe drafts</h2>
           <div className="arb-landing__recent-list">
             {recentDrafts.map((draft) => (
-              <button key={draft.id} type="button" onClick={() => onOpenDraft(draft.id)}>
-                <strong>{draft.recipeName}</strong>
-                <span>
-                  {draft.status} · Rev {draft.revisionNumber}
-                </span>
-              </button>
+              <div key={draft.id} className="arb-landing__recent-row">
+                <button type="button" onClick={() => onOpenDraft(draft.id)}>
+                  <strong>{draft.recipeName}</strong>
+                  <span>
+                    {draft.status} · Rev {draft.revisionNumber}
+                  </span>
+                </button>
+                {onDeleteDraft ? (
+                  <button
+                    type="button"
+                    className="arb-landing__recent-delete"
+                    title="Delete draft"
+                    aria-label={`Delete ${draft.recipeName}`}
+                    disabled={deletingDraftId === draft.id}
+                    onClick={() => onDeleteDraft(draft.id)}
+                  >
+                    {deletingDraftId === draft.id ? "…" : "Delete"}
+                  </button>
+                ) : null}
+              </div>
             ))}
           </div>
         </section>
