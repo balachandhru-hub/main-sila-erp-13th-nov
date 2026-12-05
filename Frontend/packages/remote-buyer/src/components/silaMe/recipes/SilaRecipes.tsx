@@ -52,6 +52,8 @@ import {
   silaRecipeLegacyUploadPath,
   silaRecipeNewPath,
   silaRecipeOverviewPath,
+  resolveSilaRecipeBackPath,
+  withSilaRecipeReturnTo,
   type CulinaryWorkspaceKind,
 } from "./silaRecipeRoutes";
 import {
@@ -125,7 +127,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   permissions,
   onNavigate,
 }) => {
-  const { pathname, search: locationSearch, key: locationKey } = useLocation();
+  const location = useLocation();
+  const { pathname, search: locationSearch, key: locationKey, state: locationState } = location;
   const navigate = useNavigate();
   const route = useMemo(() => parseSilaRecipePath(pathname), [pathname]);
 
@@ -258,6 +261,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
 
   const goOverview = () => navigate(silaRecipeOverviewPath());
   const goCatalog = () => navigate(silaRecipeCatalogPath());
+  const goRecipeBack = (fallback: string = silaRecipeCatalogPath()) => {
+    navigate(resolveSilaRecipeBackPath(pathname, locationState, fallback));
+  };
   const clearRecipeFilters = () => {
     setStatus("");
     setFamilyId("");
@@ -293,7 +299,11 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     if (route.kind !== "list" || locationSearch) navigate(silaRecipeCatalogPath(), { replace: route.kind === "list" });
   };
   const toggleOverview = () => (route.kind === "overview" ? goCatalog() : goOverview());
-  const goDetail = (recipeId: string) => navigate(silaRecipeDetailPath(recipeId));
+  const recipeReturnState = () =>
+    withSilaRecipeReturnTo(pathname, locationSearch, locationState);
+
+  const goDetail = (recipeId: string) =>
+    navigate(silaRecipeDetailPath(recipeId), { state: recipeReturnState() });
   const goNew = () => {
     if (!canManage) {
       toastService.error("You do not have permission to create or edit recipes.");
@@ -303,7 +313,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       setNewShellEpoch((epoch) => epoch + 1);
       return;
     }
-    navigate(silaRecipeNewPath(), { replace: false });
+    navigate(silaRecipeNewPath(), { replace: false, state: recipeReturnState() });
   };
   const goEdit = (recipeId: string) => {
     if (!canManage) {
@@ -315,7 +325,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       toastService.error("Cannot open Edit: recipe id is missing.");
       return;
     }
-    navigate(silaRecipeEditPath(id));
+    navigate(silaRecipeEditPath(id), { state: recipeReturnState() });
   };
 
   const cloneRecipeRow = async (row: SilaRecipeListItem) => {
@@ -382,9 +392,10 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     } else if (target === "list") {
       goCatalog();
     } else if (target === "legacy-upload") {
-      navigate(silaRecipeLegacyUploadPath());
+      navigate(silaRecipeLegacyUploadPath(), { state: recipeReturnState() });
     } else {
-      navigate(silaRecipeCulinaryPath(target));
+      // Preserve return path when hopping between Culinary Intelligence focus tabs.
+      navigate(silaRecipeCulinaryPath(target), { state: recipeReturnState() });
     }
   };
 
@@ -473,7 +484,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         key={`edit-recipe-shell-${locationKey}-${effectiveRoute.recipeId}`}
         mode="edit"
         recipeId={effectiveRoute.recipeId}
-        onBackToCatalog={goCatalog}
+        onBackToCatalog={() => goRecipeBack(silaRecipeCatalogPath())}
       />
     );
   }
@@ -484,7 +495,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       <SilaRecipeDetailView
         recipeId={effectiveRoute.recipeId}
         canManage={canManage}
-        onBack={goCatalog}
+        onBack={() => goRecipeBack(silaRecipeCatalogPath())}
         onEdit={(recipe) => goEdit(recipe.id)}
         onChanged={load}
         onOpenCreated={(id) => goEdit(id)}

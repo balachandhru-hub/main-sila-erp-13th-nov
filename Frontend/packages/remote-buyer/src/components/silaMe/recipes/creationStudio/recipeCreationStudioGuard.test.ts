@@ -68,6 +68,12 @@ assert.match(recipes, /RecipeCreationStudioEntry/);
 const entry = read("RecipeCreationStudioEntry.tsx");
 assert.match(entry, /autoCreateManualDraft/);
 assert.match(entry, /Recipe Creation Studio/);
+assert.match(entry, /resolveSilaRecipeBackPath/);
+assert.doesNotMatch(entry, /window\.history/);
+
+const focusBack = read("../culinary/SilaRecipeStudio2Workspaces.tsx");
+assert.match(focusBack, /resolveSilaRecipeBackPath/);
+assert.doesNotMatch(focusBack, /navigate\(\s*-1\s*\)/);
 
 const api = read("../../../../api/silaMe/silaCulinaryRecipesApi.ts");
 assert.match(api, /createCulinaryManualRecipeDraft/);

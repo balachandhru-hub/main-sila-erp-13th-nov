@@ -119,3 +119,48 @@ export const silaRecipeDetailPath = (recipeId: string): string =>
 
 export const silaRecipeEditPath = (recipeId: string): string =>
   `${SILA_RECIPES_BASE}/${encodeURIComponent(recipeId)}/edit`;
+
+/** Location state used so Back returns to the previous Recipe Studio screen — never buyer HOME. */
+export type SilaRecipeLocationState = {
+  from?: string;
+};
+
+export const isSilaRecipePath = (path: string | null | undefined): boolean => {
+  if (!path) return false;
+  const clean = path.split("?")[0]?.split("#")[0] ?? path;
+  return clean === SILA_RECIPES_BASE || clean.startsWith(`${SILA_RECIPES_BASE}/`);
+};
+
+/**
+ * Resolve Back target inside Recipe Studio.
+ * Prefer `location.state.from` when it is another sila-recipes path; otherwise use fallback.
+ * Never returns a path outside `/sila-recipes` (avoids dumping users on buyer HOME).
+ */
+export const resolveSilaRecipeBackPath = (
+  currentPathname: string,
+  state: unknown,
+  fallback: string = silaRecipeOverviewPath(),
+): string => {
+  const from = (state as SilaRecipeLocationState | null | undefined)?.from?.trim();
+  if (from && isSilaRecipePath(from)) {
+    const fromPath = from.split("?")[0]?.split("#")[0] ?? from;
+    const current = currentPathname.split("?")[0]?.split("#")[0] ?? currentPathname;
+    if (fromPath !== current) return from;
+  }
+  return isSilaRecipePath(fallback) ? fallback : silaRecipeOverviewPath();
+};
+
+/** Build navigate() state that remembers the screen the user left. */
+export const withSilaRecipeReturnTo = (
+  currentPathname: string,
+  currentSearch = "",
+  existingState?: unknown,
+): SilaRecipeLocationState => {
+  const existingFrom = (existingState as SilaRecipeLocationState | null | undefined)?.from;
+  // Keep an earlier return target when hopping between focus siblings (AI ↔ Materials, etc.).
+  if (existingFrom && isSilaRecipePath(existingFrom)) {
+    return { from: existingFrom };
+  }
+  const here = `${currentPathname}${currentSearch || ""}`;
+  return isSilaRecipePath(here) ? { from: here } : {};
+};

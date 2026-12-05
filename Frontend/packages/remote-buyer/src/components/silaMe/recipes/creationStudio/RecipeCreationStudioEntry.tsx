@@ -1,7 +1,12 @@
 import React, { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import CulinaryRecipePlannerWorkspace from "../culinary/CulinaryRecipePlannerWorkspace";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import {
+  resolveSilaRecipeBackPath,
+  silaRecipeCatalogPath,
+} from "../silaRecipeRoutes";
 import "../culinary/CulinarySuite.css";
 
 interface RecipeCreationStudioEntryProps {
@@ -16,12 +21,23 @@ const RecipeCreationStudioEntry: React.FC<RecipeCreationStudioEntryProps> = ({
   onOpenWorkspace,
   onExit,
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
   useEffect(() => {
     document.body.classList.add("sila-intelligence-focus");
     return () => {
       document.body.classList.remove("sila-intelligence-focus");
     };
   }, []);
+
+  const handleBack = () => {
+    // Prefer the screen that opened Create Recipe (catalog / overview / AI planner).
+    // Do not use browser history — that often exits Recipe Studio to buyer HOME.
+    navigate(
+      resolveSilaRecipeBackPath(location.pathname, location.state, silaRecipeCatalogPath()),
+    );
+  };
 
   return (
     <div className="cs2-shell cs2-shell--focus" data-testid="recipe-creation-studio-entry-shell">
@@ -31,10 +47,7 @@ const RecipeCreationStudioEntry: React.FC<RecipeCreationStudioEntryProps> = ({
             <button
               type="button"
               className="sila-studio-btn sila-studio-btn--secondary"
-              onClick={() => {
-                if (window.history.length > 1) window.history.back();
-                else onExit();
-              }}
+              onClick={handleBack}
               data-testid="recipe-creation-focus-back"
             >
               <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
