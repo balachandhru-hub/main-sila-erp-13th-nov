@@ -35,10 +35,26 @@
   min-height: 0;
 }
 
+/* Keep chrome fixed; everything under it must be able to scroll. */
+.cs2-workspace-fs.is-fullscreen > .cs2-focus-chrome {
+  flex: 0 0 auto;
+}
+
+.cs2-workspace-fs.is-fullscreen > *:not(.cs2-focus-chrome) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
 .cs2-workspace-fs.is-fullscreen .rcs-shell {
   flex: 1;
   min-height: 0;
   height: 100%;
+  /* Studio owns internal pane scroll (main / intel), not a second outer page scroll. */
+  overflow: hidden;
 }
 
 .cs2-workspace-fs.is-fullscreen .cs2-shell--focus {
@@ -46,6 +62,11 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.cs2-workspace-fs.is-fullscreen > .cs2-shell--creation-studio,
+.cs2-workspace-fs.is-fullscreen > [data-testid="culinary-recipe-planner-workspace"].cs2-shell--creation-studio {
+  overflow: hidden;
 }
 
 /* Immersive Culinary Intelligence: reclaim the global SILA topbar space. */
