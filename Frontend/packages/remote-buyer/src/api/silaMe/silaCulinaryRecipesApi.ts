@@ -85,6 +85,11 @@ export interface CulinaryRecipeHeader {
   shelf_life_suggestion: string;
   chef_verification_required: boolean;
   nutrition_status: string;
+  /** Optional menu / POS commercial fields persisted on the draft payload. */
+  menu_price?: number | null;
+  pos_code?: string | null;
+  target_food_cost_percent?: number | null;
+  location_ids?: string[] | null;
 }
 
 export interface CulinaryIngredientLine {
@@ -194,6 +199,7 @@ export interface CulinaryGenerateRecipeRequest {
   targetSellingPrice?: number | null;
   targetFoodCostPercent?: number | null;
   locationId?: string | null;
+  locationIds?: string[] | null;
   sourceRecipeId?: string | null;
   sourceDocumentName?: string | null;
   extractedDocumentText?: string | null;

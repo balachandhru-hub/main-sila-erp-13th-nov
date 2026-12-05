@@ -44,9 +44,21 @@ import {
   triggerBlobDownload,
 } from "./culinaryRecipePlannerHelpers";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
-import CulinaryAiRecipeBuilderLanding, { type AiBuilderQuickAction } from "./CulinaryAiRecipeBuilderLanding";
+import CulinaryAiRecipeBuilderLanding, {
+  KitchenOutletMultiSelect,
+  type AiBuilderQuickAction,
+} from "./CulinaryAiRecipeBuilderLanding";
 import { inferCulinaryBriefFromPrompt } from "./culinaryAiBriefInference";
 import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
+import {
+  CulinaryAiBuilderCostingPanel,
+  CulinaryAiBuilderCreatePoModal,
+  CulinaryAiBuilderMaterialCreateModal,
+  resolveIngredientOpsStatus,
+  useAiBuilderMaterialWorkspace,
+  type OutletCostingDraft,
+} from "./CulinaryAiBuilderOps";
+import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import "../SilaRecipeStudio.css";
 import "./CulinarySuite.css";
 import "./CulinaryAiRecipeBuilderLanding.css";
@@ -136,7 +148,13 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   // Left Panel Inputs (Modes A-G)
   const [generationMode, setGenerationMode] = useState<CulinaryGenerationMode>("DISH_NAME");
-  const [locationId, setLocationId] = useState<string>("");
+  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const locationId = locationIds[0] ?? "";
+  const [menuPrice, setMenuPrice] = useState("");
+  const [posCode, setPosCode] = useState("");
+  const [outletCostingDrafts, setOutletCostingDrafts] = useState<OutletCostingDraft[]>([]);
+  const [createMaterialFor, setCreateMaterialFor] = useState<CulinaryIngredientLine | null>(null);
+  const [createPoFor, setCreatePoFor] = useState<SilaCulinaryMaterialMappingLine | null>(null);
   const [recipeName, setRecipeName] = useState("");
   const [recipeDescription, setRecipeDescription] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -178,6 +196,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   // Active Draft State
   const [activeDraft, setActiveDraft] = useState<CulinaryRecipeDraftDetail | null>(null);
+  const materialOps = useAiBuilderMaterialWorkspace(activeDraft?.id);
   const [payload, setPayload] = useState<CulinaryStructuredRecipePayload | null>(null);
   const [previousPayload, setPreviousPayload] = useState<CulinaryStructuredRecipePayload | null>(null);
   const [conversation, setConversation] = useState<CulinaryConversationTurn[]>([]);
@@ -243,7 +262,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       setContext(ctx);
       setDrafts(list);
       if (!locId && ctx.locations.length > 0) {
-        setLocationId((prev) => prev || ctx.locations[0].locationId);
+        setLocationIds((prev) => (prev.length ? prev : [ctx.locations[0].locationId]));
       }
     } catch (err: unknown) {
       setContextError(err instanceof Error ? err.message : "Failed to load Culinary Planner.");
@@ -280,13 +299,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     setScalePrepBufferPct(0);
     setServerScaleResult(null);
     setCompareRevisionNumber(null);
+    const headerLocs = detail.payload.header.location_ids?.filter(Boolean) ?? [];
+    if (headerLocs.length) setLocationIds(headerLocs);
+    else if (detail.locationId) setLocationIds([detail.locationId]);
+    if (detail.payload.header.menu_price != null) setMenuPrice(String(detail.payload.header.menu_price));
+    if (detail.payload.header.pos_code) setPosCode(detail.payload.header.pos_code);
+    if (detail.payload.header.target_food_cost_percent != null) {
+      setTargetFoodCostPercent(String(detail.payload.header.target_food_cost_percent));
+    }
     setDirty(false);
   }, []);
 
-  const handleLocationChange = async (newLocationId: string) => {
-    setLocationId(newLocationId);
+  const handleLocationIdsChange = async (nextIds: string[]) => {
+    const unique = Array.from(new Set(nextIds.filter(Boolean)));
+    setLocationIds(unique.length ? unique : locationIds);
+    const primary = unique[0] || locationId;
+    if (!primary) return;
     try {
-      const ctx = await getCulinaryPlannerContext(newLocationId || null);
+      const ctx = await getCulinaryPlannerContext(primary);
       setContext(ctx);
     } catch {
       // ignore
@@ -429,6 +459,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           targetSellingPrice: targetSellingPrice ? Number(targetSellingPrice) : null,
           targetFoodCostPercent: targetFoodCostPercent ? Number(targetFoodCostPercent) : null,
           locationId: locationId || null,
+          locationIds: locationIds.length ? locationIds : null,
           sourceRecipeId: sourceRecipeId || null,
           sourceDocumentName: docExtract?.filename ?? null,
           extractedDocumentText: docExtract?.extracted_text ?? null,
@@ -783,12 +814,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     if (!activeDraft || !payload) return;
     setSaving(true);
     try {
+      const enrichedPayload: CulinaryStructuredRecipePayload = {
+        ...payload,
+        header: {
+          ...payload.header,
+          menu_price: menuPrice ? Number(menuPrice) : payload.header.menu_price ?? null,
+          pos_code: posCode.trim() || payload.header.pos_code || null,
+          target_food_cost_percent: targetFoodCostPercent
+            ? Number(targetFoodCostPercent)
+            : payload.header.target_food_cost_percent ?? null,
+          location_ids: locationIds.length ? locationIds : payload.header.location_ids ?? null,
+        },
+      };
       const saved = await saveCulinaryRecipeDraft(activeDraft.id, {
         expectedRevisionNumber: activeDraft.revisionNumber,
         status: nextStatus ?? "CHEF_REVIEW",
         changeType: "CHEF_EDIT",
         changeSummary: "Chef reviewed and saved recipe draft.",
-        payload,
+        payload: enrichedPayload,
         conversation,
         validationWarnings,
       });
@@ -1067,14 +1110,16 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             onExcludeTextChange={setExcludeText}
             additionalInstructions={additionalInstructions}
             onAdditionalInstructionsChange={setAdditionalInstructions}
-            locationId={locationId}
+            locationIds={locationIds}
             locations={(context?.locations ?? []).map((loc) => ({
               locationId: loc.locationId,
               locationName: loc.locationName,
               locationCode: loc.locationCode,
               outletName: loc.outletName,
             }))}
-            onLocationChange={handleLocationChange}
+            onLocationIdsChange={(ids) => {
+              void handleLocationIdsChange(ids);
+            }}
             generating={generating}
             generationStage={generationStage}
             drafts={drafts}
@@ -1218,21 +1263,21 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                 </div>
                 <div className="arb-brief__grid">
                   {context && context.locations.length > 0 ? (
-                    <label className="arb-brief__field arb-brief__field--wide">
-                      <span>Property / Kitchen / Outlet</span>
-                      <select
-                        id="p1a-location"
-                        value={locationId}
-                        onChange={(e) => handleLocationChange(e.target.value)}
-                      >
-                        {context.locations.map((loc) => (
-                          <option key={loc.locationId} value={loc.locationId}>
-                            {loc.locationName} ({loc.locationCode})
-                            {loc.outletName ? ` · ${loc.outletName}` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <KitchenOutletMultiSelect
+                        locations={context.locations.map((loc) => ({
+                          locationId: loc.locationId,
+                          locationName: loc.locationName,
+                          locationCode: loc.locationCode,
+                          outletName: loc.outletName,
+                        }))}
+                        locationIds={locationIds}
+                        onLocationIdsChange={(ids) => {
+                          void handleLocationIdsChange(ids);
+                        }}
+                        disabled={generating}
+                      />
+                    </div>
                   ) : null}
 
                   <label className="arb-brief__field arb-brief__field--wide">
@@ -1795,7 +1840,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                     )}
                   </section>
 
-                  {(draftWorkspaceTab === "ingredients" || draftWorkspaceTab === "costing") && (
+                  {draftWorkspaceTab === "costing" && activeDraft ? (
+                    <CulinaryAiBuilderCostingPanel
+                      draftId={activeDraft.id}
+                      locations={context?.locations ?? []}
+                      selectedLocationIds={locationIds.length ? locationIds : activeDraft.locationId ? [activeDraft.locationId] : []}
+                      currency={context?.currency ?? "AED"}
+                      targetFoodCostPercent={targetFoodCostPercent || "30"}
+                      menuPrice={menuPrice}
+                      posCode={posCode}
+                      onMenuPriceChange={setMenuPrice}
+                      onPosCodeChange={setPosCode}
+                      onTargetFoodCostPercentChange={setTargetFoodCostPercent}
+                      outletDrafts={outletCostingDrafts}
+                      onOutletDraftChange={setOutletCostingDrafts}
+                    />
+                  ) : null}
+
+                  {draftWorkspaceTab === "ingredients" && (
                   <>
                   {/* Interactive Recipe Scaling Bar */}
                   <section className="cs2-card" data-testid="p1a-scaling-panel">
@@ -1955,10 +2017,16 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                           const scaledRow = activeScalingDisplay?.ingredients.find(
                             (s) => s.temp_ref === ing.temp_ref
                           );
+                          const mappingLine = materialOps.lineByTempRef.get(ing.temp_ref);
+                          const ops = resolveIngredientOpsStatus(
+                            ing,
+                            mappingLine,
+                            materialOps.submittedRequests[ing.temp_ref],
+                          );
                           return (
                             <article
                               key={`${ing.temp_ref}-${idx}`}
-                              className="cs2-ing-card rstudio-ingredient-card"
+                              className={`cs2-ing-card rstudio-ingredient-card${ops.tone === "green" ? " is-material-ready" : ""}`}
                               data-testid="p1a-ingredient-card"
                             >
                               <div className="cs2-ing-card__media">
@@ -2087,9 +2155,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                                     <strong>{scaledRow?.scaled_raw_qty ?? ing.quantity}</strong>{" "}
                                     {ing.recipe_uom}
                                   </span>
-                                  <span className="cs2-badge cs2-badge--planned">
-                                    {ing.material_mapping_status}
+                                  <span className={`arb-ops-badge arb-ops-badge--${ops.tone}`}>
+                                    {ops.label}
                                   </span>
+                                  {mappingLine?.availableStock != null ? (
+                                    <span className="cs2-ing-card__sub">
+                                      Stock {mappingLine.availableStock} {mappingLine.stockUom || mappingLine.recipeUom}
+                                    </span>
+                                  ) : null}
                                   <span className="cs2-ing-card__sub">{ing.yield_source}</span>
                                 </div>
                                 {scaledRow?.requires_manual_review ? (
@@ -2097,7 +2170,25 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                                     Review: {scaledRow.note || "Manual taste check"}
                                   </div>
                                 ) : null}
-                                <div className="cs2-ing-card__actions">
+                                <div className="cs2-ing-card__actions arb-ops-ing-actions">
+                                  {ops.canCreateMaterial ? (
+                                    <button
+                                      type="button"
+                                      className="sila-btn sila-btn--sm sila-btn--primary"
+                                      onClick={() => setCreateMaterialFor(ing)}
+                                    >
+                                      Create material
+                                    </button>
+                                  ) : null}
+                                  {ops.canCreatePo && mappingLine ? (
+                                    <button
+                                      type="button"
+                                      className="sila-btn sila-btn--sm sila-btn--secondary"
+                                      onClick={() => setCreatePoFor(mappingLine)}
+                                    >
+                                      Create PO
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
                                     className="sila-btn sila-btn--sm sila-btn--secondary"
@@ -2677,6 +2768,43 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           )}
         </>
       )}
+
+      <CulinaryAiBuilderMaterialCreateModal
+        open={Boolean(createMaterialFor)}
+        ingredient={createMaterialFor}
+        draftId={activeDraft?.id ?? ""}
+        propertyId={activeDraft?.propertyId ?? context?.locations.find((l) => l.locationId === locationId)?.propertyId}
+        currency={context?.currency ?? "AED"}
+        onClose={() => setCreateMaterialFor(null)}
+        onSubmitted={(request) => {
+          if (createMaterialFor) {
+            materialOps.rememberRequest(createMaterialFor.temp_ref, request);
+            setPayload((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                ingredients: prev.ingredients.map((ing) =>
+                  ing.temp_ref === createMaterialFor.temp_ref
+                    ? { ...ing, material_mapping_status: "MATERIAL_REQUEST_SUBMITTED" }
+                    : ing,
+                ),
+              };
+            });
+            setDirty(true);
+          }
+          void materialOps.refresh();
+        }}
+      />
+      <CulinaryAiBuilderCreatePoModal
+        open={Boolean(createPoFor)}
+        line={createPoFor}
+        plantCode={materialOps.workspace?.plantCode}
+        currency={context?.currency ?? "AED"}
+        onClose={() => setCreatePoFor(null)}
+        onCreated={() => {
+          void materialOps.refresh();
+        }}
+      />
     </div>
   );
 };

@@ -95,6 +95,14 @@ namespace Buyer.Domain.Dtos
         public bool ChefVerificationRequired { get; set; } = true;
         [JsonPropertyName("nutrition_status")]
         public string NutritionStatus { get; set; } = "UNAVAILABLE_OR_UNVERIFIED";
+        [JsonPropertyName("menu_price")]
+        public decimal? MenuPrice { get; set; }
+        [JsonPropertyName("pos_code")]
+        public string? PosCode { get; set; }
+        [JsonPropertyName("target_food_cost_percent")]
+        public decimal? TargetFoodCostPercent { get; set; }
+        [JsonPropertyName("location_ids")]
+        public List<string>? LocationIds { get; set; }
     }
 
     public class CulinaryIngredientLineDto
@@ -271,6 +279,8 @@ namespace Buyer.Domain.Dtos
         public decimal? TargetSellingPrice { get; set; }
         public decimal? TargetFoodCostPercent { get; set; }
         public Guid? LocationId { get; set; }
+        /// <summary>Optional multi kitchen/outlet selection. First entry is treated as primary LocationId when LocationId is empty.</summary>
+        public List<Guid> LocationIds { get; set; } = new();
         public Guid? SourceRecipeId { get; set; }
         public string? SourceDocumentName { get; set; }
         public string? ExtractedDocumentText { get; set; }

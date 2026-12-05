@@ -194,10 +194,13 @@ namespace Buyer.Application.Features.Shared
             InventoryLocation? selectedLocation = null;
             string? propertyName = null;
             string? outletName = null;
-            if (request.LocationId.HasValue)
+            Guid? primaryLocationId = request.LocationId
+                ?? request.LocationIds.FirstOrDefault();
+            if (primaryLocationId.HasValue && primaryLocationId.Value != Guid.Empty)
             {
-                await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyer.Id, userId, roleId, request.LocationId.Value, cancellationToken);
-                selectedLocation = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, request.LocationId.Value);
+                await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyer.Id, userId, roleId, primaryLocationId.Value, cancellationToken);
+                selectedLocation = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, primaryLocationId.Value);
+                request.LocationId = primaryLocationId;
                 BuyerProperty? prop = await _repository.BuyerProperty.FindFirstByConditionAsync(
                     x => x.Id == selectedLocation.PropertyId && x.BuyerId == buyer.Id && x.IsActive);
                 propertyName = prop?.PropertyName;
@@ -206,6 +209,25 @@ namespace Buyer.Application.Features.Shared
                     BuyerOutlet? outlet = await _repository.BuyerOutlet.FindFirstByConditionAsync(
                         x => x.Id == selectedLocation.OutletId.Value && x.BuyerId == buyer.Id && x.IsActive);
                     outletName = outlet?.OutletName;
+                }
+            }
+
+            if (request.LocationIds.Count > 1)
+            {
+                List<string> multiLabels = new();
+                foreach (Guid locId in request.LocationIds.Distinct())
+                {
+                    if (locId == Guid.Empty) continue;
+                    await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyer.Id, userId, roleId, locId, cancellationToken);
+                    InventoryLocation loc = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, locId);
+                    multiLabels.Add(string.IsNullOrWhiteSpace(loc.LocationName) ? loc.LocationCode : loc.LocationName);
+                }
+                if (multiLabels.Count > 0)
+                {
+                    string multiNote = $"Selected kitchens/outlets: {string.Join(", ", multiLabels)}.";
+                    request.AdditionalInstructions = string.IsNullOrWhiteSpace(request.AdditionalInstructions)
+                        ? multiNote
+                        : $"{request.AdditionalInstructions.Trim()}\n{multiNote}";
                 }
             }
 
