@@ -9,8 +9,7 @@ using SharedKernel.LoggerServices;
 namespace Buyer.Application.Features.Commands.CreateSilaTransfer
 {
     /// <summary>
-    /// Requests a standard internal transfer between two locations of the same property. It waits for the approval
-    /// of the source location.
+    /// Requests a standard internal transfer (same-plant 311 or plant-to-plant 301). Waits for source-location approval.
     /// </summary>
     public class CreateSilaTransferCommandHandler : IRequestHandler<CreateSilaTransferCommand, Guid>
     {
