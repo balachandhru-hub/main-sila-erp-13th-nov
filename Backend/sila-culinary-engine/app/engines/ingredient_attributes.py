@@ -77,14 +77,20 @@ _ABBREVIATION_PATTERNS: list[tuple[str, str]] = [
 CULINARY_SYNONYM_MAP: dict[str, list[str]] = {
     "aubergine": ["eggplant", "brinjal"],
     "eggplant": ["aubergine", "brinjal"],
+    "brinjal": ["eggplant", "aubergine"],
     "coriander": ["cilantro", "dhania"],
-    "cilantro": ["coriander", "coriander leaves"],
+    "coriander leaves": ["cilantro", "dhania", "fresh coriander"],
+    "cilantro": ["coriander", "coriander leaves", "dhania"],
     "capsicum": ["bell pepper", "sweet pepper"],
     "bell pepper": ["capsicum"],
     "garbanzo": ["chickpea", "chickpeas", "chana"],
+    "garbanzo beans": ["chickpea", "chickpeas", "chana"],
     "chickpea": ["garbanzo", "garbanzo beans"],
+    "chickpeas": ["garbanzo", "garbanzo beans", "chana"],
     "scallion": ["spring onion", "green onion"],
+    "scallions": ["spring onions", "green onions", "spring onion"],
     "spring onion": ["scallion", "green onion"],
+    "spring onions": ["scallions", "green onions"],
     "courgette": ["zucchini"],
     "zucchini": ["courgette"],
     "prawn": ["shrimp"],
@@ -92,7 +98,16 @@ CULINARY_SYNONYM_MAP: dict[str, list[str]] = {
     "rocket": ["arugula"],
     "arugula": ["rocket"],
     "methi": ["fenugreek"],
-    "kasuri methi": ["dried fenugreek leaves", "fenugreek leaves dried"],
+    "kasuri methi": ["dried fenugreek leaves", "fenugreek leaves dried", "dried fenugreek"],
+    "dried fenugreek leaves": ["kasuri methi", "kasuri", "fenugreek leaves dried"],
+    "dried fenugreek": ["kasuri methi", "kasuri"],
+    "heavy whipping cream": ["whipping cream", "heavy cream"],
+    "heavy cream": ["whipping cream", "heavy whipping cream"],
+    "whipping cream": ["heavy cream", "heavy whipping cream"],
+    "cashew nuts": ["cashew", "cashewnut", "cashew nut"],
+    "cashew nut": ["cashew", "cashewnut", "cashew nuts"],
+    "table salt": ["salt", "cooking salt", "iodized salt"],
+    "cooking salt": ["salt", "table salt"],
     "poulet": ["chicken"],
     "beurre": ["butter"],
     "queso": ["cheese"],
@@ -373,10 +388,19 @@ def extract_ingredient_attributes(
 
 def expand_culinary_synonyms(norm_text: str) -> list[str]:
     variants = [norm_text]
-    for phrase, syns in CULINARY_SYNONYM_MAP.items():
-        if re.search(rf"\b{re.escape(phrase)}\b", norm_text):
+    # Longer culinary phrases win first so "heavy whipping cream" is not
+    # mangled by the shorter "whipping cream" / "heavy cream" keys.
+    phrases = sorted(CULINARY_SYNONYM_MAP.items(), key=lambda item: len(item[0]), reverse=True)
+    matched_spans: list[tuple[int, int]] = []
+    for phrase, syns in phrases:
+        for match in re.finditer(rf"\b{re.escape(phrase)}\b", norm_text):
+            span = match.span()
+            if any(not (span[1] <= s or span[0] >= e) for s, e in matched_spans):
+                continue
+            matched_spans.append(span)
             for syn in syns:
-                variants.append(re.sub(rf"\b{re.escape(phrase)}\b", syn, norm_text))
+                variants.append(re.sub(rf"\b{re.escape(phrase)}\b", syn, norm_text, count=1))
+            break
     # Deduplicate preserving order
     seen: set[str] = set()
     out: list[str] = []

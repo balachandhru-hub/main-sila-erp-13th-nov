@@ -255,7 +255,8 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
               </button>
               <div className="cs2-focus-chrome__title">
                 <strong>{focusMeta.title}</strong>
-                <span>AI Mode: {aiMode}</span>
+                <span>Culinary Intelligence</span>
+                <span title={`Provider diagnostics: ${aiMode}`}>Workspace</span>
               </div>
             </div>
             <div className="cs2-focus-chrome__right">

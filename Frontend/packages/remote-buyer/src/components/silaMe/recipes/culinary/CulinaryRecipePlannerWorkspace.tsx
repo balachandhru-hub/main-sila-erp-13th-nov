@@ -57,7 +57,10 @@ import {
   useAiBuilderMaterialWorkspace,
   type OutletCostingDraft,
 } from "./CulinaryAiBuilderOps";
-import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
+import {
+  confirmMaterialMapping,
+  type SilaCulinaryMaterialMappingLine,
+} from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import {
   calculateDraftCosting,
   type SilaCulinaryCostingResult,
@@ -530,11 +533,21 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         controller.signal
       );
 
-      setGenerationStage("Ready for chef review");
+      setGenerationStage("Matching materials & costing…");
       hydrateDraft(result);
       setShowAdvancedBrief(false);
       setDraftWorkspaceTab("ingredients");
       await refreshHistory();
+      // Intelligent matching during generation — chef reviews exceptions only.
+      // Costing refresh follows via activeDraft effect after hydrate.
+      try {
+        if (result.id) {
+          await materialOps.refresh({ forceMatch: true });
+        }
+      } catch {
+        // Matching failures still leave the draft open for manual resolution.
+      }
+      setGenerationStage("Ready for chef review");
       toastService.success(`Generated "${result.recipeName}" with SILA Culinary Intelligence.`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Recipe generation failed.";
@@ -1723,10 +1736,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               posCode={posCode}
               targetFoodCostPercent={targetFoodCostPercent || "30"}
               lineByTempRef={materialOps.lineByTempRef}
+              materialWorkspace={materialOps.workspace}
+              matchingMaterials={materialOps.matching || materialOps.loading}
+              matchSummary={materialOps.matchSummary}
               intelCollapsed={intelCollapsed}
               onIntelCollapsedChange={setIntelCollapsed}
               saving={saving}
               dirty={dirty}
+              lastSavedLabel={activeDraft.updatedOnUtc ? new Date(activeDraft.updatedOnUtc).toLocaleString() : "Saved"}
               refineInstruction={refineInstruction}
               refining={refining}
               onRefineInstructionChange={setRefineInstruction}
@@ -1749,6 +1766,42 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onNewRecipe={handleNewRecipe}
               onCreateMaterial={(index) => setCreateMaterialFor(payload.ingredients[index] ?? null)}
               onCreatePo={(line) => setCreatePoFor(line)}
+              onAiMatchAll={() => {
+                void (async () => {
+                  try {
+                    const ws = await materialOps.matchAll();
+                    toastService.success(
+                      ws
+                        ? `AI Match All complete — ${ws.kpis.confirmedMappings + ws.kpis.exactMatches} matched, ${ws.kpis.pendingReview} need review, ${ws.kpis.missingMaterials} unresolved.`
+                        : "AI Match All complete.",
+                    );
+                    await handleRecalculateStudioCosting();
+                  } catch (err) {
+                    toastService.error(err instanceof Error ? err.message : "AI Match All failed.");
+                  }
+                })();
+              }}
+              onConfirmMaterialMapping={(index, material) => {
+                void (async () => {
+                  const ingredient = payload.ingredients[index];
+                  if (!activeDraft?.id || !ingredient) return;
+                  try {
+                    const line = materialOps.lineByTempRef.get(ingredient.temp_ref);
+                    await confirmMaterialMapping(activeDraft.id, ingredient.temp_ref, {
+                      expectedMappingRevision: line?.mappingRevision,
+                      materialId: material.materialId,
+                      materialCode: material.materialCode,
+                      reason: `Chef confirmed ${ingredient.description} → ${material.materialCode}`,
+                      suggestAlias: true,
+                    });
+                    await materialOps.refresh();
+                    await handleRecalculateStudioCosting();
+                    toastService.success(`Mapped ${ingredient.description} to ${material.materialCode}.`);
+                  } catch (err) {
+                    toastService.error(err instanceof Error ? err.message : "Unable to confirm material mapping.");
+                  }
+                })();
+              }}
               prepSlot={
                 <div className="rcs-panel">
                   {(payload.instructions ?? []).map((step, idx) => (

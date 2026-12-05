@@ -7,9 +7,18 @@ import type {
   CulinaryStructuredRecipePayload,
 } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { SilaCulinaryCostingResult } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
-import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
+import type {
+  SilaCulinaryMaterialMappingLine,
+  SilaCulinaryMaterialWorkspace,
+} from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
+import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
+import {
+  displayDraftStatus,
+  displayValidationStatus,
+  resolveMappingUi,
+} from "./recipeCreationLabels";
 import "./RecipeCreationStudio.css";
 
 export type RecipeCreationStudioTab =
@@ -78,10 +87,20 @@ interface SilaRecipeCreationStudioProps {
   posCode: string;
   targetFoodCostPercent: string;
   lineByTempRef: Map<string, SilaCulinaryMaterialMappingLine>;
+  materialWorkspace?: SilaCulinaryMaterialWorkspace | null;
+  matchingMaterials?: boolean;
+  matchSummary?: {
+    totalIngredients: number;
+    successfullyMatched: number;
+    suggestedMatches: number;
+    needsReview: number;
+    noEligibleMaterial: number;
+  } | null;
   intelCollapsed: boolean;
   onIntelCollapsedChange: (collapsed: boolean) => void;
   saving: boolean;
   dirty: boolean;
+  lastSavedLabel?: string;
   refineInstruction: string;
   refining: boolean;
   onRefineInstructionChange: (value: string) => void;
@@ -104,6 +123,8 @@ interface SilaRecipeCreationStudioProps {
   onNewRecipe?: () => void;
   onCreateMaterial: (index: number) => void;
   onCreatePo: (line: SilaCulinaryMaterialMappingLine) => void;
+  onAiMatchAll?: () => void;
+  onConfirmMaterialMapping?: (index: number, material: { materialId: string; materialCode: string; description: string }) => void;
   prepSlot?: React.ReactNode;
   subrecipesSlot?: React.ReactNode;
   nutritionSlot?: React.ReactNode;
@@ -120,10 +141,14 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   posCode,
   targetFoodCostPercent,
   lineByTempRef,
+  materialWorkspace,
+  matchingMaterials,
+  matchSummary,
   intelCollapsed,
   onIntelCollapsedChange,
   saving,
   dirty,
+  lastSavedLabel,
   refineInstruction,
   refining,
   onRefineInstructionChange,
@@ -146,6 +171,8 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onNewRecipe,
   onCreateMaterial,
   onCreatePo,
+  onAiMatchAll,
+  onConfirmMaterialMapping,
   prepSlot,
   subrecipesSlot,
   nutritionSlot,
@@ -154,11 +181,67 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
+  const [resolveIndex, setResolveIndex] = useState<number | null>(null);
+  const [resolveIssuesMode, setResolveIssuesMode] = useState(false);
 
   const selectedLocations = useMemo(
     () => locations.filter((loc) => selectedLocationIds.includes(loc.locationId)),
     [locations, selectedLocationIds],
   );
+
+  const readiness = useMemo(() => {
+    let mapped = 0;
+    let stockRisks = 0;
+    let missingPrices = 0;
+    let missingConversions = 0;
+    for (const ing of payload.ingredients) {
+      const line = lineByTempRef.get(ing.temp_ref);
+      const ui = resolveMappingUi({
+        materialCode: line?.materialCode ?? ing.material_reference,
+        materialDescription: line?.materialDescription,
+        mappingStatus: line?.mappingStatus || ing.material_mapping_status,
+        missingClassification: line?.missingClassification,
+        stockStatus: line?.stockStatus,
+        indicativeShortage: line?.indicativeShortage,
+        availableStock: line?.availableStock,
+        priceStatus: line?.priceStatus,
+        unitPrice: line?.unitPrice,
+        uomCompatible: line?.uomCompatible,
+        candidatesCount: line?.candidates?.length ?? 0,
+      });
+      if (ui.mappingLabel === "Matched" || ui.mappingLabel === "Suggested") mapped += 1;
+      if (ui.inventoryLabel === "Low Stock" || ui.inventoryLabel === "Out of Stock") stockRisks += 1;
+      if (ui.costingLabel === "Price Missing") missingPrices += 1;
+      if (ui.costingLabel === "Conversion Required") missingConversions += 1;
+    }
+    const total = payload.ingredients.length;
+    const completeness =
+      total === 0 ? 100 : Math.round(((total - missingPrices - missingConversions - (total - mapped)) / Math.max(total, 1)) * 100);
+    return {
+      total,
+      mapped,
+      stockRisks,
+      missingPrices,
+      missingConversions,
+      costingCompleteness: Math.max(0, Math.min(100, completeness)),
+      unresolved: Math.max(0, total - mapped) + missingConversions,
+    };
+  }, [lineByTempRef, payload.ingredients]);
+
+  const issueIndexes = useMemo(() => {
+    const indexes: number[] = [];
+    payload.ingredients.forEach((ing, index) => {
+      const line = lineByTempRef.get(ing.temp_ref);
+      const ui = mapIngredientStatus(ing, line);
+      if (ui.status === "missing" || ui.status === "review" || ui.status === "suggested" || ui.status === "location" || ui.status === "stock") {
+        indexes.push(index);
+      }
+      if (line?.uomCompatible === false || line?.priceStatus === "MISSING") {
+        if (!indexes.includes(index)) indexes.push(index);
+      }
+    });
+    return indexes;
+  }, [lineByTempRef, payload.ingredients]);
 
   const foodCostPct = costing?.foodCostPercent ?? null;
   const contribution = costing?.contributionAmount ?? null;
@@ -215,13 +298,18 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
           />
         </div>
         <div className="rcs-header__identity">
+          <div className="rcs-header__eyebrow">
+            <strong>Recipe Creation Studio</strong>
+            <span>Intelligent Culinary Workspace</span>
+            <span className="rcs-chip rcs-chip--status">Culinary Intelligence</span>
+          </div>
           <div className="rcs-header__title-row">
             <input
               value={payload.header.proposed_name}
               aria-label="Recipe name"
               onChange={(e) => onPayloadHeaderChange({ proposed_name: e.target.value })}
             />
-            <span className="rcs-chip rcs-chip--status">{draft.status}</span>
+            <span className="rcs-chip rcs-chip--status">{displayDraftStatus(draft.status)}</span>
             <span className="rcs-chip">Rev {draft.revisionNumber}</span>
             <span className="rcs-chip">{draft.draftReference}</span>
           </div>
@@ -257,7 +345,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             title={intelCollapsed ? "Show Culinary Intelligence" : "Collapse Culinary Intelligence"}
           >
             {intelCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
-            Intelligence
+            Culinary Intelligence
           </button>
         </div>
       </header>
@@ -487,12 +575,74 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       <main className="rcs-main">
         {tab === "ingredients" ? (
           <div className="rcs-panel">
+            <div className="rcs-readiness" data-testid="recipe-readiness-summary">
+              <div className="rcs-readiness__metrics">
+                <span>
+                  <em>Total</em>
+                  <strong>{readiness.total}</strong>
+                </span>
+                <span>
+                  <em>Mapped</em>
+                  <strong>{readiness.mapped}</strong>
+                </span>
+                <span>
+                  <em>Stock Risks</em>
+                  <strong>{readiness.stockRisks}</strong>
+                </span>
+                <span>
+                  <em>Missing Prices</em>
+                  <strong>{readiness.missingPrices}</strong>
+                </span>
+                <span>
+                  <em>Missing Conversions</em>
+                  <strong>{readiness.missingConversions}</strong>
+                </span>
+                <span>
+                  <em>Costing Completeness</em>
+                  <strong>{readiness.costingCompleteness}%</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="rcs-secondary"
+                disabled={!issueIndexes.length}
+                onClick={() => {
+                  setResolveIssuesMode(true);
+                  setResolveIndex(issueIndexes[0] ?? null);
+                }}
+              >
+                Resolve Issues
+              </button>
+            </div>
+            {matchSummary ? (
+              <div className="rcs-match-summary" data-testid="ai-match-summary">
+                <span>Total {matchSummary.totalIngredients}</span>
+                <span>Matched {matchSummary.successfullyMatched}</span>
+                <span>Suggested {matchSummary.suggestedMatches}</span>
+                <span>Needs Review {matchSummary.needsReview}</span>
+                <span>No Eligible Material {matchSummary.noEligibleMaterial}</span>
+                {materialWorkspace?.readinessStatus ? (
+                  <span className="rcs-chip">{displayValidationStatus(materialWorkspace.readinessStatus)}</span>
+                ) : null}
+              </div>
+            ) : null}
             <div className="rcs-toolbar">
               <div className="rcs-toolbar__left">
                 <strong>{payload.ingredients.length} ingredients</strong>
-                <span className="rcs-chip">Inline material mapping</span>
+                <span className="rcs-chip">Compact material grid</span>
               </div>
               <div className="rcs-toolbar__right">
+                {onAiMatchAll ? (
+                  <button
+                    type="button"
+                    className="rcs-primary"
+                    disabled={matchingMaterials}
+                    onClick={() => onAiMatchAll()}
+                    data-testid="ai-match-all"
+                  >
+                    {matchingMaterials ? "Matching…" : "AI Match All"}
+                  </button>
+                ) : null}
                 <button type="button" className="rcs-secondary" onClick={onAddIngredient}>
                   + Add Ingredient
                 </button>
@@ -512,8 +662,12 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
               onRemove={onIngredientRemove}
               onDuplicate={onIngredientDuplicate}
               onOpenDetails={setDrawerIndex}
+              onFindMaterial={setResolveIndex}
               onCreateMaterial={onCreateMaterial}
               onCreatePo={onCreatePo}
+              onRegenerate={(index) =>
+                onRefine(`Regenerate ingredient line for ${payload.ingredients[index]?.description || "this ingredient"}`)
+              }
             />
           </div>
         ) : null}
@@ -808,13 +962,13 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       <footer className="rcs-footer">
         <div className="rcs-footer__left">
           <span>
-            Draft status <strong>{draft.status}</strong>
+            Draft <strong>{displayDraftStatus(draft.status)}</strong>
           </span>
           <span>
-            {dirty ? "Unsaved changes" : "Saved"}
+            Last Saved <strong>{dirty ? "Unsaved changes" : lastSavedLabel || "Saved"}</strong>
           </span>
           <span>
-            Validation <strong>{draft.validationStatus || "VALID"}</strong>
+            Readiness Status <strong>{displayValidationStatus(draft.validationStatus || materialWorkspace?.readinessStatus || "VALID")}</strong>
           </span>
         </div>
         <div className="rcs-footer__right">
@@ -950,15 +1104,63 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                     />
                   </label>
                 </div>
-                {mapIngredientStatus(drawerIngredient, drawerMapping).status === "missing" ? (
-                  <button type="button" className="rcs-primary" onClick={() => onCreateMaterial(drawerIndex)}>
+                <div className="rcs-toolbar__right" style={{ justifyContent: "flex-start" }}>
+                  <button
+                    type="button"
+                    className="rcs-primary"
+                    onClick={() => {
+                      setDrawerIndex(null);
+                      setResolveIndex(drawerIndex);
+                    }}
+                  >
+                    Find Material
+                  </button>
+                  <button type="button" className="rcs-secondary" onClick={() => onCreateMaterial(drawerIndex)}>
                     Request New Material
                   </button>
-                ) : null}
+                </div>
               </section>
             </div>
           </div>
         </div>
+      ) : null}
+
+      {resolveIndex != null && payload.ingredients[resolveIndex] ? (
+        <MaterialResolutionDrawer
+          ingredient={payload.ingredients[resolveIndex]}
+          mapping={lineByTempRef.get(payload.ingredients[resolveIndex].temp_ref)}
+          propertyId={draft.propertyId}
+          currency={currency}
+          busy={matchingMaterials || saving}
+          onClose={() => {
+            if (resolveIssuesMode) {
+              const currentPos = issueIndexes.indexOf(resolveIndex);
+              const next = issueIndexes[currentPos + 1];
+              if (next != null) {
+                setResolveIndex(next);
+                return;
+              }
+              setResolveIssuesMode(false);
+            }
+            setResolveIndex(null);
+          }}
+          onSelectMaterial={(material) => {
+            onConfirmMaterialMapping?.(resolveIndex, material);
+            if (resolveIssuesMode) {
+              const currentPos = issueIndexes.indexOf(resolveIndex);
+              const next = issueIndexes[currentPos + 1];
+              setResolveIndex(next ?? null);
+              if (next == null) setResolveIssuesMode(false);
+            } else {
+              setResolveIndex(null);
+            }
+          }}
+          onRequestNewMaterial={() => {
+            onCreateMaterial(resolveIndex);
+            setResolveIndex(null);
+            setResolveIssuesMode(false);
+          }}
+        />
       ) : null}
     </div>
   );

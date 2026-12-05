@@ -14,19 +14,39 @@ const studio = read("SilaRecipeCreationStudio.tsx");
 assert.match(studio, /data-testid="recipe-creation-studio"/);
 assert.match(studio, /RecipeCreationIngredientGrid/);
 assert.match(studio, /Culinary Intelligence/);
+assert.match(studio, /Intelligent Culinary Workspace/);
+assert.match(studio, /AI Match All/);
+assert.match(studio, /Resolve Issues/);
 assert.match(studio, /Outlet & POS Assignment/);
+assert.match(studio, /MaterialResolutionDrawer/);
 assert.doesNotMatch(studio, /Continue to Material Mapping/);
+assert.doesNotMatch(studio, /AI Mode:\s*GEMINI/);
 
 const grid = read("RecipeCreationIngredientGrid.tsx");
 assert.match(grid, /data-testid="recipe-creation-ingredient-grid"/);
-assert.match(grid, /Mapped Material/);
-assert.match(grid, /AI Suggested/);
+assert.match(grid, /Ingredient \/ Mapped Material/);
+assert.match(grid, /Find Material/);
 assert.doesNotMatch(grid, /ing-card/);
+assert.match(grid, /Request New Material/);
+assert.match(grid, /rcs-more__menu/);
+
+const labels = read("recipeCreationLabels.ts");
+assert.match(labels, /displayDraftStatus/);
+assert.match(labels, /Review Required/);
+assert.match(labels, /Proportional Scaling/);
+assert.match(labels, /AI Suggested/);
+
+const ops = read("../culinary/CulinaryAiBuilderOps.tsx");
+assert.match(ops, /needsAutomaticMatch/);
+assert.match(ops, /bulkAcceptExactMappings/);
+assert.match(ops, /matchAll/);
 
 const planner = read("../culinary/CulinaryRecipePlannerWorkspace.tsx");
 assert.match(planner, /SilaRecipeCreationStudio/);
 assert.match(planner, /createCulinaryManualRecipeDraft/);
 assert.match(planner, /autoCreateManualDraft/);
+assert.match(planner, /forceMatch:\s*true/);
+assert.match(planner, /confirmMaterialMapping/);
 
 const recipes = read("../SilaRecipes.tsx");
 assert.match(recipes, /RecipeCreationStudioEntry/);
@@ -45,5 +65,13 @@ const controller = readFileSync(
 );
 assert.match(controller, /CreateManualDraft/);
 assert.match(controller, /drafts\/manual/);
+
+const materialService = readFileSync(
+  "/workspace/Backend/src/Modules/Buyer/Buyer.Application/Features/Shared/SilaCulinaryMaterialService.cs",
+  "utf8",
+);
+assert.match(materialService, /ExpandCulinarySearchQueries/);
+assert.match(materialService, /heavy whipping cream/);
+assert.match(materialService, /cilantro/);
 
 console.log("recipeCreationStudioGuard.test.ts: ok");

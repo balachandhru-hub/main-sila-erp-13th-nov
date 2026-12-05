@@ -479,7 +479,12 @@ namespace Buyer.Application.Features.Shared
                 IsActive = true
             });
 
-            if (request.SuggestAlias && !string.IsNullOrWhiteSpace(mapping.NormalizedDescription))
+            // Learn chef-confirmed ingredient→material aliases within tenant scope (pending approval).
+            bool descriptionsDiffer = !string.Equals(
+                NormalizeBasic(mapping.OriginalDescription),
+                NormalizeBasic(material.Description ?? string.Empty),
+                StringComparison.OrdinalIgnoreCase);
+            if ((request.SuggestAlias || descriptionsDiffer) && !string.IsNullOrWhiteSpace(mapping.NormalizedDescription))
             {
                 await CreatePendingAliasIfNotDuplicateAsync(
                     buyer.Id, mapping.OriginalDescription, material, draft.PropertyId, userId, actorName, cancellationToken);
@@ -913,23 +918,84 @@ namespace Buyer.Application.Features.Shared
             int cappedLimit = Math.Clamp(limit, 1, 50);
             string q = (query ?? string.Empty).Trim();
 
-            IQueryable<ItemBuyerMaster> dbQuery = _repository.ItemBuyerMaster
+            IQueryable<ItemBuyerMaster> baseQuery = _repository.ItemBuyerMaster
                 .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
 
-            if (!string.IsNullOrWhiteSpace(q))
+            List<ItemBuyerMaster> items;
+            if (string.IsNullOrWhiteSpace(q))
             {
-                string pattern = $"%{q}%";
-                dbQuery = dbQuery.Where(x =>
-                    EF.Functions.Like(x.Description, pattern)
-                    || EF.Functions.Like(x.MaterialCode, pattern)
-                    || (x.MaterialGroup != null && EF.Functions.Like(x.MaterialGroup, pattern))
-                    || (x.Barcode != null && EF.Functions.Like(x.Barcode, pattern)));
+                items = await baseQuery
+                    .OrderBy(x => x.Description)
+                    .Take(cappedLimit)
+                    .ToListAsync(cancellationToken);
             }
+            else
+            {
+                // Expand culinary synonyms + multi-token AND so "Cilantro" finds Coriander Leaves
+                // and "Heavy Whipping Cream" finds Whipping Cream without inventing codes.
+                List<string> variants = ExpandCulinarySearchQueries(q);
+                HashSet<Guid> seen = new();
+                List<ItemBuyerMaster> collected = new();
 
-            List<ItemBuyerMaster> items = await dbQuery
-                .OrderBy(x => x.Description)
-                .Take(cappedLimit)
-                .ToListAsync(cancellationToken);
+                foreach (string variant in variants)
+                {
+                    string pattern = $"%{variant}%";
+                    List<ItemBuyerMaster> batch = await baseQuery
+                        .Where(x =>
+                            EF.Functions.Like(x.Description, pattern)
+                            || EF.Functions.Like(x.MaterialCode, pattern)
+                            || (x.MaterialGroup != null && EF.Functions.Like(x.MaterialGroup, pattern))
+                            || (x.Barcode != null && EF.Functions.Like(x.Barcode, pattern)))
+                        .OrderBy(x => x.Description)
+                        .Take(cappedLimit * 2)
+                        .ToListAsync(cancellationToken);
+
+                    foreach (ItemBuyerMaster m in batch)
+                    {
+                        if (seen.Add(m.Id))
+                        {
+                            collected.Add(m);
+                        }
+                    }
+                }
+
+                // Multi-token AND: every significant token must appear (Heavy + Whipping + Cream → Whipping Cream rows)
+                string[] tokens = q.Split(new[] { ' ', ',', '/', '-', '_' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(t => t.Length >= 3 && !CulinarySearchStopWords.Contains(t))
+                    .Select(t => t.ToLowerInvariant())
+                    .Distinct()
+                    .Take(5)
+                    .ToArray();
+
+                if (tokens.Length >= 2)
+                {
+                    IQueryable<ItemBuyerMaster> tokenQuery = baseQuery;
+                    foreach (string token in tokens)
+                    {
+                        string pattern = $"%{token}%";
+                        tokenQuery = tokenQuery.Where(x =>
+                            EF.Functions.Like(x.Description, pattern)
+                            || EF.Functions.Like(x.MaterialCode, pattern));
+                    }
+
+                    List<ItemBuyerMaster> tokenBatch = await tokenQuery
+                        .OrderBy(x => x.Description)
+                        .Take(cappedLimit * 2)
+                        .ToListAsync(cancellationToken);
+
+                    foreach (ItemBuyerMaster m in tokenBatch)
+                    {
+                        if (seen.Add(m.Id))
+                        {
+                            collected.Add(m);
+                        }
+                    }
+                }
+
+                items = RankMaterialSearchResults(collected, q, variants, tokens)
+                    .Take(cappedLimit)
+                    .ToList();
+            }
 
             bool canViewCost = CanViewCost(roleId);
             List<Guid> matIds = items.Select(x => x.Id).ToList();
@@ -957,6 +1023,152 @@ namespace Buyer.Application.Features.Shared
                 Stock = stocks.GetValueOrDefault(m.Id),
                 Price = prices.GetValueOrDefault(m.Id)
             }).ToList();
+        }
+
+        private static readonly HashSet<string> CulinarySearchStopWords = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "and", "the", "for", "with", "from", "fresh", "local", "bulk", "pack", "pcs", "pkt"
+        };
+
+        private static readonly Dictionary<string, string[]> CulinarySearchSynonyms = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["cilantro"] = new[] { "coriander", "coriander leaves", "dhania" },
+            ["coriander leaves"] = new[] { "cilantro", "dhania" },
+            ["coriander"] = new[] { "cilantro", "dhania" },
+            ["heavy whipping cream"] = new[] { "whipping cream", "heavy cream", "whipping" },
+            ["heavy cream"] = new[] { "whipping cream", "heavy whipping cream" },
+            ["whipping cream"] = new[] { "heavy cream", "heavy whipping cream" },
+            ["kasuri methi"] = new[] { "dried fenugreek leaves", "fenugreek leaves", "kasuri" },
+            ["dried fenugreek leaves"] = new[] { "kasuri methi", "kasuri", "fenugreek" },
+            ["dried fenugreek"] = new[] { "kasuri methi", "kasuri" },
+            ["eggplant"] = new[] { "aubergine", "brinjal" },
+            ["aubergine"] = new[] { "eggplant", "brinjal" },
+            ["brinjal"] = new[] { "eggplant", "aubergine" },
+            ["chickpeas"] = new[] { "garbanzo", "garbanzo beans", "chana" },
+            ["chickpea"] = new[] { "garbanzo", "garbanzo beans", "chana" },
+            ["garbanzo beans"] = new[] { "chickpeas", "chickpea", "chana" },
+            ["scallions"] = new[] { "spring onion", "spring onions", "green onion" },
+            ["scallion"] = new[] { "spring onion", "green onion" },
+            ["spring onions"] = new[] { "scallion", "scallions", "green onion" },
+            ["cashew nuts"] = new[] { "cashew", "cashewnut", "cashew nut" },
+            ["cashew nut"] = new[] { "cashew", "cashewnut", "cashew nuts" },
+            ["table salt"] = new[] { "salt", "iodized salt", "cooking salt" },
+            ["cooking salt"] = new[] { "salt", "table salt" },
+        };
+
+        private static List<string> ExpandCulinarySearchQueries(string query)
+        {
+            List<string> variants = new() { query.Trim() };
+            string lower = query.Trim().ToLowerInvariant();
+
+            // Longer phrases first so "heavy whipping cream" is not partially rewritten by "whipping cream".
+            foreach (KeyValuePair<string, string[]> pair in CulinarySearchSynonyms
+                         .OrderByDescending(p => p.Key.Length))
+            {
+                bool exactOrBoundary =
+                    lower == pair.Key
+                    || System.Text.RegularExpressions.Regex.IsMatch(
+                        lower,
+                        $@"\b{System.Text.RegularExpressions.Regex.Escape(pair.Key)}\b",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                if (!exactOrBoundary)
+                {
+                    continue;
+                }
+
+                foreach (string syn in pair.Value)
+                {
+                    string replaced = System.Text.RegularExpressions.Regex.Replace(
+                        query,
+                        $@"\b{System.Text.RegularExpressions.Regex.Escape(pair.Key)}\b",
+                        syn,
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (!string.IsNullOrWhiteSpace(replaced))
+                    {
+                        variants.Add(replaced.Trim());
+                    }
+                    variants.Add(syn);
+                }
+            }
+
+            // Drop leading culinary adjectives so "Heavy Whipping Cream" also searches "Whipping Cream"
+            string[] adjectivePrefixes = { "heavy ", "fresh ", "dried ", "ground ", "whole ", "crushed " };
+            foreach (string prefix in adjectivePrefixes)
+            {
+                if (lower.StartsWith(prefix, StringComparison.Ordinal) && query.Length > prefix.Length + 2)
+                {
+                    variants.Add(query.Substring(prefix.Length).Trim());
+                }
+            }
+
+            return variants
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(10)
+                .ToList();
+        }
+
+        private static IEnumerable<ItemBuyerMaster> RankMaterialSearchResults(
+            List<ItemBuyerMaster> items,
+            string originalQuery,
+            List<string> variants,
+            string[] tokens)
+        {
+            string qLower = originalQuery.Trim().ToLowerInvariant();
+            return items
+                .Select(m =>
+                {
+                    string desc = (m.Description ?? string.Empty).Trim();
+                    string descLower = desc.ToLowerInvariant();
+                    string codeLower = (m.MaterialCode ?? string.Empty).ToLowerInvariant();
+                    int score = 1000;
+
+                    if (string.Equals(codeLower, qLower, StringComparison.Ordinal)) score -= 500;
+                    else if (codeLower.StartsWith(qLower, StringComparison.Ordinal)) score -= 400;
+
+                    foreach (string variant in variants)
+                    {
+                        string v = variant.ToLowerInvariant();
+                        if (descLower == v) score -= 350;
+                        else if (descLower.StartsWith(v, StringComparison.Ordinal)) score -= 250;
+                        else if (descLower.Contains(v, StringComparison.Ordinal)) score -= 120;
+                    }
+
+                    if (tokens.Length > 0 && tokens.All(t => descLower.Contains(t, StringComparison.Ordinal)))
+                    {
+                        score -= 80 * tokens.Length;
+                    }
+
+                    // Prefer culinary salt over "unsalted butter" / bath salt noise when query is salt-like
+                    if (qLower is "salt" or "table salt" or "cooking salt")
+                    {
+                        if (descLower.Contains("unsalted", StringComparison.Ordinal) ||
+                            descLower.Contains("bath salt", StringComparison.Ordinal) ||
+                            descLower.Contains("salty", StringComparison.Ordinal))
+                        {
+                            score += 200;
+                        }
+                        if (descLower.Contains("salt powder", StringComparison.Ordinal) ||
+                            descLower.StartsWith("salt", StringComparison.Ordinal) ||
+                            descLower.Contains(" iodized", StringComparison.Ordinal) ||
+                            descLower.Contains("black salt", StringComparison.Ordinal) ||
+                            descLower.Contains("sea salt", StringComparison.Ordinal) ||
+                            descLower.Contains("table salt", StringComparison.Ordinal))
+                        {
+                            score -= 180;
+                        }
+                    }
+
+                    // Prefer shorter, more specific descriptions after relevance
+                    score += Math.Min(desc.Length, 120);
+
+                    return (m, score);
+                })
+                .OrderBy(x => x.score)
+                .ThenBy(x => x.m.Description)
+                .Select(x => x.m);
         }
 
         public async Task<List<SilaCulinaryMaterialHistoryDto>> GetMappingHistoryAsync(
