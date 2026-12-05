@@ -630,8 +630,21 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.id}>
-                      <td>
+                    <tr
+                      key={row.id}
+                      className="sila-row-open"
+                      onClick={() => open(row)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          open(row);
+                        }
+                      }}
+                      tabIndex={0}
+                      role="link"
+                      aria-label={`Open ${row.businessReference || row.id}`}
+                    >
+                      <td onClick={(event) => event.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={`Select ${row.businessReference || row.id}`}
@@ -680,7 +693,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                       <td className="strk-result">
                         <ResultCell row={row} />
                       </td>
-                      <td>
+                      <td onClick={(event) => event.stopPropagation()}>
                         {canReprocess && row.action === "REPROCESS" && (
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setConfirming([row])}>Reprocess</button>
                         )}

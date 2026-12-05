@@ -168,6 +168,7 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaLiveInventory":
         return (
           <SilaLiveInventory
+            key={`live:${liveSearch ?? ""}:${liveHealth ?? ""}`}
             canTransfer={can.manageTransfer}
             canRequestPurchase={can.requestPurchase}
             canManageCount={can.manageCount}
@@ -277,7 +278,13 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaAuditLog":
         return <SilaAuditLog />;
       case "silaLocations":
-        return <SilaLocationMaster canManage={can.manageLocation} initialSearch={locationSearch} />;
+        return (
+          <SilaLocationMaster
+            key={`locations:${locationSearch ?? ""}`}
+            canManage={can.manageLocation}
+            initialSearch={locationSearch}
+          />
+        );
       case "silaMaterials":
         return (
           <SilaMaterialInventory
@@ -291,7 +298,13 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaSuppliers":
         return <SilaSuppliers canManage={can.manageMasterData} />;
       case "silaCompanyCodes":
-        return <SilaCompanyCodes canManage={can.manageMasterData} initialSearch={companySearch} />;
+        return (
+          <SilaCompanyCodes
+            key={`company:${companySearch ?? ""}`}
+            canManage={can.manageMasterData}
+            initialSearch={companySearch}
+          />
+        );
       case "silaPoImport":
         return <SilaPoImport canManage={can.manageMasterData} />;
       case "silaQuickTransferPolicy":

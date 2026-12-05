@@ -188,7 +188,20 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    className="sila-row-open"
+                    onClick={() => setOpenedId(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenedId(row.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`${row.status === "IN_PROGRESS" ? "Count" : "Open"} ${row.countNumber}`}
+                  >
                     <td className="sila-cell-strong">
                       <SilaDocLink
                         label={row.countNumber}

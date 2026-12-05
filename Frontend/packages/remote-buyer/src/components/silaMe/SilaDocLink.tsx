@@ -1,4 +1,5 @@
 import React from "react";
+import "./silaMeTheme.css";
 import "./control/SilaControl.css";
 
 interface SilaDocLinkProps {
@@ -25,20 +26,29 @@ const SilaDocLink: React.FC<SilaDocLinkProps> = ({
   disabled = false,
   title,
   children,
-}) => (
-  <button
-    type="button"
-    className={["sctl-link", "sila-doc-link", className].filter(Boolean).join(" ")}
-    aria-label={`${verb} ${label}`}
-    title={title ?? `${verb} ${label}`}
-    disabled={disabled}
-    onClick={(event) => {
-      event.stopPropagation();
-      onOpen();
-    }}
-  >
-    {children ?? label}
-  </button>
-);
+}) => {
+  const open = (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (disabled) return;
+    onOpen();
+  };
+
+  return (
+    <button
+      type="button"
+      className={["sila-doc-link", className].filter(Boolean).join(" ")}
+      aria-label={`${verb} ${label}`}
+      title={title ?? `${verb} ${label}`}
+      disabled={disabled}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") open(event);
+      }}
+    >
+      {children ?? label}
+    </button>
+  );
+};
 
 export default SilaDocLink;

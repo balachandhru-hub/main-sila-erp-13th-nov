@@ -179,7 +179,24 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({
                   const openDoc = () => onOpenDocument?.(row.referenceType, row.referenceId);
                   const docLabel = row.referenceNumber || row.transactionNumber;
                   return (
-                    <tr key={row.id}>
+                    <tr
+                      key={row.id}
+                      className={openable ? "sila-row-open" : undefined}
+                      onClick={openable ? openDoc : undefined}
+                      onKeyDown={
+                        openable
+                          ? (event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                openDoc();
+                              }
+                            }
+                          : undefined
+                      }
+                      tabIndex={openable ? 0 : undefined}
+                      role={openable ? "link" : undefined}
+                      aria-label={openable ? `Open ${docLabel}` : undefined}
+                    >
                       <td className="sila-cell-strong">
                         {openable && docLabel ? (
                           <SilaDocLink label={row.transactionNumber} onOpen={openDoc} />

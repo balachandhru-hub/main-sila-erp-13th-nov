@@ -243,7 +243,20 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    className="sila-row-open"
+                    onClick={() => setOpenId(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenId(row.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`Open ${row.itoNumber}`}
+                  >
                     <td className="sila-cell-strong">
                       <SilaDocLink label={row.itoNumber} onOpen={() => setOpenId(row.id)} />
                     </td>

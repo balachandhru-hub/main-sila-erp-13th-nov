@@ -10,8 +10,14 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(join(dir, rel), "utf8");
 
-assert.match(read("SilaDocLink.tsx"), /sctl-link/);
+assert.match(read("SilaDocLink.tsx"), /sila-doc-link/);
 assert.match(read("SilaDocLink.tsx"), /aria-label/);
+assert.match(read("silaMeTheme.css"), /\.sila-doc-link/);
+assert.match(read("silaMeTheme.css"), /sila-row-open/);
+
+const transfersRow = read("movements/SilaTransfers.tsx");
+assert.match(transfersRow, /sila-row-open/);
+assert.match(transfersRow, /setOpenId\(row\.id\)/);
 
 const transfers = read("movements/SilaTransfers.tsx");
 assert.match(transfers, /SilaDocLink/);
