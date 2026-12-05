@@ -233,21 +233,6 @@
   gap: 8px;
 }
 
-.arb-ops-ing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.cs2-ing-card.is-material-ready {
-  border-color: #86efac;
-  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.12);
-}
-
-.cs2-ing-card.is-material-ready .cs2-ing-card__body {
-  background: linear-gradient(180deg, #f3fdf7 0%, #ffffff 40%);
-}
 
 @media (max-width: 720px) {
   .arb-ops-costing__grid,

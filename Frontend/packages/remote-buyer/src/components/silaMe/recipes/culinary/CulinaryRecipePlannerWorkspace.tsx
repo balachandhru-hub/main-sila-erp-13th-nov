@@ -2026,155 +2026,169 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                           return (
                             <article
                               key={`${ing.temp_ref}-${idx}`}
-                              className={`cs2-ing-card rstudio-ingredient-card${ops.tone === "green" ? " is-material-ready" : ""}`}
+                              className={`cs2-ing-card cs2-ing-card--editor${ops.tone === "green" ? " is-material-ready" : ""}`}
                               data-testid="p1a-ingredient-card"
                             >
-                              <div className="cs2-ing-card__media">
-                                <StudioCover
-                                  compact
-                                  kind={resolveStudioKind(ing.description, ing.normalized_description, ing.recipe_uom)}
-                                  title={ing.description || ing.temp_ref}
-                                />
-                              </div>
-                              <div className="cs2-ing-card__body">
-                                <label className="cs2-ing-card__lock">
+                              <header className="cs2-ing-card__top">
+                                <div className="cs2-ing-card__media">
+                                  <StudioCover
+                                    compact
+                                    kind={resolveStudioKind(ing.description, ing.normalized_description, ing.recipe_uom)}
+                                    title={ing.description || ing.temp_ref}
+                                  />
+                                </div>
+                                <div className="cs2-ing-card__identity">
+                                  <div className="cs2-ing-card__title-row">
+                                    <input
+                                      className="sila-input cs2-ing-card__name"
+                                      aria-label={`Ingredient ${idx + 1} description`}
+                                      value={ing.description}
+                                      onChange={(e) =>
+                                        handleIngredientChange(idx, { description: e.target.value })
+                                      }
+                                    />
+                                    <label className="cs2-ing-card__lock">
+                                      <input
+                                        type="checkbox"
+                                        title="Lock ingredient during selective regeneration"
+                                        aria-label={`Lock ${ing.description}`}
+                                        checked={ing.locked}
+                                        onChange={(e) =>
+                                          handleIngredientChange(idx, { locked: e.target.checked })
+                                        }
+                                      />
+                                      <span>Lock</span>
+                                    </label>
+                                  </div>
+                                  <p className="cs2-ing-card__sub">
+                                    <span>{ing.temp_ref}</span>
+                                    <span>Norm: {ing.normalized_description || "—"}</span>
+                                    <span>{ing.provenance}</span>
+                                  </p>
+                                </div>
+                              </header>
+
+                              <div className="cs2-ing-card__fields">
+                                <label className="cs2-ing-field">
+                                  <span>Qty</span>
                                   <input
-                                    type="checkbox"
-                                    title="Lock ingredient during selective regeneration"
-                                    aria-label={`Lock ${ing.description}`}
-                                    checked={ing.locked}
+                                    type="number"
+                                    step="0.001"
+                                    min={0.0001}
+                                    aria-label={`Quantity for ${ing.description}`}
+                                    value={ing.quantity}
                                     onChange={(e) =>
-                                      handleIngredientChange(idx, { locked: e.target.checked })
+                                      handleIngredientChange(idx, {
+                                        quantity: Math.max(0.0001, Number(e.target.value) || 0.001),
+                                      })
                                     }
                                   />
-                                  Lock
                                 </label>
-                                <input
-                                  className="sila-input"
-                                  aria-label={`Ingredient ${idx + 1} description`}
-                                  value={ing.description}
-                                  onChange={(e) =>
-                                    handleIngredientChange(idx, { description: e.target.value })
-                                  }
-                                />
-                                <p className="cs2-ing-card__sub">
-                                  {ing.temp_ref} · Norm: {ing.normalized_description || "—"} · {ing.provenance}
-                                </p>
-                                <div className="cs2-ing-card__fields">
-                                  <label className="sila-field">
-                                    <span className="sila-label">Qty</span>
-                                    <input
-                                      type="number"
-                                      step="0.001"
-                                      min={0.0001}
-                                      className="sila-input"
-                                      aria-label={`Quantity for ${ing.description}`}
-                                      value={ing.quantity}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          quantity: Math.max(0.0001, Number(e.target.value) || 0.001),
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">UOM</span>
-                                    <input
-                                      className="sila-input"
-                                      aria-label={`UOM for ${ing.description}`}
-                                      value={ing.recipe_uom}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          recipe_uom: e.target.value.toUpperCase(),
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">Basis</span>
-                                    <select
-                                      className="sila-select"
-                                      aria-label={`Basis for ${ing.description}`}
-                                      value={ing.quantity_basis}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, { quantity_basis: e.target.value })
-                                      }
-                                    >
-                                      <option value="RAW">RAW</option>
-                                      <option value="EDIBLE">EDIBLE</option>
-                                    </select>
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">Yield %</span>
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={100}
-                                      className="sila-input"
-                                      aria-label={`Yield % for ${ing.description}`}
-                                      value={ing.yield_percent}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          yield_percent: Math.min(
-                                            100,
-                                            Math.max(1, Number(e.target.value) || 100)
-                                          ),
-                                          yield_source: "CHEF_CONFIRMED",
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field" style={{ gridColumn: "1 / -1" }}>
-                                    <span className="sila-label">Scaling</span>
-                                    <select
-                                      className="sila-select"
-                                      aria-label={`Scaling method for ${ing.description}`}
-                                      value={ing.scaling_method}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, { scaling_method: e.target.value })
-                                      }
-                                    >
-                                      {SCALING_METHODS.map((m) => (
-                                        <option key={m} value={m}>
-                                          {m}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
+                                <label className="cs2-ing-field">
+                                  <span>UOM</span>
+                                  <input
+                                    aria-label={`UOM for ${ing.description}`}
+                                    value={ing.recipe_uom}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, {
+                                        recipe_uom: e.target.value.toUpperCase(),
+                                      })
+                                    }
+                                  />
+                                </label>
+                                <label className="cs2-ing-field">
+                                  <span>Basis</span>
+                                  <select
+                                    aria-label={`Basis for ${ing.description}`}
+                                    value={ing.quantity_basis}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, { quantity_basis: e.target.value })
+                                    }
+                                  >
+                                    <option value="RAW">RAW</option>
+                                    <option value="EDIBLE">EDIBLE</option>
+                                  </select>
+                                </label>
+                                <label className="cs2-ing-field">
+                                  <span>Yield %</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    aria-label={`Yield % for ${ing.description}`}
+                                    value={ing.yield_percent}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, {
+                                        yield_percent: Math.min(
+                                          100,
+                                          Math.max(1, Number(e.target.value) || 100)
+                                        ),
+                                        yield_source: "CHEF_CONFIRMED",
+                                      })
+                                    }
+                                  />
+                                </label>
+                                <label className="cs2-ing-field cs2-ing-field--wide">
+                                  <span>Scaling</span>
+                                  <select
+                                    aria-label={`Scaling method for ${ing.description}`}
+                                    value={ing.scaling_method}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, { scaling_method: e.target.value })
+                                    }
+                                  >
+                                    {SCALING_METHODS.map((m) => (
+                                      <option key={m} value={m}>
+                                        {m}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+
+                              <div className="cs2-ing-card__metrics">
+                                <div>
+                                  <em>Edible</em>
+                                  <strong>
+                                    {scaledRow?.scaled_edible_qty ?? ing.quantity} {ing.recipe_uom}
+                                  </strong>
                                 </div>
-                                <div className="cs2-ing-card__meta">
-                                  <span>
-                                    Edible{" "}
+                                <div>
+                                  <em>Raw</em>
+                                  <strong>
+                                    {scaledRow?.scaled_raw_qty ?? ing.quantity} {ing.recipe_uom}
+                                  </strong>
+                                </div>
+                                {mappingLine?.availableStock != null ? (
+                                  <div>
+                                    <em>Stock</em>
                                     <strong>
-                                      {scaledRow?.scaled_edible_qty ?? ing.quantity}
-                                    </strong>{" "}
-                                    {ing.recipe_uom}
-                                  </span>
-                                  <span>
-                                    Raw{" "}
-                                    <strong>{scaledRow?.scaled_raw_qty ?? ing.quantity}</strong>{" "}
-                                    {ing.recipe_uom}
-                                  </span>
-                                  <span className={`arb-ops-badge arb-ops-badge--${ops.tone}`}>
-                                    {ops.label}
-                                  </span>
-                                  {mappingLine?.availableStock != null ? (
-                                    <span className="cs2-ing-card__sub">
-                                      Stock {mappingLine.availableStock} {mappingLine.stockUom || mappingLine.recipeUom}
-                                    </span>
-                                  ) : null}
-                                  <span className="cs2-ing-card__sub">{ing.yield_source}</span>
-                                </div>
-                                {scaledRow?.requires_manual_review ? (
-                                  <div className="cs2-badge cs2-badge--warn">
-                                    Review: {scaledRow.note || "Manual taste check"}
+                                      {mappingLine.availableStock} {mappingLine.stockUom || mappingLine.recipeUom}
+                                    </strong>
                                   </div>
-                                ) : null}
-                                <div className="cs2-ing-card__actions arb-ops-ing-actions">
+                                ) : (
+                                  <div>
+                                    <em>Yield source</em>
+                                    <strong>{ing.yield_source}</strong>
+                                  </div>
+                                )}
+                              </div>
+
+                              {scaledRow?.requires_manual_review ? (
+                                <div className="cs2-badge cs2-badge--warn">
+                                  Review: {scaledRow.note || "Manual taste check"}
+                                </div>
+                              ) : null}
+
+                              <footer className="cs2-ing-card__footer">
+                                <span className={`arb-ops-badge arb-ops-badge--${ops.tone}`}>
+                                  {ops.label}
+                                </span>
+                                <div className="cs2-ing-card__actions">
                                   {ops.canCreateMaterial ? (
                                     <button
                                       type="button"
-                                      className="sila-btn sila-btn--sm sila-btn--primary"
+                                      className="cs2-ing-action cs2-ing-action--primary"
                                       onClick={() => setCreateMaterialFor(ing)}
                                     >
                                       Create material
@@ -2183,7 +2197,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                                   {ops.canCreatePo && mappingLine ? (
                                     <button
                                       type="button"
-                                      className="sila-btn sila-btn--sm sila-btn--secondary"
+                                      className="cs2-ing-action"
                                       onClick={() => setCreatePoFor(mappingLine)}
                                     >
                                       Create PO
@@ -2191,14 +2205,14 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                                   ) : null}
                                   <button
                                     type="button"
-                                    className="sila-btn sila-btn--sm sila-btn--secondary"
+                                    className="cs2-ing-action"
                                     onClick={() => handleRemoveIngredient(idx)}
                                     title="Remove ingredient"
                                   >
                                     Remove
                                   </button>
                                 </div>
-                              </div>
+                              </footer>
                             </article>
                           );
                         })
