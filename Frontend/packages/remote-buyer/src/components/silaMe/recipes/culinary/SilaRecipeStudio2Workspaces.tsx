@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { ArrowUpRight, Maximize2, Minimize2 } from "lucide-react";
+import React, { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowUpRight, Cpu } from "lucide-react";
 import type { SilaCulinaryAiFeatureFlags, SilaCulinaryAiStatus } from "../../../../api/silaMe/silaCulinaryAiApi";
 import type { SilaRecipeDashboard } from "../../../../api/silaMe/silaRecipeToolsApi";
 import type { SilaMePermissions } from "../../silaMePermissions";
@@ -16,6 +17,10 @@ import CulinaryEventMrpStudioWorkspace from "./CulinaryEventMrpStudioWorkspace";
 import CulinaryEventPnlStudioWorkspace from "./CulinaryEventPnlStudioWorkspace";
 import CulinaryProductionAnalyticsReportWorkspaces from "./CulinaryProductionAnalyticsReportWorkspaces";
 import CulinaryAiEngineSetupWorkspace from "./CulinaryAiEngineSetupWorkspace";
+import {
+  getIntelligenceFocusMeta,
+  isIntelligenceFocusKind,
+} from "./culinaryIntelligenceFocus";
 
 interface SilaRecipeStudio2WorkspacesProps {
   route: SilaRecipeRoute;
@@ -58,6 +63,7 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
   onOpenRecipeView,
   onRefreshAiStatus,
 }) => {
+  const navigate = useNavigate();
   const [handoverDraftId, setHandoverDraftId] = React.useState<string | null>(() => {
     try {
       return typeof window !== "undefined" ? window.sessionStorage.getItem(ACTIVE_MAT_DRAFT_KEY) : null;
@@ -66,34 +72,38 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
     }
   });
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const focusMeta =
+    isCulinaryWorkspaceRoute(route) && isIntelligenceFocusKind(route.kind)
+      ? getIntelligenceFocusMeta(route.kind)
+      : null;
+  const isFocusMode = Boolean(focusMeta);
 
-  const supportsFullscreen =
-    isCulinaryWorkspaceRoute(route) &&
-    route.kind !== "overview" &&
-    route.kind !== "menus" &&
-    route.kind !== "ai-setup";
-
-  useEffect(() => {
-    setIsFullscreen(false);
-  }, [route.kind]);
-
-  useEffect(() => {
-    if (!isFullscreen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsFullscreen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isFullscreen]);
+  const handleFocusBack = React.useCallback(() => {
+    const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof historyIdx === "number" && historyIdx > 0) {
+      navigate(-1);
+      return;
+    }
+    // Fallback when this was a direct entry: return to Recipe Master, not Culinary home.
+    onSelectRecipeRoute("list");
+  }, [navigate, onSelectRecipeRoute]);
 
   useEffect(() => {
     if (route.kind === "menus" && onNavigateGlobal) {
       onNavigateGlobal("silaMenuStudio");
     }
   }, [route.kind, onNavigateGlobal]);
+
+  useEffect(() => {
+    if (!isFocusMode) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.body.classList.add("sila-intelligence-focus");
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.classList.remove("sila-intelligence-focus");
+    };
+  }, [isFocusMode]);
 
   const handleSelectMaterialDraft = React.useCallback((draftId: string | null) => {
     setHandoverDraftId(draftId);
@@ -115,7 +125,7 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
     [handleSelectMaterialDraft, onSelectRecipeRoute],
   );
 
-  const nav = showOptions ? (
+  const nav = showOptions && !isFocusMode ? (
     <SilaRecipeStudio2Nav
       id={optionsPanelId}
       activeRoute={route}
@@ -221,25 +231,64 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
     }
   };
 
+  const showSiblingTabs = (focusMeta?.siblings.length ?? 0) > 1;
+  const aiMode = aiStatus?.operatingMode ?? "LOCAL";
+
   return (
-    <div className="cs2-shell">
-      {!isFullscreen && nav}
-      <div className={`cs2-workspace-fs${isFullscreen ? " is-fullscreen" : ""}`}>
-        {supportsFullscreen && (
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button
-              type="button"
-              className="sila-studio-btn sila-studio-btn--secondary"
-              onClick={() => setIsFullscreen((fs) => !fs)}
-              aria-label={isFullscreen ? "Exit Full-Screen Intelligence Mode" : "Maximize workspace"}
-              title={isFullscreen ? "Exit full screen (Esc)" : "Full-Screen Intelligence Mode"}
-              data-testid="culinary-fullscreen-toggle"
-            >
-              {isFullscreen ? <Minimize2 size={14} strokeWidth={1.9} aria-hidden="true" /> : <Maximize2 size={14} strokeWidth={1.9} aria-hidden="true" />}
-              <span>{isFullscreen ? "Exit Full Screen" : "Full Screen"}</span>
-            </button>
-          </div>
-        )}
+    <div className={`cs2-shell${isFocusMode ? " cs2-shell--focus" : ""}`}>
+      {!isFocusMode && nav}
+      <div
+        className={`cs2-workspace-fs${isFocusMode ? " is-fullscreen" : ""}`}
+        data-testid={isFocusMode ? "culinary-intelligence-focus" : undefined}
+      >
+        {focusMeta ? (
+          <header className="cs2-focus-chrome" data-testid="culinary-focus-chrome">
+            <div className="cs2-focus-chrome__left">
+              <button
+                type="button"
+                className="sila-studio-btn sila-studio-btn--secondary"
+                onClick={handleFocusBack}
+                data-testid="culinary-focus-back"
+              >
+                <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>Back</span>
+              </button>
+              <div className="cs2-focus-chrome__title">
+                <strong>{focusMeta.title}</strong>
+                <span>AI Mode: {aiMode}</span>
+              </div>
+            </div>
+            <div className="cs2-focus-chrome__right">
+              {showSiblingTabs ? (
+                <div className="cs2-focus-chrome__tabs" role="tablist" aria-label={`${focusMeta.title} workspaces`}>
+                  {focusMeta.siblings.map((sibling) => (
+                    <button
+                      key={sibling.kind}
+                      type="button"
+                      role="tab"
+                      aria-selected={route.kind === sibling.kind}
+                      className={route.kind === sibling.kind ? "is-active" : undefined}
+                      onClick={() => onSelectRecipeRoute(sibling.kind)}
+                    >
+                      {sibling.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {route.kind !== "ai-setup" ? (
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--secondary"
+                  onClick={() => onSelectRecipeRoute("ai-setup")}
+                  data-testid="culinary-focus-ai-setup"
+                >
+                  <Cpu size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span>AI Setup</span>
+                </button>
+              ) : null}
+            </div>
+          </header>
+        ) : null}
         {renderBody()}
       </div>
     </div>

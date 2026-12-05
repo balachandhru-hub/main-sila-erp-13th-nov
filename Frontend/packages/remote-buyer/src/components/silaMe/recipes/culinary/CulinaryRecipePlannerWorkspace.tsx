@@ -44,9 +44,21 @@ import {
   triggerBlobDownload,
 } from "./culinaryRecipePlannerHelpers";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
-import CulinaryAiRecipeBuilderLanding, { type AiBuilderQuickAction } from "./CulinaryAiRecipeBuilderLanding";
+import CulinaryAiRecipeBuilderLanding, {
+  KitchenOutletMultiSelect,
+  type AiBuilderQuickAction,
+} from "./CulinaryAiRecipeBuilderLanding";
 import { inferCulinaryBriefFromPrompt } from "./culinaryAiBriefInference";
 import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
+import {
+  CulinaryAiBuilderCostingPanel,
+  CulinaryAiBuilderCreatePoModal,
+  CulinaryAiBuilderMaterialCreateModal,
+  resolveIngredientOpsStatus,
+  useAiBuilderMaterialWorkspace,
+  type OutletCostingDraft,
+} from "./CulinaryAiBuilderOps";
+import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import "../SilaRecipeStudio.css";
 import "./CulinarySuite.css";
 import "./CulinaryAiRecipeBuilderLanding.css";
@@ -136,7 +148,13 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   // Left Panel Inputs (Modes A-G)
   const [generationMode, setGenerationMode] = useState<CulinaryGenerationMode>("DISH_NAME");
-  const [locationId, setLocationId] = useState<string>("");
+  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const locationId = locationIds[0] ?? "";
+  const [menuPrice, setMenuPrice] = useState("");
+  const [posCode, setPosCode] = useState("");
+  const [outletCostingDrafts, setOutletCostingDrafts] = useState<OutletCostingDraft[]>([]);
+  const [createMaterialFor, setCreateMaterialFor] = useState<CulinaryIngredientLine | null>(null);
+  const [createPoFor, setCreatePoFor] = useState<SilaCulinaryMaterialMappingLine | null>(null);
   const [recipeName, setRecipeName] = useState("");
   const [recipeDescription, setRecipeDescription] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -178,6 +196,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   // Active Draft State
   const [activeDraft, setActiveDraft] = useState<CulinaryRecipeDraftDetail | null>(null);
+  const materialOps = useAiBuilderMaterialWorkspace(activeDraft?.id);
   const [payload, setPayload] = useState<CulinaryStructuredRecipePayload | null>(null);
   const [previousPayload, setPreviousPayload] = useState<CulinaryStructuredRecipePayload | null>(null);
   const [conversation, setConversation] = useState<CulinaryConversationTurn[]>([]);
@@ -243,7 +262,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       setContext(ctx);
       setDrafts(list);
       if (!locId && ctx.locations.length > 0) {
-        setLocationId((prev) => prev || ctx.locations[0].locationId);
+        setLocationIds((prev) => (prev.length ? prev : [ctx.locations[0].locationId]));
       }
     } catch (err: unknown) {
       setContextError(err instanceof Error ? err.message : "Failed to load Culinary Planner.");
@@ -280,13 +299,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     setScalePrepBufferPct(0);
     setServerScaleResult(null);
     setCompareRevisionNumber(null);
+    const headerLocs = detail.payload.header.location_ids?.filter(Boolean) ?? [];
+    if (headerLocs.length) setLocationIds(headerLocs);
+    else if (detail.locationId) setLocationIds([detail.locationId]);
+    if (detail.payload.header.menu_price != null) setMenuPrice(String(detail.payload.header.menu_price));
+    if (detail.payload.header.pos_code) setPosCode(detail.payload.header.pos_code);
+    if (detail.payload.header.target_food_cost_percent != null) {
+      setTargetFoodCostPercent(String(detail.payload.header.target_food_cost_percent));
+    }
     setDirty(false);
   }, []);
 
-  const handleLocationChange = async (newLocationId: string) => {
-    setLocationId(newLocationId);
+  const handleLocationIdsChange = async (nextIds: string[]) => {
+    const unique = Array.from(new Set(nextIds.filter(Boolean)));
+    setLocationIds(unique.length ? unique : locationIds);
+    const primary = unique[0] || locationId;
+    if (!primary) return;
     try {
-      const ctx = await getCulinaryPlannerContext(newLocationId || null);
+      const ctx = await getCulinaryPlannerContext(primary);
       setContext(ctx);
     } catch {
       // ignore
@@ -429,6 +459,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           targetSellingPrice: targetSellingPrice ? Number(targetSellingPrice) : null,
           targetFoodCostPercent: targetFoodCostPercent ? Number(targetFoodCostPercent) : null,
           locationId: locationId || null,
+          locationIds: locationIds.length ? locationIds : null,
           sourceRecipeId: sourceRecipeId || null,
           sourceDocumentName: docExtract?.filename ?? null,
           extractedDocumentText: docExtract?.extracted_text ?? null,
@@ -783,12 +814,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     if (!activeDraft || !payload) return;
     setSaving(true);
     try {
+      const enrichedPayload: CulinaryStructuredRecipePayload = {
+        ...payload,
+        header: {
+          ...payload.header,
+          menu_price: menuPrice ? Number(menuPrice) : payload.header.menu_price ?? null,
+          pos_code: posCode.trim() || payload.header.pos_code || null,
+          target_food_cost_percent: targetFoodCostPercent
+            ? Number(targetFoodCostPercent)
+            : payload.header.target_food_cost_percent ?? null,
+          location_ids: locationIds.length ? locationIds : payload.header.location_ids ?? null,
+        },
+      };
       const saved = await saveCulinaryRecipeDraft(activeDraft.id, {
         expectedRevisionNumber: activeDraft.revisionNumber,
         status: nextStatus ?? "CHEF_REVIEW",
         changeType: "CHEF_EDIT",
         changeSummary: "Chef reviewed and saved recipe draft.",
-        payload,
+        payload: enrichedPayload,
         conversation,
         validationWarnings,
       });
@@ -869,35 +912,18 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
   return (
     <div className="cs2-shell" data-testid="culinary-recipe-planner-workspace">
-      <div className="cs2-header">
-        <div>
-          <h2 className="cs2-title">AI Recipe Builder</h2>
-          <p className="cs2-subtitle">
+      {activeDraft ? (
+        <div className="cs2-header cs2-header--compact">
+          <p className="cs2-subtitle" style={{ margin: 0 }}>
             Enter a dish name — SILA Culinary Intelligence prepares ingredients, mapping, stock checks, and costing for chef review.
           </p>
-        </div>
-        <div className="cs2-actions-row">
-          {activeDraft ? (
+          <div className="cs2-actions-row">
             <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={handleNewRecipe}>
               New Recipe
             </button>
-          ) : null}
-          <button
-            type="button"
-            className={`sila-btn sila-btn--sm ${workspaceMode === "PHASE1A" ? "sila-btn--primary" : "sila-btn--secondary"}`}
-            onClick={() => setWorkspaceMode("PHASE1A")}
-          >
-            AI Recipe Builder
-          </button>
-          <button
-            type="button"
-            className="sila-btn sila-btn--sm sila-btn--secondary"
-            onClick={() => onOpenWorkspace("ai-setup")}
-          >
-            AI Setup
-          </button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {workspaceMode === "PHASE0_DEMO" ? (
         <>
@@ -1084,14 +1110,16 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             onExcludeTextChange={setExcludeText}
             additionalInstructions={additionalInstructions}
             onAdditionalInstructionsChange={setAdditionalInstructions}
-            locationId={locationId}
+            locationIds={locationIds}
             locations={(context?.locations ?? []).map((loc) => ({
               locationId: loc.locationId,
               locationName: loc.locationName,
               locationCode: loc.locationCode,
               outletName: loc.outletName,
             }))}
-            onLocationChange={handleLocationChange}
+            onLocationIdsChange={(ids) => {
+              void handleLocationIdsChange(ids);
+            }}
             generating={generating}
             generationStage={generationStage}
             drafts={drafts}
@@ -1177,359 +1205,376 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             </div>
           )}
 
-          <div className="arb-compact-draft" role="status">
-            Draft · Isolated from Recipe Master until approved
-            {activeDraft ? ` · ${activeDraft.status}` : " · Advanced brief"}
-          </div>
-          {!activeDraft ? (
-            <div className="cs2-actions-row" style={{ marginBottom: 8 }}>
-              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setShowAdvancedBrief(false)}>
-                Back to AI Recipe Builder
-              </button>
-              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setWorkspaceMode("PHASE0_DEMO")}>
-                Scaling Simulator
-              </button>
+          {activeDraft ? (
+            <div className="arb-compact-draft" role="status">
+              Draft · Isolated from Recipe Master until approved · {activeDraft.status}
             </div>
           ) : null}
 
-          <div className={`cs2-planner-grid${activeDraft ? " cs2-planner-grid--focused" : ""}`}>
-            {/* LEFT PANEL — ADVANCED RECIPE INPUTS (hidden after generation) */}
-            {!activeDraft ? (
-            <form className="cs2-card" onSubmit={handleGenerate} data-testid="culinary-planner-inputs">
-              <div className="cs2-card__head">
-                <h3 className="cs2-card__title">Advanced Recipe Brief</h3>
-                <span className="cs2-badge cs2-badge--indigo">Optional</span>
-              </div>
-
-              <div className="cs2-mode-tabs" role="tablist" aria-label="Generation Modes">
-                {MODE_OPTIONS.map((m) => (
+          {!activeDraft ? (
+            <form className="arb-brief" onSubmit={handleGenerate} data-testid="culinary-planner-inputs">
+              <header className="arb-brief__top">
+                <div className="arb-brief__top-copy">
                   <button
-                    key={m.id}
                     type="button"
-                    role="tab"
-                    aria-selected={generationMode === m.id}
-                    className={`cs2-mode-btn ${generationMode === m.id ? "is-active" : ""}`}
-                    onClick={() => setGenerationMode(m.id)}
-                    title={m.hint}
+                    className="arb-brief__back"
+                    onClick={() => setShowAdvancedBrief(false)}
                   >
-                    {m.label}
+                    ← Back to AI Recipe Builder
                   </button>
-                ))}
-              </div>
-
-              <div className="cs2-shell" style={{ marginTop: 12, gap: 10 }}>
-                {context && context.locations.length > 0 && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-location">Property / Kitchen / Outlet</label>
-                    <select
-                      id="p1a-location"
-                      className="sila-select"
-                      value={locationId}
-                      onChange={(e) => handleLocationChange(e.target.value)}
-                    >
-                      {context.locations.map((loc) => (
-                        <option key={loc.locationId} value={loc.locationId}>
-                          {loc.locationName} ({loc.locationCode})
-                          {loc.outletName ? ` · ${loc.outletName}` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-name">Recipe Name</label>
-                  <input
-                    id="p1a-name"
-                    className="sila-input"
-                    placeholder="e.g., Butter Chicken"
-                    value={recipeName}
-                    onChange={(e) => setRecipeName(e.target.value)}
-                  />
+                  <h2>Advanced Recipe Brief</h2>
+                  <p>Shape the generation inputs — kitchen, mode, profile, and constraints — then let Culinary Intelligence draft.</p>
                 </div>
+                <button
+                  type="button"
+                  className="arb-brief__ghost"
+                  onClick={() => setWorkspaceMode("PHASE0_DEMO")}
+                >
+                  Scaling Simulator
+                </button>
+              </header>
 
-                {(generationMode === "DETAILED_INSTRUCTIONS" || generationMode === "DISH_NAME") && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-desc">
-                      {generationMode === "DETAILED_INSTRUCTIONS" ? "Detailed Chef Instructions" : "Recipe Description / Brief"}
-                    </label>
-                    <textarea
-                      id="p1a-desc"
-                      className="sila-input"
-                      rows={3}
-                      placeholder="e.g., Create a mildly spicy Indian butter chicken recipe for fifty guests using boneless chicken."
-                      value={recipeDescription}
-                      onChange={(e) => setRecipeDescription(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                {generationMode === "EXISTING_RECIPE" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-existing">Reference Existing Recipe (Read-Only)</label>
-                    <select
-                      id="p1a-existing"
-                      className="sila-select"
-                      value={sourceRecipeId}
-                      onChange={(e) => setSourceRecipeId(e.target.value)}
+              <section className="arb-brief__panel" aria-label="Generation mode">
+                <div className="arb-brief__panel-head">
+                  <h3>How should we generate?</h3>
+                  <span>{MODE_OPTIONS.find((m) => m.id === generationMode)?.hint}</span>
+                </div>
+                <div className="arb-brief__modes" role="tablist" aria-label="Generation Modes">
+                  {MODE_OPTIONS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={generationMode === m.id}
+                      className={`arb-brief__mode ${generationMode === m.id ? "is-active" : ""}`}
+                      onClick={() => setGenerationMode(m.id)}
+                      title={m.hint}
                     >
-                      <option value="">-- Select authorized recipe --</option>
-                      {(context?.existingRecipes ?? []).map((r) => (
-                        <option key={r.recipeId} value={r.recipeId}>
-                          {r.recipeCode} · {r.name} ({r.servingQty} {r.servingUom})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
 
-                {generationMode === "AVAILABLE_INGREDIENTS" && (
-                  <div className="sila-field">
-                    <label className="sila-label">Available Kitchen Stock (Read-Only)</label>
-                    <div style={{ maxHeight: 140, overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: 8, padding: 8 }}>
-                      {(context?.availableStock ?? []).length === 0 ? (
-                        <p className="cs2-empty-note">No positive stock rows found for this kitchen; type ingredients below.</p>
-                      ) : (
-                        context?.availableStock.map((item) => (
-                          <label key={item.materialId} className="cs2-checkbox-row" style={{ marginBottom: 4, fontSize: 12 }}>
-                            <input
-                              type="checkbox"
-                              checked={selectedStockIds.includes(item.materialId)}
-                              onChange={(e) =>
-                                setSelectedStockIds((prev) =>
-                                  e.target.checked
-                                    ? [...prev, item.materialId]
-                                    : prev.filter((id) => id !== item.materialId)
-                                )
-                              }
-                            />
-                            <span>
-                              {item.description} ({item.onHandQty} {item.baseUom})
-                            </span>
-                          </label>
-                        ))
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Dish foundation</h3>
+                  <span>Kitchen context and the core brief</span>
+                </div>
+                <div className="arb-brief__grid">
+                  {context && context.locations.length > 0 ? (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <KitchenOutletMultiSelect
+                        locations={context.locations.map((loc) => ({
+                          locationId: loc.locationId,
+                          locationName: loc.locationName,
+                          locationCode: loc.locationCode,
+                          outletName: loc.outletName,
+                        }))}
+                        locationIds={locationIds}
+                        onLocationIdsChange={(ids) => {
+                          void handleLocationIdsChange(ids);
+                        }}
+                        disabled={generating}
+                      />
+                    </div>
+                  ) : null}
+
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Recipe Name</span>
+                    <input
+                      id="p1a-name"
+                      placeholder="e.g., Butter Chicken"
+                      value={recipeName}
+                      onChange={(e) => setRecipeName(e.target.value)}
+                    />
+                  </label>
+
+                  {(generationMode === "DETAILED_INSTRUCTIONS" || generationMode === "DISH_NAME") && (
+                    <label className="arb-brief__field arb-brief__field--wide">
+                      <span>
+                        {generationMode === "DETAILED_INSTRUCTIONS" ? "Detailed Chef Instructions" : "Recipe Description / Brief"}
+                      </span>
+                      <textarea
+                        id="p1a-desc"
+                        rows={4}
+                        placeholder="e.g., Create a mildly spicy Indian butter chicken recipe for fifty guests using boneless chicken."
+                        value={recipeDescription}
+                        onChange={(e) => setRecipeDescription(e.target.value)}
+                      />
+                    </label>
+                  )}
+
+                  {generationMode === "EXISTING_RECIPE" && (
+                    <label className="arb-brief__field arb-brief__field--wide">
+                      <span>Reference Existing Recipe (Read-Only)</span>
+                      <select
+                        id="p1a-existing"
+                        value={sourceRecipeId}
+                        onChange={(e) => setSourceRecipeId(e.target.value)}
+                      >
+                        <option value="">-- Select authorized recipe --</option>
+                        {(context?.existingRecipes ?? []).map((r) => (
+                          <option key={r.recipeId} value={r.recipeId}>
+                            {r.recipeCode} · {r.name} ({r.servingQty} {r.servingUom})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {generationMode === "AVAILABLE_INGREDIENTS" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Available Kitchen Stock (Read-Only)</span>
+                      <div className="arb-brief__stock">
+                        {(context?.availableStock ?? []).length === 0 ? (
+                          <p className="cs2-empty-note">No positive stock rows found for this kitchen; type ingredients below.</p>
+                        ) : (
+                          context?.availableStock.map((item) => (
+                            <label key={item.materialId} className="arb-brief__check">
+                              <input
+                                type="checkbox"
+                                checked={selectedStockIds.includes(item.materialId)}
+                                onChange={(e) =>
+                                  setSelectedStockIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, item.materialId]
+                                      : prev.filter((id) => id !== item.materialId)
+                                  )
+                                }
+                              />
+                              <span>
+                                {item.description} ({item.onHandQty} {item.baseUom})
+                              </span>
+                            </label>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {generationMode === "DOCUMENT" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Upload Recipe Document (PDF, DOCX, XLSX, TXT)</span>
+                      <input
+                        id="p1a-doc-upload"
+                        type="file"
+                        accept=".pdf,.docx,.xlsx,.txt"
+                        disabled={docUploading}
+                        onChange={handleDocumentUpload}
+                      />
+                      {docUploading && <span className="cs2-empty-note">Extracting document...</span>}
+                      {docExtract && (
+                        <div className="arb-brief__upload-meta">
+                          <strong>{docExtract.filename}</strong> ({docExtract.file_type}) · {docExtract.line_count} lines
+                          {docExtract.missing_quantities_detected.length > 0 ? (
+                            <div className="cs2-badge cs2-badge--warn">
+                              Missing quantities: {docExtract.missing_quantities_detected.length} line(s)
+                            </div>
+                          ) : null}
+                          {docExtract.warnings.map((w, idx) => (
+                            <div key={idx} className="arb-brief__warn">{w}</div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {generationMode === "DOCUMENT" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-doc-upload">Upload Recipe Document (PDF, DOCX, XLSX, TXT)</label>
-                    <input
-                      id="p1a-doc-upload"
-                      type="file"
-                      accept=".pdf,.docx,.xlsx,.txt"
-                      disabled={docUploading}
-                      onChange={handleDocumentUpload}
-                    />
-                    {docUploading && <span className="cs2-empty-note">Extracting document...</span>}
-                    {docExtract && (
-                      <div className="cs2-diff-box" style={{ marginTop: 6 }}>
-                        <div style={{ fontSize: 12 }}>
-                          <strong>{docExtract.filename}</strong> ({docExtract.file_type}) · {docExtract.line_count} lines
+                  {generationMode === "DISH_IMAGE" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Upload Dish Photograph (JPG, PNG, WEBP)</span>
+                      <input
+                        id="p1a-img-upload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={imageUploading}
+                        onChange={handleImageUpload}
+                      />
+                      {imageUploading && <span className="cs2-empty-note">Validating image...</span>}
+                      {dishImage && (
+                        <div className="arb-brief__upload-meta arb-brief__upload-meta--image">
+                          <img
+                            src={`data:${dishImage.mime_type};base64,${dishImage.base64}`}
+                            alt={dishImageName ?? "Dish inspiration"}
+                          />
+                          <p>
+                            {dishImageName} ({dishImage.width}x{dishImage.height}). Photo inspiration only — inferred ingredients &amp; quantities will require chef verification.
+                          </p>
                         </div>
-                        {docExtract.missing_quantities_detected.length > 0 && (
-                          <div className="cs2-badge cs2-badge--warn">
-                            Missing quantities: {docExtract.missing_quantities_detected.length} line(s)
-                          </div>
-                        )}
-                        {docExtract.warnings.map((w, idx) => (
-                          <div key={idx} style={{ fontSize: 11.5, color: "#92400e" }}>{w}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
 
-                {generationMode === "DISH_IMAGE" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-img-upload">Upload Dish Photograph (JPG, PNG, WEBP)</label>
-                    <input
-                      id="p1a-img-upload"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={imageUploading}
-                      onChange={handleImageUpload}
-                    />
-                    {imageUploading && <span className="cs2-empty-note">Validating image...</span>}
-                    {dishImage && (
-                      <div className="cs2-diff-box" style={{ marginTop: 6 }}>
-                        <img
-                          src={`data:${dishImage.mime_type};base64,${dishImage.base64}`}
-                          alt={dishImageName ?? "Dish inspiration"}
-                          style={{ maxWidth: "100%", maxHeight: 130, objectFit: "cover", borderRadius: 8 }}
-                        />
-                        <div style={{ fontSize: 11.5, color: "#475569" }}>
-                          {dishImageName} ({dishImage.width}x{dishImage.height}). Photo inspiration only — inferred ingredients &amp; quantities will require chef verification.
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  {generationMode === "BUDGET" && (
+                    <>
+                      <label className="arb-brief__field">
+                        <span>Target Budget ({context?.currency ?? "AED"})</span>
+                        <input id="p1a-budget" type="number" step="0.5" value={targetIngredientBudget} onChange={(e) => setTargetIngredientBudget(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Cost / Serving</span>
+                        <input id="p1a-cps" type="number" step="0.5" value={targetCostPerServing} onChange={(e) => setTargetCostPerServing(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Target Selling Price</span>
+                        <input id="p1a-sell" type="number" step="0.5" value={targetSellingPrice} onChange={(e) => setTargetSellingPrice(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Target Food Cost %</span>
+                        <input id="p1a-fcp" type="number" step="1" value={targetFoodCostPercent} onChange={(e) => setTargetFoodCostPercent(e.target.value)} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              </section>
 
-                {generationMode === "BUDGET" && (
-                  <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-budget">Target Budget ({context?.currency ?? "AED"})</label>
-                      <input id="p1a-budget" type="number" step="0.5" className="sila-input" value={targetIngredientBudget} onChange={(e) => setTargetIngredientBudget(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-cps">Cost / Serving</label>
-                      <input id="p1a-cps" type="number" step="0.5" className="sila-input" value={targetCostPerServing} onChange={(e) => setTargetCostPerServing(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-sell">Target Selling Price</label>
-                      <input id="p1a-sell" type="number" step="0.5" className="sila-input" value={targetSellingPrice} onChange={(e) => setTargetSellingPrice(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-fcp">Target Food Cost %</label>
-                      <input id="p1a-fcp" type="number" step="1" className="sila-input" value={targetFoodCostPercent} onChange={(e) => setTargetFoodCostPercent(e.target.value)} />
-                    </div>
-                  </div>
-                )}
-
-                <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-cuisine">Cuisine</label>
-                    <input id="p1a-cuisine" className="sila-input" placeholder="e.g., Indian" value={cuisine} onChange={(e) => setCuisine(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-category">Category</label>
-                    <input id="p1a-category" className="sila-input" placeholder="e.g., Main Course" value={category} onChange={(e) => setCategory(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-servings">Servings</label>
-                    <input id="p1a-servings" type="number" min={1} className="sila-input" value={servings} onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-size">Serving Size</label>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      <input id="p1a-size" type="number" min={1} className="sila-input" value={servingSize} onChange={(e) => setServingSize(Math.max(1, Number(e.target.value) || 100))} />
-                      <select className="sila-select" aria-label="Serving UOM" value={servingUom} onChange={(e) => setServingUom(e.target.value)} style={{ width: 74 }}>
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Profile &amp; yield</h3>
+                  <span>Cuisine, portions, and cooking style</span>
+                </div>
+                <div className="arb-brief__grid">
+                  <label className="arb-brief__field">
+                    <span>Cuisine</span>
+                    <input id="p1a-cuisine" placeholder="e.g., Indian" value={cuisine} onChange={(e) => setCuisine(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Category</span>
+                    <input id="p1a-category" placeholder="e.g., Main Course" value={category} onChange={(e) => setCategory(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Servings</span>
+                    <input id="p1a-servings" type="number" min={1} value={servings} onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Serving Size</span>
+                    <div className="arb-brief__split">
+                      <input id="p1a-size" type="number" min={1} value={servingSize} onChange={(e) => setServingSize(Math.max(1, Number(e.target.value) || 100))} />
+                      <select aria-label="Serving UOM" value={servingUom} onChange={(e) => setServingUom(e.target.value)}>
                         <option value="G">G</option>
                         <option value="ML">ML</option>
                         <option value="EA">EA</option>
                       </select>
                     </div>
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-rtype">Recipe Type</label>
-                    <select id="p1a-rtype" className="sila-select" value={recipeType} onChange={(e) => setRecipeType(e.target.value)}>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Recipe Type</span>
+                    <select id="p1a-rtype" value={recipeType} onChange={(e) => setRecipeType(e.target.value)}>
                       <option value="STANDARD_RECIPE">Standard Recipe</option>
                       <option value="SUB_RECIPE">Sub-Recipe / Base</option>
                       <option value="BANQUET_BATCH">Banquet / Buffet Batch</option>
                     </select>
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-spice">Spice Level</label>
-                    <select id="p1a-spice" className="sila-select" value={spiceLevel} onChange={(e) => setSpiceLevel(e.target.value)}>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Spice Level</span>
+                    <select id="p1a-spice" value={spiceLevel} onChange={(e) => setSpiceLevel(e.target.value)}>
                       <option value="MILD">Mild</option>
                       <option value="MEDIUM">Medium</option>
                       <option value="SPICY">Spicy</option>
                       <option value="NONE">None</option>
                     </select>
-                  </div>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Prep Style</span>
+                    <input id="p1a-prepstyle" placeholder="e.g., Scratch" value={prepStyle} onChange={(e) => setPrepStyle(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Cooking Method</span>
+                    <input id="p1a-method" placeholder="e.g., Simmer / Grill" value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} />
+                  </label>
                 </div>
+              </section>
 
-                <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-prepstyle">Prep Style</label>
-                    <input id="p1a-prepstyle" className="sila-input" placeholder="e.g., Scratch" value={prepStyle} onChange={(e) => setPrepStyle(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-method">Cooking Method</label>
-                    <input id="p1a-method" className="sila-input" placeholder="e.g., Simmer / Grill" value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} />
-                  </div>
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Constraints &amp; preferences</h3>
+                  <span>Dietary rules, ingredients, and chef notes</span>
                 </div>
+                <div className="arb-brief__grid">
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Dietary Preferences</span>
+                    <input id="p1a-dietary" placeholder="e.g., Halal, Gluten-free" value={dietaryText} onChange={(e) => setDietaryText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Ingredients to Include</span>
+                    <input id="p1a-include" placeholder="e.g., Boneless chicken, Cream" value={includeText} onChange={(e) => setIncludeText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Ingredients to Exclude</span>
+                    <input id="p1a-exclude" placeholder="e.g., Cashews, Garlic" value={excludeText} onChange={(e) => setExcludeText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Allergens to Avoid</span>
+                    <input id="p1a-allergens" placeholder="e.g., Peanuts, Shellfish" value={allergensAvoidText} onChange={(e) => setAllergensAvoidText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Preferred Ingredients</span>
+                    <input id="p1a-preferred" placeholder="e.g., Kashmiri chilli, Ghee" value={preferredText} onChange={(e) => setPreferredText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Additional Instructions</span>
+                    <textarea id="p1a-notes" rows={3} placeholder="Plating, buffet hold, equipment constraints..." value={additionalInstructions} onChange={(e) => setAdditionalInstructions(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>AI Engine</span>
+                    <select
+                      id="p1a-provider"
+                      disabled={!context?.canSelectProvider}
+                      value={preferredProvider}
+                      onChange={(e) => setPreferredProvider(e.target.value)}
+                    >
+                      <option value="AUTO">Configured Default ({context?.operatingMode ?? "LOCAL"})</option>
+                      {(context?.enabledProviders ?? []).map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                    {!context?.canSelectProvider ? (
+                      <em className="arb-brief__hint">Using administrator-configured engine ({context?.operatingMode ?? "LOCAL"}).</em>
+                    ) : null}
+                  </label>
+                </div>
+              </section>
 
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-dietary">Dietary Preferences (comma-separated)</label>
-                  <input id="p1a-dietary" className="sila-input" placeholder="e.g., Halal, Gluten-free" value={dietaryText} onChange={(e) => setDietaryText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-include">Ingredients to Include</label>
-                  <input id="p1a-include" className="sila-input" placeholder="e.g., Boneless chicken, Cream" value={includeText} onChange={(e) => setIncludeText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-exclude">Ingredients to Exclude</label>
-                  <input id="p1a-exclude" className="sila-input" placeholder="e.g., Cashews, Garlic" value={excludeText} onChange={(e) => setExcludeText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-allergens">Potential Allergens to Avoid</label>
-                  <input id="p1a-allergens" className="sila-input" placeholder="e.g., Peanuts, Shellfish" value={allergensAvoidText} onChange={(e) => setAllergensAvoidText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-preferred">Preferred Ingredients</label>
-                  <input id="p1a-preferred" className="sila-input" placeholder="e.g., Kashmiri chilli, Ghee" value={preferredText} onChange={(e) => setPreferredText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-notes">Additional Instructions</label>
-                  <textarea id="p1a-notes" className="sila-input" rows={2} placeholder="Plating, buffet hold, equipment constraints..." value={additionalInstructions} onChange={(e) => setAdditionalInstructions(e.target.value)} />
-                </div>
-
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-provider">AI Engine Selection</label>
-                  <select
-                    id="p1a-provider"
-                    className="sila-select"
-                    disabled={!context?.canSelectProvider}
-                    value={preferredProvider}
-                    onChange={(e) => setPreferredProvider(e.target.value)}
-                  >
-                    <option value="AUTO">Configured Default ({context?.operatingMode ?? "LOCAL"})</option>
-                    {(context?.enabledProviders ?? []).map((p) => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                  </select>
-                  {!context?.canSelectProvider && (
-                    <span className="cs2-empty-note">Using administrator-configured engine ({context?.operatingMode ?? "LOCAL"}).</span>
+              <footer className="arb-brief__footer">
+                <div className="arb-brief__footer-status" aria-live="polite">
+                  {generationStage ? (
+                    <span className={generating ? "is-active" : "is-done"}>
+                      {generating ? "●" : "✓"} {generationStage}
+                    </span>
+                  ) : (
+                    <span>Ready when you are</span>
                   )}
                 </div>
-
-                <div className="cs2-actions-row">
+                <div className="arb-brief__footer-actions">
+                  {generating ? (
+                    <button type="button" className="arb-brief__ghost" onClick={handleCancelGeneration}>
+                      Cancel
+                    </button>
+                  ) : null}
                   <button
                     type="submit"
-                    className="sila-btn sila-btn--sm sila-btn--primary"
+                    className="arb-brief__generate"
                     disabled={generating}
                     data-testid="p1a-generate-btn"
                   >
                     {generating ? "Generating..." : "Generate Recipe"}
                   </button>
-                  {generating && (
-                    <button
-                      type="button"
-                      className="sila-btn sila-btn--sm sila-btn--secondary"
-                      onClick={handleCancelGeneration}
-                    >
-                      Cancel
-                    </button>
-                  )}
                 </div>
+              </footer>
 
-                {generationStage && (
-                  <div className="cs2-progress-list" aria-live="polite">
-                    <div className={`cs2-progress-step ${generating ? "is-active" : "is-done"}`}>
-                      <span>{generating ? "●" : "✓"}</span>
-                      <span>{generationStage}</span>
-                    </div>
+              {generationError ? (
+                <div className="cs2-banner cs2-banner--warn" role="alert">
+                  <div style={{ fontSize: 12 }}>
+                    <strong>Generation notice:</strong> {generationError}
                   </div>
-                )}
-
-                {generationError && (
-                  <div className="cs2-banner cs2-banner--warn" role="alert">
-                    <div style={{ fontSize: 12 }}>
-                      <strong>Generation notice:</strong> {generationError}
-                    </div>
-                    <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => handleGenerate()}>
-                      Retry
-                    </button>
-                  </div>
-                )}
-              </div>
+                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => handleGenerate()}>
+                    Retry
+                  </button>
+                </div>
+              ) : null}
             </form>
-            ) : null}
-
+          ) : (
+          <div className="cs2-planner-grid cs2-planner-grid--focused">
             {/* CENTER PANEL — MAIN WORKSPACE (RECIPE OUTPUT & EDITOR) */}
             <div className="cs2-shell arb-workspace" data-testid="culinary-planner-editor">
               {!payload ? (
@@ -1795,7 +1840,24 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                     )}
                   </section>
 
-                  {(draftWorkspaceTab === "ingredients" || draftWorkspaceTab === "costing") && (
+                  {draftWorkspaceTab === "costing" && activeDraft ? (
+                    <CulinaryAiBuilderCostingPanel
+                      draftId={activeDraft.id}
+                      locations={context?.locations ?? []}
+                      selectedLocationIds={locationIds.length ? locationIds : activeDraft.locationId ? [activeDraft.locationId] : []}
+                      currency={context?.currency ?? "AED"}
+                      targetFoodCostPercent={targetFoodCostPercent || "30"}
+                      menuPrice={menuPrice}
+                      posCode={posCode}
+                      onMenuPriceChange={setMenuPrice}
+                      onPosCodeChange={setPosCode}
+                      onTargetFoodCostPercentChange={setTargetFoodCostPercent}
+                      outletDrafts={outletCostingDrafts}
+                      onOutletDraftChange={setOutletCostingDrafts}
+                    />
+                  ) : null}
+
+                  {draftWorkspaceTab === "ingredients" && (
                   <>
                   {/* Interactive Recipe Scaling Bar */}
                   <section className="cs2-card" data-testid="p1a-scaling-panel">
@@ -1955,159 +2017,202 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                           const scaledRow = activeScalingDisplay?.ingredients.find(
                             (s) => s.temp_ref === ing.temp_ref
                           );
+                          const mappingLine = materialOps.lineByTempRef.get(ing.temp_ref);
+                          const ops = resolveIngredientOpsStatus(
+                            ing,
+                            mappingLine,
+                            materialOps.submittedRequests[ing.temp_ref],
+                          );
                           return (
                             <article
                               key={`${ing.temp_ref}-${idx}`}
-                              className="cs2-ing-card rstudio-ingredient-card"
+                              className={`cs2-ing-card cs2-ing-card--editor${ops.tone === "green" ? " is-material-ready" : ""}`}
                               data-testid="p1a-ingredient-card"
                             >
-                              <div className="cs2-ing-card__media">
-                                <StudioCover
-                                  compact
-                                  kind={resolveStudioKind(ing.description, ing.normalized_description, ing.recipe_uom)}
-                                  title={ing.description || ing.temp_ref}
-                                />
-                              </div>
-                              <div className="cs2-ing-card__body">
-                                <label className="cs2-ing-card__lock">
+                              <header className="cs2-ing-card__top">
+                                <div className="cs2-ing-card__media">
+                                  <StudioCover
+                                    compact
+                                    kind={resolveStudioKind(ing.description, ing.normalized_description, ing.recipe_uom)}
+                                    title={ing.description || ing.temp_ref}
+                                  />
+                                </div>
+                                <div className="cs2-ing-card__identity">
+                                  <div className="cs2-ing-card__title-row">
+                                    <input
+                                      className="sila-input cs2-ing-card__name"
+                                      aria-label={`Ingredient ${idx + 1} description`}
+                                      value={ing.description}
+                                      onChange={(e) =>
+                                        handleIngredientChange(idx, { description: e.target.value })
+                                      }
+                                    />
+                                    <label className="cs2-ing-card__lock">
+                                      <input
+                                        type="checkbox"
+                                        title="Lock ingredient during selective regeneration"
+                                        aria-label={`Lock ${ing.description}`}
+                                        checked={ing.locked}
+                                        onChange={(e) =>
+                                          handleIngredientChange(idx, { locked: e.target.checked })
+                                        }
+                                      />
+                                      <span>Lock</span>
+                                    </label>
+                                  </div>
+                                  <p className="cs2-ing-card__sub">
+                                    <span>{ing.temp_ref}</span>
+                                    <span>Norm: {ing.normalized_description || "—"}</span>
+                                    <span>{ing.provenance}</span>
+                                  </p>
+                                </div>
+                              </header>
+
+                              <div className="cs2-ing-card__fields">
+                                <label className="cs2-ing-field">
+                                  <span>Qty</span>
                                   <input
-                                    type="checkbox"
-                                    title="Lock ingredient during selective regeneration"
-                                    aria-label={`Lock ${ing.description}`}
-                                    checked={ing.locked}
+                                    type="number"
+                                    step="0.001"
+                                    min={0.0001}
+                                    aria-label={`Quantity for ${ing.description}`}
+                                    value={ing.quantity}
                                     onChange={(e) =>
-                                      handleIngredientChange(idx, { locked: e.target.checked })
+                                      handleIngredientChange(idx, {
+                                        quantity: Math.max(0.0001, Number(e.target.value) || 0.001),
+                                      })
                                     }
                                   />
-                                  Lock
                                 </label>
-                                <input
-                                  className="sila-input"
-                                  aria-label={`Ingredient ${idx + 1} description`}
-                                  value={ing.description}
-                                  onChange={(e) =>
-                                    handleIngredientChange(idx, { description: e.target.value })
-                                  }
-                                />
-                                <p className="cs2-ing-card__sub">
-                                  {ing.temp_ref} · Norm: {ing.normalized_description || "—"} · {ing.provenance}
-                                </p>
-                                <div className="cs2-ing-card__fields">
-                                  <label className="sila-field">
-                                    <span className="sila-label">Qty</span>
-                                    <input
-                                      type="number"
-                                      step="0.001"
-                                      min={0.0001}
-                                      className="sila-input"
-                                      aria-label={`Quantity for ${ing.description}`}
-                                      value={ing.quantity}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          quantity: Math.max(0.0001, Number(e.target.value) || 0.001),
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">UOM</span>
-                                    <input
-                                      className="sila-input"
-                                      aria-label={`UOM for ${ing.description}`}
-                                      value={ing.recipe_uom}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          recipe_uom: e.target.value.toUpperCase(),
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">Basis</span>
-                                    <select
-                                      className="sila-select"
-                                      aria-label={`Basis for ${ing.description}`}
-                                      value={ing.quantity_basis}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, { quantity_basis: e.target.value })
-                                      }
-                                    >
-                                      <option value="RAW">RAW</option>
-                                      <option value="EDIBLE">EDIBLE</option>
-                                    </select>
-                                  </label>
-                                  <label className="sila-field">
-                                    <span className="sila-label">Yield %</span>
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={100}
-                                      className="sila-input"
-                                      aria-label={`Yield % for ${ing.description}`}
-                                      value={ing.yield_percent}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, {
-                                          yield_percent: Math.min(
-                                            100,
-                                            Math.max(1, Number(e.target.value) || 100)
-                                          ),
-                                          yield_source: "CHEF_CONFIRMED",
-                                        })
-                                      }
-                                    />
-                                  </label>
-                                  <label className="sila-field" style={{ gridColumn: "1 / -1" }}>
-                                    <span className="sila-label">Scaling</span>
-                                    <select
-                                      className="sila-select"
-                                      aria-label={`Scaling method for ${ing.description}`}
-                                      value={ing.scaling_method}
-                                      onChange={(e) =>
-                                        handleIngredientChange(idx, { scaling_method: e.target.value })
-                                      }
-                                    >
-                                      {SCALING_METHODS.map((m) => (
-                                        <option key={m} value={m}>
-                                          {m}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
+                                <label className="cs2-ing-field">
+                                  <span>UOM</span>
+                                  <input
+                                    aria-label={`UOM for ${ing.description}`}
+                                    value={ing.recipe_uom}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, {
+                                        recipe_uom: e.target.value.toUpperCase(),
+                                      })
+                                    }
+                                  />
+                                </label>
+                                <label className="cs2-ing-field">
+                                  <span>Basis</span>
+                                  <select
+                                    aria-label={`Basis for ${ing.description}`}
+                                    value={ing.quantity_basis}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, { quantity_basis: e.target.value })
+                                    }
+                                  >
+                                    <option value="RAW">RAW</option>
+                                    <option value="EDIBLE">EDIBLE</option>
+                                  </select>
+                                </label>
+                                <label className="cs2-ing-field">
+                                  <span>Yield %</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    aria-label={`Yield % for ${ing.description}`}
+                                    value={ing.yield_percent}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, {
+                                        yield_percent: Math.min(
+                                          100,
+                                          Math.max(1, Number(e.target.value) || 100)
+                                        ),
+                                        yield_source: "CHEF_CONFIRMED",
+                                      })
+                                    }
+                                  />
+                                </label>
+                                <label className="cs2-ing-field cs2-ing-field--wide">
+                                  <span>Scaling</span>
+                                  <select
+                                    aria-label={`Scaling method for ${ing.description}`}
+                                    value={ing.scaling_method}
+                                    onChange={(e) =>
+                                      handleIngredientChange(idx, { scaling_method: e.target.value })
+                                    }
+                                  >
+                                    {SCALING_METHODS.map((m) => (
+                                      <option key={m} value={m}>
+                                        {m}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+
+                              <div className="cs2-ing-card__metrics">
+                                <div>
+                                  <em>Edible</em>
+                                  <strong>
+                                    {scaledRow?.scaled_edible_qty ?? ing.quantity} {ing.recipe_uom}
+                                  </strong>
                                 </div>
-                                <div className="cs2-ing-card__meta">
-                                  <span>
-                                    Edible{" "}
+                                <div>
+                                  <em>Raw</em>
+                                  <strong>
+                                    {scaledRow?.scaled_raw_qty ?? ing.quantity} {ing.recipe_uom}
+                                  </strong>
+                                </div>
+                                {mappingLine?.availableStock != null ? (
+                                  <div>
+                                    <em>Stock</em>
                                     <strong>
-                                      {scaledRow?.scaled_edible_qty ?? ing.quantity}
-                                    </strong>{" "}
-                                    {ing.recipe_uom}
-                                  </span>
-                                  <span>
-                                    Raw{" "}
-                                    <strong>{scaledRow?.scaled_raw_qty ?? ing.quantity}</strong>{" "}
-                                    {ing.recipe_uom}
-                                  </span>
-                                  <span className="cs2-badge cs2-badge--planned">
-                                    {ing.material_mapping_status}
-                                  </span>
-                                  <span className="cs2-ing-card__sub">{ing.yield_source}</span>
-                                </div>
-                                {scaledRow?.requires_manual_review ? (
-                                  <div className="cs2-badge cs2-badge--warn">
-                                    Review: {scaledRow.note || "Manual taste check"}
+                                      {mappingLine.availableStock} {mappingLine.stockUom || mappingLine.recipeUom}
+                                    </strong>
                                   </div>
-                                ) : null}
+                                ) : (
+                                  <div>
+                                    <em>Yield source</em>
+                                    <strong>{ing.yield_source}</strong>
+                                  </div>
+                                )}
+                              </div>
+
+                              {scaledRow?.requires_manual_review ? (
+                                <div className="cs2-badge cs2-badge--warn">
+                                  Review: {scaledRow.note || "Manual taste check"}
+                                </div>
+                              ) : null}
+
+                              <footer className="cs2-ing-card__footer">
+                                <span className={`arb-ops-badge arb-ops-badge--${ops.tone}`}>
+                                  {ops.label}
+                                </span>
                                 <div className="cs2-ing-card__actions">
+                                  {ops.canCreateMaterial ? (
+                                    <button
+                                      type="button"
+                                      className="cs2-ing-action cs2-ing-action--primary"
+                                      onClick={() => setCreateMaterialFor(ing)}
+                                    >
+                                      Create material
+                                    </button>
+                                  ) : null}
+                                  {ops.canCreatePo && mappingLine ? (
+                                    <button
+                                      type="button"
+                                      className="cs2-ing-action"
+                                      onClick={() => setCreatePoFor(mappingLine)}
+                                    >
+                                      Create PO
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
-                                    className="sila-btn sila-btn--sm sila-btn--secondary"
+                                    className="cs2-ing-action"
                                     onClick={() => handleRemoveIngredient(idx)}
                                     title="Remove ingredient"
                                   >
                                     Remove
                                   </button>
                                 </div>
-                              </div>
+                              </footer>
                             </article>
                           );
                         })
@@ -2621,6 +2726,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               )}
             </aside>
           </div>
+          )}
 
           {/* STICKY CONTEXTUAL ACTION BAR */}
           {activeDraft && payload && (
@@ -2676,6 +2782,43 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           )}
         </>
       )}
+
+      <CulinaryAiBuilderMaterialCreateModal
+        open={Boolean(createMaterialFor)}
+        ingredient={createMaterialFor}
+        draftId={activeDraft?.id ?? ""}
+        propertyId={activeDraft?.propertyId ?? context?.locations.find((l) => l.locationId === locationId)?.propertyId}
+        currency={context?.currency ?? "AED"}
+        onClose={() => setCreateMaterialFor(null)}
+        onSubmitted={(request) => {
+          if (createMaterialFor) {
+            materialOps.rememberRequest(createMaterialFor.temp_ref, request);
+            setPayload((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                ingredients: prev.ingredients.map((ing) =>
+                  ing.temp_ref === createMaterialFor.temp_ref
+                    ? { ...ing, material_mapping_status: "MATERIAL_REQUEST_SUBMITTED" }
+                    : ing,
+                ),
+              };
+            });
+            setDirty(true);
+          }
+          void materialOps.refresh();
+        }}
+      />
+      <CulinaryAiBuilderCreatePoModal
+        open={Boolean(createPoFor)}
+        line={createPoFor}
+        plantCode={materialOps.workspace?.plantCode}
+        currency={context?.currency ?? "AED"}
+        onClose={() => setCreatePoFor(null)}
+        onCreated={() => {
+          void materialOps.refresh();
+        }}
+      />
     </div>
   );
 };

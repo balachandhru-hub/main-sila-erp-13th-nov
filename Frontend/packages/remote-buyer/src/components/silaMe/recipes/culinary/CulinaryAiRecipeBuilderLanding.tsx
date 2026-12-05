@@ -25,9 +25,9 @@ interface CulinaryAiRecipeBuilderLandingProps {
   onExcludeTextChange: (value: string) => void;
   additionalInstructions: string;
   onAdditionalInstructionsChange: (value: string) => void;
-  locationId: string;
+  locationIds: string[];
   locations: Array<{ locationId: string; locationName: string; locationCode: string; outletName?: string | null }>;
-  onLocationChange: (locationId: string) => void;
+  onLocationIdsChange: (locationIds: string[]) => void;
   generating: boolean;
   generationStage: string | null;
   drafts: CulinaryRecipeDraftSummary[];
@@ -46,6 +46,84 @@ const EXAMPLES = [
   "Create a vegetarian dish using available kitchen ingredients",
   "Create a seafood dish under AED 25 per portion",
 ];
+
+type LocationOption = {
+  locationId: string;
+  locationName: string;
+  locationCode: string;
+  outletName?: string | null;
+};
+
+const formatLocation = (loc: LocationOption) =>
+  `${loc.locationName} (${loc.locationCode})${loc.outletName ? ` · ${loc.outletName}` : ""}`;
+
+export const KitchenOutletMultiSelect: React.FC<{
+  locations: LocationOption[];
+  locationIds: string[];
+  onLocationIdsChange: (locationIds: string[]) => void;
+  disabled?: boolean;
+}> = ({ locations, locationIds, onLocationIdsChange, disabled }) => {
+  const [query, setQuery] = useState("");
+  const selected = useMemo(
+    () => locations.filter((loc) => locationIds.includes(loc.locationId)),
+    [locations, locationIds],
+  );
+  const suggestions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return locations
+      .filter((loc) => !locationIds.includes(loc.locationId))
+      .filter((loc) => {
+        if (!q) return true;
+        return formatLocation(loc).toLowerCase().includes(q);
+      })
+      .slice(0, 8);
+  }, [locations, locationIds, query]);
+
+  return (
+    <div className="arb-landing__location arb-landing__location--multi">
+      <span>Kitchen / Outlet (multi-select)</span>
+      <div className="arb-landing__selected" aria-label="Selected kitchens">
+        {selected.length === 0 ? <em>No kitchen selected</em> : null}
+        {selected.map((loc) => (
+          <button
+            key={loc.locationId}
+            type="button"
+            className="is-selected"
+            disabled={disabled || selected.length <= 1}
+            onClick={() => onLocationIdsChange(locationIds.filter((id) => id !== loc.locationId))}
+            title="Remove kitchen"
+          >
+            {formatLocation(loc)} ×
+          </button>
+        ))}
+      </div>
+      <input
+        className="arb-landing__location-search"
+        value={query}
+        disabled={disabled}
+        placeholder="Search and add another kitchen / outlet…"
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {suggestions.length > 0 ? (
+        <div className="arb-landing__location-chips" role="listbox" aria-label="Add kitchen or outlet">
+          {suggestions.map((loc) => (
+            <button
+              key={loc.locationId}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onLocationIdsChange([...locationIds, loc.locationId]);
+                setQuery("");
+              }}
+            >
+              + {formatLocation(loc)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+};
 
 /** ChatGPT-style chef landing for AI Recipe Builder — minimum input, maximum intelligence. */
 const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingProps> = ({
@@ -67,9 +145,9 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
   onExcludeTextChange,
   additionalInstructions,
   onAdditionalInstructionsChange,
-  locationId,
+  locationIds,
   locations,
-  onLocationChange,
+  onLocationIdsChange,
   generating,
   generationStage,
   drafts,
@@ -111,7 +189,6 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
         <div className="arb-landing__brand" aria-hidden>
           <span className="arb-landing__mark">SILA</span>
         </div>
-        <h1>AI Recipe Builder</h1>
         <p className="arb-landing__question">What are we cooking today?</p>
         <p className="arb-landing__subtitle">Create exceptional recipes with SILA Culinary Intelligence.</p>
       </div>
@@ -165,18 +242,13 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
           ))}
         </div>
 
-        {locations.length > 1 ? (
-          <label className="arb-landing__location">
-            <span>Kitchen / Outlet</span>
-            <select value={locationId} onChange={(event) => onLocationChange(event.target.value)} disabled={generating}>
-              {locations.map((loc) => (
-                <option key={loc.locationId} value={loc.locationId}>
-                  {loc.locationName} ({loc.locationCode})
-                  {loc.outletName ? ` · ${loc.outletName}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+        {locations.length > 0 ? (
+          <KitchenOutletMultiSelect
+            locations={locations}
+            locationIds={locationIds}
+            onLocationIdsChange={onLocationIdsChange}
+            disabled={generating}
+          />
         ) : null}
 
         <div className="arb-landing__actions">
