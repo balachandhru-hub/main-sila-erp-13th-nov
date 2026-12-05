@@ -340,6 +340,13 @@
   gap: 8px;
 }
 
+.arb-landing__recent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
 .arb-landing__recent-list button {
   text-align: left;
   border: 1px solid var(--arb-line);
@@ -352,8 +359,18 @@
   cursor: pointer;
 }
 
-.arb-landing__recent-list button:hover {
+.arb-landing__recent-list .arb-landing__recent-row > button:first-child:hover {
   border-color: #9ec4ea;
+}
+
+.arb-landing__recent-delete {
+  border: 1px solid #f1a8b8 !important;
+  background: #fff5f7 !important;
+  color: #9f1239 !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  justify-content: center !important;
+  min-width: 4.5rem;
 }
 
 .arb-landing__recent-list strong {

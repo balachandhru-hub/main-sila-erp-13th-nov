@@ -623,6 +623,14 @@ export const cancelCulinaryRecipeDraft = async (
   }
 };
 
+export const deleteCulinaryRecipeDraft = async (draftId: string): Promise<void> => {
+  try {
+    await axiosInstance.delete(`${BASE}/drafts/${draftId}`);
+  } catch (err) {
+    throw new Error(await readError(err, "Failed to delete recipe draft."));
+  }
+};
+
 export const exportCulinaryRecipeDraft = async (
   draftId: string,
   format: "JSON" | "CSV"

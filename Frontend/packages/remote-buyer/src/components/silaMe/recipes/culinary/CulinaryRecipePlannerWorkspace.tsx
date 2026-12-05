@@ -4,6 +4,7 @@ import {
   cancelCulinaryGeneration,
   cancelCulinaryRecipeDraft,
   createCulinaryManualRecipeDraft,
+  deleteCulinaryRecipeDraft,
   duplicateCulinaryRecipeDraft,
   exportCulinaryRecipeDraft,
   extractCulinaryRecipeDocument,
@@ -66,6 +67,7 @@ import {
   type SilaCulinaryCostingResult,
 } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
 import SilaRecipeCreationStudio from "../creationStudio/SilaRecipeCreationStudio";
+import RecentRecipeDraftsAside from "./RecentRecipeDraftsAside";
 import "../SilaRecipeStudio.css";
 import "./CulinarySuite.css";
 import "./CulinaryAiRecipeBuilderLanding.css";
@@ -157,6 +159,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
   const [drafts, setDrafts] = useState<CulinaryRecipeDraftSummary[]>([]);
   const [draftSearch, setDraftSearch] = useState("");
   const [draftStatusFilter, setDraftStatusFilter] = useState("");
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
 
   // Left Panel Inputs (Modes A-G)
   const [generationMode, setGenerationMode] = useState<CulinaryGenerationMode>("DISH_NAME");
@@ -1052,6 +1055,27 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     }
   };
 
+  const handleDeleteDraft = async (draftId: string) => {
+    setDeletingDraftId(draftId);
+    try {
+      await deleteCulinaryRecipeDraft(draftId);
+      await refreshHistory();
+      toastService.success("Recipe draft deleted.");
+      if (activeDraft?.id === draftId) {
+        setActiveDraft(null);
+        setPayload(null);
+        setStudioCosting(null);
+        if (autoCreateManualDraft) {
+          onManualDraftExit?.();
+        }
+      }
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Failed to delete recipe draft.");
+    } finally {
+      setDeletingDraftId(null);
+    }
+  };
+
   const handleExport = async (format: "JSON" | "CSV") => {
     if (!activeDraft) return;
     try {
@@ -1247,6 +1271,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               </button>
             </div>
           )}
+          <div className="arb-with-drafts">
           <CulinaryAiRecipeBuilderLanding
             prompt={landingPrompt}
             onPromptChange={setLandingPrompt}
@@ -1282,6 +1307,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             onOpenDraft={(draftId) => {
               void handleOpenDraft(draftId);
             }}
+            onDeleteDraft={(draftId) => {
+              void handleDeleteDraft(draftId);
+            }}
+            deletingDraftId={deletingDraftId}
+            showInlineRecentDrafts={false}
             onGenerate={(action) => {
               void handleLandingGenerate(action);
             }}
@@ -1294,6 +1324,17 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               photoInputRef.current?.click();
             }}
           />
+          <RecentRecipeDraftsAside
+            drafts={drafts}
+            deletingId={deletingDraftId}
+            onOpenDraft={(draftId) => {
+              void handleOpenDraft(draftId);
+            }}
+            onDeleteDraft={(draftId) => {
+              void handleDeleteDraft(draftId);
+            }}
+          />
+          </div>
           <input
             ref={docInputRef}
             type="file"
@@ -1725,6 +1766,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             </form>
           ) : (
           activeDraft && payload ? (
+            <div className="rcs-with-drafts">
             <SilaRecipeCreationStudio
               draft={activeDraft}
               payload={payload}
@@ -1855,6 +1897,18 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                 </div>
               }
             />
+            <RecentRecipeDraftsAside
+              drafts={drafts}
+              activeDraftId={activeDraft.id}
+              deletingId={deletingDraftId}
+              onOpenDraft={(draftId) => {
+                void handleOpenDraft(draftId);
+              }}
+              onDeleteDraft={(draftId) => {
+                void handleDeleteDraft(draftId);
+              }}
+            />
+            </div>
           ) : (
             <div className="cs2-card">
               <p className="cs2-subtitle">Open or generate a recipe draft to enter Recipe Creation Studio.</p>

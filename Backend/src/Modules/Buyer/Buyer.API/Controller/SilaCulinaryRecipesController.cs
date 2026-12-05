@@ -225,6 +225,18 @@ namespace Buyer.API.Controllers
             return Ok(result);
         }
 
+        [HttpDelete]
+        [Route("api/v1/buyer/sila/culinary-recipes/drafts/{draftId:guid}")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("DeleteCulinaryRecipeDraft")]
+        [SwaggerResponse(204)]
+        public async Task<IActionResult> DeleteDraft(Guid draftId, CancellationToken cancellationToken)
+        {
+            await _service.DeleteDraftAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), draftId, cancellationToken);
+            return NoContent();
+        }
+
         [HttpGet]
         [Route("api/v1/buyer/sila/culinary-recipes/drafts/{draftId:guid}/export")]
         [ApiAuthorization(AnyOf = "VIEW_SILA_RECIPE|MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]

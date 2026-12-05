@@ -69,6 +69,9 @@ namespace Buyer.Application.Features.Shared
         Task<CulinaryRecipeDraftDetailDto> CancelDraftAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
 
+        Task DeleteDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
+
         Task<(byte[] Content, string ContentType, string FileName)> ExportDraftAsync(
             Guid organizationId, Guid userId, Guid roleId, Guid draftId, string format, CancellationToken cancellationToken);
     }
@@ -1225,6 +1228,37 @@ namespace Buyer.Application.Features.Shared
 
             await _repository.SaveAsync();
             return await MapDetailDtoAsync(draft, cancellationToken);
+        }
+
+        public async Task DeleteDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryRecipeDraft draft = await GetAuthorizedDraftAsync(buyer.Id, userId, roleId, draftId, cancellationToken);
+            draft.Status = "CANCELLED";
+            draft.IsActive = false;
+            draft.RevisionNumber += 1;
+
+            _repository.SilaCulinaryRecipeRevision.Create(new SilaCulinaryRecipeRevision
+            {
+                Id = Guid.NewGuid(),
+                DraftId = draft.Id,
+                BuyerId = buyer.Id,
+                RevisionNumber = draft.RevisionNumber,
+                ChangeType = "DELETED",
+                ChangeSummary = "Draft deleted from Recent recipe drafts.",
+                PayloadJson = draft.PayloadJson,
+                Provider = draft.Provider,
+                Model = draft.Model,
+                ActorUserId = userId,
+                ActorName = actorName,
+                IsActive = true
+            });
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
+                Common.SILA_AUDIT_CULINARY_RECIPE_CANCELLED,
+                $"Draft={draft.DraftReference} deleted from recent drafts", userId);
+
+            await _repository.SaveAsync();
         }
 
         public async Task<(byte[] Content, string ContentType, string FileName)> ExportDraftAsync(

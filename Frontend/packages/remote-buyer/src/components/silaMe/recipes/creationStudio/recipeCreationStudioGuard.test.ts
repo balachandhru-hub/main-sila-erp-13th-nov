@@ -47,6 +47,13 @@ assert.match(planner, /createCulinaryManualRecipeDraft/);
 assert.match(planner, /autoCreateManualDraft/);
 assert.match(planner, /forceMatch:\s*true/);
 assert.match(planner, /confirmMaterialMapping/);
+assert.match(planner, /RecentRecipeDraftsAside/);
+assert.match(planner, /deleteCulinaryRecipeDraft/);
+assert.match(planner, /handleDeleteDraft/);
+
+const recentAside = read("../culinary/RecentRecipeDraftsAside.tsx");
+assert.match(recentAside, /Recent recipe drafts/);
+assert.match(recentAside, /Delete this draft/);
 
 const recipes = read("../SilaRecipes.tsx");
 assert.match(recipes, /RecipeCreationStudioEntry/);
@@ -65,6 +72,8 @@ const controller = readFileSync(
 );
 assert.match(controller, /CreateManualDraft/);
 assert.match(controller, /drafts\/manual/);
+assert.match(controller, /DeleteCulinaryRecipeDraft/);
+assert.match(controller, /HttpDelete/);
 
 const materialService = readFileSync(
   "/workspace/Backend/src/Modules/Buyer/Buyer.Application/Features/Shared/SilaCulinaryMaterialService.cs",
