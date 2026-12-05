@@ -1193,8 +1193,8 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       await applyCoverAndPersist(cover, { quiet: true });
       toastService.success(
         cover.source === "AI_GENERATED"
-          ? "Dish picture created with Culinary Intelligence."
-          : "Culinary Intelligence illustration applied.",
+          ? "Dish picture created with Gemini."
+          : "Illustration applied — Gemini photo unavailable. Check Gemini image access in AI Engine Setup.",
       );
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Unable to generate dish picture.");

@@ -5,15 +5,29 @@ from __future__ import annotations
 import base64
 import html
 import logging
+import os
 import re
 from typing import Any
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
 _COVER_PROMPT = """Create a professional hospitality food-photography style image of the plated dish "{name}".
 Cuisine: {cuisine}. Category: {category}. Cooking method: {method}.
 Show appetizing plated food on a clean restaurant setting, soft natural light, no text, no watermark, no logos.
+Square composition, high detail, realistic restaurant plating.
 """
+
+# Current Gemini image-capable models (text chat models cannot emit IMAGE parts).
+_IMAGE_MODELS = (
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image",
+    "gemini-3.1-flash-lite-image",
+    "gemini-nano-banana-2.1",
+    "gemini-3-pro-image",
+    "gemini-2.0-flash-preview-image-generation",
+    "gemini-2.0-flash-exp-image-generation",
+)
 
 
 def _safe_text(value: str | None, fallback: str = "") -> str:
@@ -22,7 +36,7 @@ def _safe_text(value: str | None, fallback: str = "") -> str:
 
 def _palette_for(name: str, cuisine: str, category: str) -> tuple[str, str, str]:
     text = f"{name} {cuisine} {category}".lower()
-    if re.search(r"chicken|butter|tikka|curry|masala", text):
+    if re.search(r"chicken|butter|tikka|curry|masala|mango", text):
         return "#fff1e8", "#c45f3a", "#7a2e14"
     if re.search(r"fish|seafood|salmon|prawn|shrimp", text):
         return "#e8f5ff", "#2f7fb8", "#123f63"
@@ -61,8 +75,61 @@ def _svg_cover(name: str, cuisine: str, category: str) -> tuple[str, str, str]:
   <text x="512" y="780" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="{accent}">{sub}</text>
   <text x="512" y="960" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="{deep}" fill-opacity="0.55">Culinary Intelligence illustration</text>
 </svg>"""
-    data_url = "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    # charset=utf-8 form renders more reliably than base64 SVG in some CSP/browser setups.
+    data_url = "data:image/svg+xml;charset=utf-8," + quote(svg)
     return data_url, "image/svg+xml", "AI_ILLUSTRATION"
+
+
+def _resolve_gemini_key(cfg: dict[str, Any]) -> str | None:
+    key = (cfg.get("gemini_api_key") or "").strip() or None
+    enabled = bool(cfg.get("gemini_enabled"))
+    allowed = bool(cfg.get("tenant_external_ai_allowed", True))
+    if key and (enabled or allowed):
+        return key
+    if key:
+        return key
+    return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip() or None
+
+
+def _image_model_candidates(configured: str | None) -> list[str]:
+    ordered: list[str] = []
+    configured_name = (configured or "").strip()
+    if configured_name and "image" in configured_name.lower():
+        ordered.append(configured_name)
+    for model_name in _IMAGE_MODELS:
+        if model_name not in ordered:
+            ordered.append(model_name)
+    return ordered
+
+
+def _extract_inline_image(resp: Any) -> tuple[str, str] | None:
+    parts: list[Any] = []
+    direct_parts = getattr(resp, "parts", None)
+    if direct_parts:
+        parts.extend(list(direct_parts))
+    for cand in getattr(resp, "candidates", None) or []:
+        content = getattr(cand, "content", None)
+        parts.extend(getattr(content, "parts", None) or [])
+    for part in parts:
+        if getattr(part, "thought", False):
+            continue
+        inline = getattr(part, "inline_data", None)
+        if not inline:
+            continue
+        data = getattr(inline, "data", None)
+        mime = getattr(inline, "mime_type", None) or "image/png"
+        if not data:
+            continue
+        if isinstance(data, str):
+            raw = base64.b64decode(data)
+            b64 = data
+        else:
+            raw = bytes(data)
+            b64 = base64.b64encode(raw).decode("ascii")
+        if len(raw) < 64:
+            continue
+        return f"data:{mime};base64,{b64}", mime
+    return None
 
 
 async def _try_gemini_image(
@@ -75,6 +142,7 @@ async def _try_gemini_image(
     model: str | None,
 ) -> tuple[str, str, str] | None:
     if not api_key:
+        logger.info("Dish cover skipped Gemini: no API key in provider config / environment.")
         return None
     try:
         from google import genai
@@ -82,52 +150,37 @@ async def _try_gemini_image(
     except ImportError:
         logger.info("google-genai not installed; using Culinary Intelligence illustration fallback.")
         return None
+
     prompt = _COVER_PROMPT.format(
         name=_safe_text(name, "signature dish"),
         cuisine=_safe_text(cuisine, "International"),
         category=_safe_text(category, "Main Course"),
         method=_safe_text(cooking_method, "chef prepared"),
     )
-    # Prefer image-capable Flash; fall back to configured text model only if image model unavailable.
-    candidates = [
-        "gemini-2.0-flash-preview-image-generation",
-        "gemini-2.0-flash-exp-image-generation",
-        (model or "").strip() or "gemini-2.0-flash",
-    ]
     client = genai.Client(api_key=api_key)
     last_error: Exception | None = None
-    for model_name in candidates:
-        if not model_name:
-            continue
+    for model_name in _image_model_candidates(model):
         try:
+            config_kwargs: dict[str, Any] = {
+                "response_modalities": ["TEXT", "IMAGE"],
+            }
+            # ImageConfig exists on recent SDKs; ignore if unavailable.
+            try:
+                config_kwargs["image_config"] = genai_types.ImageConfig(aspect_ratio="1:1")
+            except Exception:  # noqa: BLE001
+                pass
             resp = await client.aio.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=genai_types.GenerateContentConfig(
-                    response_modalities=["TEXT", "IMAGE"],
-                ),
+                config=genai_types.GenerateContentConfig(**config_kwargs),
             )
-            parts = []
-            for cand in getattr(resp, "candidates", None) or []:
-                content = getattr(cand, "content", None)
-                parts.extend(getattr(content, "parts", None) or [])
-            for part in parts:
-                inline = getattr(part, "inline_data", None)
-                if not inline:
-                    continue
-                data = getattr(inline, "data", None)
-                mime = getattr(inline, "mime_type", None) or "image/png"
-                if not data:
-                    continue
-                if isinstance(data, str):
-                    raw = base64.b64decode(data)
-                    b64 = data
-                else:
-                    raw = bytes(data)
-                    b64 = base64.b64encode(raw).decode("ascii")
-                if len(raw) < 64:
-                    continue
-                return f"data:{mime};base64,{b64}", mime, "AI_GENERATED"
+            extracted = _extract_inline_image(resp)
+            if extracted:
+                data_url, mime = extracted
+                logger.info("Dish cover generated with Gemini model %s (%s)", model_name, mime)
+                return data_url, mime, "AI_GENERATED"
+            last_error = RuntimeError(f"{model_name} returned no image parts")
+            logger.info("Dish cover Gemini model %s returned no image parts", model_name)
         except Exception as exc:  # noqa: BLE001 — try next model / fall back to illustration
             last_error = exc
             logger.info("Dish cover Gemini model %s unavailable: %s", model_name, exc)
@@ -146,7 +199,7 @@ async def generate_dish_cover(
     provider_config: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     cfg = provider_config or {}
-    gemini_key = cfg.get("gemini_api_key") if cfg.get("gemini_enabled") else None
+    gemini_key = _resolve_gemini_key(cfg)
     gemini_model = cfg.get("gemini_model")
     generated = await _try_gemini_image(
         name=recipe_name,
@@ -154,7 +207,7 @@ async def generate_dish_cover(
         category=category or "",
         cooking_method=cooking_method or "",
         api_key=gemini_key,
-        model=gemini_model,
+        model=gemini_model if isinstance(gemini_model, str) else None,
     )
     if generated:
         data_url, mime, source = generated

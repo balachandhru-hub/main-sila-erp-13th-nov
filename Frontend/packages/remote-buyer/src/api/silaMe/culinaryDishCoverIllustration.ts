@@ -58,7 +58,8 @@ export const buildCulinaryDishCoverIllustration = (input: {
   <text x="512" y="780" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="${accent}">${sub}</text>
   <text x="512" y="960" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="${deep}" fill-opacity="0.55">Culinary Intelligence illustration</text>
 </svg>`;
-  const dataUrl = `data:image/svg+xml;base64,${typeof btoa === "function" ? btoa(unescape(encodeURIComponent(svg))) : Buffer.from(svg, "utf8").toString("base64")}`;
+  // charset=utf-8 form is more reliable than base64 SVG for <img src>.
+  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   return {
     dataUrl,
     mimeType: "image/svg+xml",

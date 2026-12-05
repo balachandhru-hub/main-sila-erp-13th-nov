@@ -371,43 +371,53 @@ namespace Buyer.Application.Features.Shared
             // Default dish picture via Culinary Intelligence so Creation Studio opens with a cover.
             if (string.IsNullOrWhiteSpace(recipePayload.Header.CoverImageDataUrl))
             {
+                string dishName = string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
+                    ? request.RecipeName
+                    : recipePayload.Header.ProposedName;
+                string? dishCuisine = recipePayload.Header.Cuisine ?? request.Cuisine;
+                string? dishCategory = recipePayload.Header.Category ?? request.Category;
+                string? dishMethod = recipePayload.Header.CookingMethod ?? request.CookingMethod;
+                CulinaryDishCoverDto? cover = null;
                 try
                 {
-                    CulinaryDishCoverDto cover = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
+                    cover = await PostCulinaryEngineAsync<CulinaryDishCoverDto>(
                         "/v1/recipes/generate-dish-cover",
                         new
                         {
-                            recipe_name = string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
-                                ? request.RecipeName
-                                : recipePayload.Header.ProposedName,
-                            cuisine = recipePayload.Header.Cuisine ?? request.Cuisine,
-                            category = recipePayload.Header.Category ?? request.Category,
-                            cooking_method = recipePayload.Header.CookingMethod ?? request.CookingMethod,
+                            recipe_name = dishName,
+                            cuisine = dishCuisine,
+                            category = dishCategory,
+                            cooking_method = dishMethod,
                             provider_config = providerConfig
                         },
-                        Math.Max(cfg.RequestTimeoutSeconds, 60),
+                        Math.Max(cfg.RequestTimeoutSeconds, 90),
                         cancellationToken);
-                    if (!string.IsNullOrWhiteSpace(cover.DataUrl))
-                    {
-                        recipePayload.Header.CoverImageDataUrl = cover.DataUrl;
-                        recipePayload.Header.CoverImageMime = cover.MimeType;
-                        recipePayload.Header.CoverImageSource = cover.Source;
-                    }
                 }
                 catch (Exception coverEx)
                 {
                     _logger.LogInfo(
-                        $"Culinary engine dish cover unavailable for {recipePayload.Header.ProposedName}; using illustration fallback. {coverEx.Message}");
-                    CulinaryDishCoverDto fallback = BuildDishCoverIllustration(
-                        string.IsNullOrWhiteSpace(recipePayload.Header.ProposedName)
-                            ? request.RecipeName
-                            : recipePayload.Header.ProposedName,
-                        recipePayload.Header.Cuisine ?? request.Cuisine,
-                        recipePayload.Header.Category ?? request.Category);
-                    recipePayload.Header.CoverImageDataUrl = fallback.DataUrl;
-                    recipePayload.Header.CoverImageMime = fallback.MimeType;
-                    recipePayload.Header.CoverImageSource = fallback.Source;
+                        $"Culinary engine dish cover unavailable for {dishName}; trying Gemini directly. {coverEx.Message}");
                 }
+
+                if ((cover == null || string.IsNullOrWhiteSpace(cover.DataUrl) || !string.Equals(cover.Source, "AI_GENERATED", StringComparison.OrdinalIgnoreCase))
+                    && cfg.AllowExternalAi && cfg.GeminiEnabled)
+                {
+                    CulinaryDishCoverDto? geminiCover = await TryGenerateGeminiDishCoverAsync(
+                        dishName, dishCuisine, dishCategory, dishMethod, cfg, cancellationToken);
+                    if (geminiCover != null && !string.IsNullOrWhiteSpace(geminiCover.DataUrl))
+                    {
+                        cover = geminiCover;
+                    }
+                }
+
+                if (cover == null || string.IsNullOrWhiteSpace(cover.DataUrl))
+                {
+                    cover = BuildDishCoverIllustration(dishName, dishCuisine, dishCategory);
+                }
+
+                recipePayload.Header.CoverImageDataUrl = cover.DataUrl;
+                recipePayload.Header.CoverImageMime = cover.MimeType;
+                recipePayload.Header.CoverImageSource = cover.Source;
             }
 
             PythonUsage usage = parsed.ResolveUsage();
@@ -890,13 +900,25 @@ namespace Buyer.Application.Features.Shared
                         cooking_method = request.CookingMethod,
                         provider_config = providerConfig
                     },
-                    Math.Max(cfg.RequestTimeoutSeconds, 60),
+                    Math.Max(cfg.RequestTimeoutSeconds, 90),
                     cancellationToken);
             }
             catch (Exception engineEx)
             {
                 _logger.LogInfo(
-                    $"Culinary engine dish cover unavailable for {request.RecipeName}; using illustration fallback. {engineEx.Message}");
+                    $"Culinary engine dish cover unavailable for {request.RecipeName}; trying Gemini directly. {engineEx.Message}");
+            }
+
+            // Prefer a real Gemini photo when the engine route is missing/outdated but Gemini is linked.
+            if ((dto == null || string.IsNullOrWhiteSpace(dto.DataUrl) || !string.Equals(dto.Source, "AI_GENERATED", StringComparison.OrdinalIgnoreCase))
+                && cfg.AllowExternalAi && cfg.GeminiEnabled)
+            {
+                CulinaryDishCoverDto? geminiCover = await TryGenerateGeminiDishCoverAsync(
+                    request.RecipeName.Trim(), request.Cuisine, request.Category, request.CookingMethod, cfg, cancellationToken);
+                if (geminiCover != null && !string.IsNullOrWhiteSpace(geminiCover.DataUrl))
+                {
+                    dto = geminiCover;
+                }
             }
 
             if (dto == null || string.IsNullOrWhiteSpace(dto.DataUrl))
@@ -1863,6 +1885,138 @@ namespace Buyer.Application.Features.Shared
             return value.Length <= maxLen ? value : value[..maxLen];
         }
 
+        private async Task<CulinaryDishCoverDto?> TryGenerateGeminiDishCoverAsync(
+            string recipeName,
+            string? cuisine,
+            string? category,
+            string? cookingMethod,
+            SilaCulinaryAiConfiguration cfg,
+            CancellationToken cancellationToken)
+        {
+            string? apiKey = UnprotectOrNull(cfg.ProtectedGeminiApiKey);
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                return null;
+            }
+
+            string prompt =
+                $"Create a professional hospitality food-photography style image of the plated dish \"{Truncate(recipeName, 80)}\". " +
+                $"Cuisine: {cuisine ?? "International"}. Category: {category ?? "Main Course"}. Cooking method: {cookingMethod ?? "chef prepared"}. " +
+                "Show appetizing plated food on a clean restaurant setting, soft natural light, no text, no watermark, no logos. Square composition.";
+
+            string[] models =
+            {
+                "gemini-2.5-flash-image",
+                "gemini-3.1-flash-image",
+                "gemini-3.1-flash-lite-image",
+                "gemini-nano-banana-2.1",
+                "gemini-3-pro-image"
+            };
+
+            HttpClient client = _httpClientFactory.CreateClient();
+            foreach (string model in models)
+            {
+                try
+                {
+                    string url =
+                        $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+                    var body = new
+                    {
+                        contents = new[]
+                        {
+                            new { parts = new[] { new { text = prompt } } }
+                        },
+                        generationConfig = new
+                        {
+                            responseModalities = new[] { "TEXT", "IMAGE" }
+                        }
+                    };
+                    string json = JsonSerializer.Serialize(body, CamelJson);
+                    using StringContent content = new(json, Encoding.UTF8, "application/json");
+                    using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(cfg.RequestTimeoutSeconds <= 0 ? 90 : cfg.RequestTimeoutSeconds, 30, 120)));
+                    using HttpResponseMessage response = await client.PostAsync(url, content, cts.Token);
+                    string raw = await response.Content.ReadAsStringAsync(cts.Token);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        _logger.LogInfo($"Gemini dish cover model {model} failed: {(int)response.StatusCode} {Truncate(raw, 180)}");
+                        continue;
+                    }
+
+                    using JsonDocument doc = JsonDocument.Parse(raw);
+                    if (!TryExtractGeminiInlineImage(doc.RootElement, out string dataUrl, out string mimeType))
+                    {
+                        _logger.LogInfo($"Gemini dish cover model {model} returned no image parts.");
+                        continue;
+                    }
+
+                    return new CulinaryDishCoverDto
+                    {
+                        DataUrl = dataUrl,
+                        MimeType = mimeType,
+                        Source = "AI_GENERATED",
+                        RecipeName = recipeName
+                    };
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogInfo($"Gemini dish cover model {model} unavailable: {ex.Message}");
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryExtractGeminiInlineImage(JsonElement root, out string dataUrl, out string mimeType)
+        {
+            dataUrl = string.Empty;
+            mimeType = "image/png";
+            if (!root.TryGetProperty("candidates", out JsonElement candidates) || candidates.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (JsonElement candidate in candidates.EnumerateArray())
+            {
+                if (!candidate.TryGetProperty("content", out JsonElement content)
+                    || !content.TryGetProperty("parts", out JsonElement parts)
+                    || parts.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (JsonElement part in parts.EnumerateArray())
+                {
+                    if (part.TryGetProperty("thought", out JsonElement thought) && thought.ValueKind == JsonValueKind.True)
+                    {
+                        continue;
+                    }
+                    if (!part.TryGetProperty("inlineData", out JsonElement inline)
+                        && !part.TryGetProperty("inline_data", out inline))
+                    {
+                        continue;
+                    }
+
+                    string? b64 = inline.TryGetProperty("data", out JsonElement dataEl) ? dataEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(b64) || b64.Length < 64)
+                    {
+                        continue;
+                    }
+
+                    string? mime = null;
+                    if (inline.TryGetProperty("mimeType", out JsonElement mimeEl) || inline.TryGetProperty("mime_type", out mimeEl))
+                    {
+                        mime = mimeEl.GetString();
+                    }
+                    mimeType = string.IsNullOrWhiteSpace(mime) ? "image/png" : mime!;
+                    dataUrl = $"data:{mimeType};base64,{b64}";
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static CulinaryDishCoverDto BuildDishCoverIllustration(string recipeName, string? cuisine, string? category)
         {
             string name = string.IsNullOrWhiteSpace(recipeName) ? "Recipe" : recipeName.Trim();
@@ -1898,7 +2052,8 @@ namespace Buyer.Application.Features.Shared
                 </svg>
                 """;
 
-            string dataUrl = "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(svg));
+            // charset=utf-8 form is more reliable than base64 SVG for <img src> in locked-down browsers.
+            string dataUrl = "data:image/svg+xml;charset=utf-8," + Uri.EscapeDataString(svg);
             return new CulinaryDishCoverDto
             {
                 DataUrl = dataUrl,

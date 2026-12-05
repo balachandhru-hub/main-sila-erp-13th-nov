@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Camera, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
 import { RECIPE_PICTURE_ACCEPT, validateRecipePictureFile } from "../recipeStudioPicture";
@@ -29,7 +29,12 @@ const RecipeCreationCover: React.FC<RecipeCreationCoverProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [imageBroken, setImageBroken] = useState(false);
   const kind = resolveStudioKind(title, cuisine, category);
+
+  useEffect(() => {
+    setImageBroken(false);
+  }, [coverUrl]);
 
   const pick = async (file: File | undefined) => {
     setLocalError(null);
@@ -43,11 +48,18 @@ const RecipeCreationCover: React.FC<RecipeCreationCoverProps> = ({
     setMenuOpen(false);
   };
 
+  const showImage = Boolean(coverUrl) && !imageBroken;
+
   return (
     <div className="rcs-cover" data-testid="recipe-creation-cover">
       <div className="rcs-cover__frame">
-        {coverUrl ? (
-          <img src={coverUrl} alt={title || "Recipe cover"} className="rcs-cover__img" />
+        {showImage ? (
+          <img
+            src={coverUrl || undefined}
+            alt={title || "Recipe cover"}
+            className="rcs-cover__img"
+            onError={() => setImageBroken(true)}
+          />
         ) : (
           <StudioCover kind={kind} title={title} subtitle={category || cuisine || "Add a picture"} />
         )}
