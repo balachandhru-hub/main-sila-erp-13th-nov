@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Cpu } from "lucide-react";
 import type { SilaCulinaryAiFeatureFlags, SilaCulinaryAiStatus } from "../../../../api/silaMe/silaCulinaryAiApi";
 import type { SilaRecipeDashboard } from "../../../../api/silaMe/silaRecipeToolsApi";
@@ -62,6 +63,7 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
   onOpenRecipeView,
   onRefreshAiStatus,
 }) => {
+  const navigate = useNavigate();
   const [handoverDraftId, setHandoverDraftId] = React.useState<string | null>(() => {
     try {
       return typeof window !== "undefined" ? window.sessionStorage.getItem(ACTIVE_MAT_DRAFT_KEY) : null;
@@ -75,6 +77,16 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
       ? getIntelligenceFocusMeta(route.kind)
       : null;
   const isFocusMode = Boolean(focusMeta);
+
+  const handleFocusBack = React.useCallback(() => {
+    const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof historyIdx === "number" && historyIdx > 0) {
+      navigate(-1);
+      return;
+    }
+    // Fallback when this was a direct entry: return to Recipe Master, not Culinary home.
+    onSelectRecipeRoute("list");
+  }, [navigate, onSelectRecipeRoute]);
 
   useEffect(() => {
     if (route.kind === "menus" && onNavigateGlobal) {
@@ -235,7 +247,7 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
               <button
                 type="button"
                 className="sila-studio-btn sila-studio-btn--secondary"
-                onClick={() => onSelectRecipeRoute("overview")}
+                onClick={handleFocusBack}
                 data-testid="culinary-focus-back"
               >
                 <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />

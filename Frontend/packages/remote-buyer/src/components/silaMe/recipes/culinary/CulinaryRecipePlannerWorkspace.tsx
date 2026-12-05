@@ -1160,359 +1160,376 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
             </div>
           )}
 
-          <div className="arb-compact-draft" role="status">
-            Draft · Isolated from Recipe Master until approved
-            {activeDraft ? ` · ${activeDraft.status}` : " · Advanced brief"}
-          </div>
-          {!activeDraft ? (
-            <div className="cs2-actions-row" style={{ marginBottom: 8 }}>
-              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setShowAdvancedBrief(false)}>
-                Back to AI Recipe Builder
-              </button>
-              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setWorkspaceMode("PHASE0_DEMO")}>
-                Scaling Simulator
-              </button>
+          {activeDraft ? (
+            <div className="arb-compact-draft" role="status">
+              Draft · Isolated from Recipe Master until approved · {activeDraft.status}
             </div>
           ) : null}
 
-          <div className={`cs2-planner-grid${activeDraft ? " cs2-planner-grid--focused" : ""}`}>
-            {/* LEFT PANEL — ADVANCED RECIPE INPUTS (hidden after generation) */}
-            {!activeDraft ? (
-            <form className="cs2-card" onSubmit={handleGenerate} data-testid="culinary-planner-inputs">
-              <div className="cs2-card__head">
-                <h3 className="cs2-card__title">Advanced Recipe Brief</h3>
-                <span className="cs2-badge cs2-badge--indigo">Optional</span>
-              </div>
-
-              <div className="cs2-mode-tabs" role="tablist" aria-label="Generation Modes">
-                {MODE_OPTIONS.map((m) => (
+          {!activeDraft ? (
+            <form className="arb-brief" onSubmit={handleGenerate} data-testid="culinary-planner-inputs">
+              <header className="arb-brief__top">
+                <div className="arb-brief__top-copy">
                   <button
-                    key={m.id}
                     type="button"
-                    role="tab"
-                    aria-selected={generationMode === m.id}
-                    className={`cs2-mode-btn ${generationMode === m.id ? "is-active" : ""}`}
-                    onClick={() => setGenerationMode(m.id)}
-                    title={m.hint}
+                    className="arb-brief__back"
+                    onClick={() => setShowAdvancedBrief(false)}
                   >
-                    {m.label}
+                    ← Back to AI Recipe Builder
                   </button>
-                ))}
-              </div>
-
-              <div className="cs2-shell" style={{ marginTop: 12, gap: 10 }}>
-                {context && context.locations.length > 0 && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-location">Property / Kitchen / Outlet</label>
-                    <select
-                      id="p1a-location"
-                      className="sila-select"
-                      value={locationId}
-                      onChange={(e) => handleLocationChange(e.target.value)}
-                    >
-                      {context.locations.map((loc) => (
-                        <option key={loc.locationId} value={loc.locationId}>
-                          {loc.locationName} ({loc.locationCode})
-                          {loc.outletName ? ` · ${loc.outletName}` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-name">Recipe Name</label>
-                  <input
-                    id="p1a-name"
-                    className="sila-input"
-                    placeholder="e.g., Butter Chicken"
-                    value={recipeName}
-                    onChange={(e) => setRecipeName(e.target.value)}
-                  />
+                  <h2>Advanced Recipe Brief</h2>
+                  <p>Shape the generation inputs — kitchen, mode, profile, and constraints — then let Culinary Intelligence draft.</p>
                 </div>
+                <button
+                  type="button"
+                  className="arb-brief__ghost"
+                  onClick={() => setWorkspaceMode("PHASE0_DEMO")}
+                >
+                  Scaling Simulator
+                </button>
+              </header>
 
-                {(generationMode === "DETAILED_INSTRUCTIONS" || generationMode === "DISH_NAME") && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-desc">
-                      {generationMode === "DETAILED_INSTRUCTIONS" ? "Detailed Chef Instructions" : "Recipe Description / Brief"}
-                    </label>
-                    <textarea
-                      id="p1a-desc"
-                      className="sila-input"
-                      rows={3}
-                      placeholder="e.g., Create a mildly spicy Indian butter chicken recipe for fifty guests using boneless chicken."
-                      value={recipeDescription}
-                      onChange={(e) => setRecipeDescription(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                {generationMode === "EXISTING_RECIPE" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-existing">Reference Existing Recipe (Read-Only)</label>
-                    <select
-                      id="p1a-existing"
-                      className="sila-select"
-                      value={sourceRecipeId}
-                      onChange={(e) => setSourceRecipeId(e.target.value)}
+              <section className="arb-brief__panel" aria-label="Generation mode">
+                <div className="arb-brief__panel-head">
+                  <h3>How should we generate?</h3>
+                  <span>{MODE_OPTIONS.find((m) => m.id === generationMode)?.hint}</span>
+                </div>
+                <div className="arb-brief__modes" role="tablist" aria-label="Generation Modes">
+                  {MODE_OPTIONS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={generationMode === m.id}
+                      className={`arb-brief__mode ${generationMode === m.id ? "is-active" : ""}`}
+                      onClick={() => setGenerationMode(m.id)}
+                      title={m.hint}
                     >
-                      <option value="">-- Select authorized recipe --</option>
-                      {(context?.existingRecipes ?? []).map((r) => (
-                        <option key={r.recipeId} value={r.recipeId}>
-                          {r.recipeCode} · {r.name} ({r.servingQty} {r.servingUom})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
 
-                {generationMode === "AVAILABLE_INGREDIENTS" && (
-                  <div className="sila-field">
-                    <label className="sila-label">Available Kitchen Stock (Read-Only)</label>
-                    <div style={{ maxHeight: 140, overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: 8, padding: 8 }}>
-                      {(context?.availableStock ?? []).length === 0 ? (
-                        <p className="cs2-empty-note">No positive stock rows found for this kitchen; type ingredients below.</p>
-                      ) : (
-                        context?.availableStock.map((item) => (
-                          <label key={item.materialId} className="cs2-checkbox-row" style={{ marginBottom: 4, fontSize: 12 }}>
-                            <input
-                              type="checkbox"
-                              checked={selectedStockIds.includes(item.materialId)}
-                              onChange={(e) =>
-                                setSelectedStockIds((prev) =>
-                                  e.target.checked
-                                    ? [...prev, item.materialId]
-                                    : prev.filter((id) => id !== item.materialId)
-                                )
-                              }
-                            />
-                            <span>
-                              {item.description} ({item.onHandQty} {item.baseUom})
-                            </span>
-                          </label>
-                        ))
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Dish foundation</h3>
+                  <span>Kitchen context and the core brief</span>
+                </div>
+                <div className="arb-brief__grid">
+                  {context && context.locations.length > 0 ? (
+                    <label className="arb-brief__field arb-brief__field--wide">
+                      <span>Property / Kitchen / Outlet</span>
+                      <select
+                        id="p1a-location"
+                        value={locationId}
+                        onChange={(e) => handleLocationChange(e.target.value)}
+                      >
+                        {context.locations.map((loc) => (
+                          <option key={loc.locationId} value={loc.locationId}>
+                            {loc.locationName} ({loc.locationCode})
+                            {loc.outletName ? ` · ${loc.outletName}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Recipe Name</span>
+                    <input
+                      id="p1a-name"
+                      placeholder="e.g., Butter Chicken"
+                      value={recipeName}
+                      onChange={(e) => setRecipeName(e.target.value)}
+                    />
+                  </label>
+
+                  {(generationMode === "DETAILED_INSTRUCTIONS" || generationMode === "DISH_NAME") && (
+                    <label className="arb-brief__field arb-brief__field--wide">
+                      <span>
+                        {generationMode === "DETAILED_INSTRUCTIONS" ? "Detailed Chef Instructions" : "Recipe Description / Brief"}
+                      </span>
+                      <textarea
+                        id="p1a-desc"
+                        rows={4}
+                        placeholder="e.g., Create a mildly spicy Indian butter chicken recipe for fifty guests using boneless chicken."
+                        value={recipeDescription}
+                        onChange={(e) => setRecipeDescription(e.target.value)}
+                      />
+                    </label>
+                  )}
+
+                  {generationMode === "EXISTING_RECIPE" && (
+                    <label className="arb-brief__field arb-brief__field--wide">
+                      <span>Reference Existing Recipe (Read-Only)</span>
+                      <select
+                        id="p1a-existing"
+                        value={sourceRecipeId}
+                        onChange={(e) => setSourceRecipeId(e.target.value)}
+                      >
+                        <option value="">-- Select authorized recipe --</option>
+                        {(context?.existingRecipes ?? []).map((r) => (
+                          <option key={r.recipeId} value={r.recipeId}>
+                            {r.recipeCode} · {r.name} ({r.servingQty} {r.servingUom})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {generationMode === "AVAILABLE_INGREDIENTS" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Available Kitchen Stock (Read-Only)</span>
+                      <div className="arb-brief__stock">
+                        {(context?.availableStock ?? []).length === 0 ? (
+                          <p className="cs2-empty-note">No positive stock rows found for this kitchen; type ingredients below.</p>
+                        ) : (
+                          context?.availableStock.map((item) => (
+                            <label key={item.materialId} className="arb-brief__check">
+                              <input
+                                type="checkbox"
+                                checked={selectedStockIds.includes(item.materialId)}
+                                onChange={(e) =>
+                                  setSelectedStockIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, item.materialId]
+                                      : prev.filter((id) => id !== item.materialId)
+                                  )
+                                }
+                              />
+                              <span>
+                                {item.description} ({item.onHandQty} {item.baseUom})
+                              </span>
+                            </label>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {generationMode === "DOCUMENT" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Upload Recipe Document (PDF, DOCX, XLSX, TXT)</span>
+                      <input
+                        id="p1a-doc-upload"
+                        type="file"
+                        accept=".pdf,.docx,.xlsx,.txt"
+                        disabled={docUploading}
+                        onChange={handleDocumentUpload}
+                      />
+                      {docUploading && <span className="cs2-empty-note">Extracting document...</span>}
+                      {docExtract && (
+                        <div className="arb-brief__upload-meta">
+                          <strong>{docExtract.filename}</strong> ({docExtract.file_type}) · {docExtract.line_count} lines
+                          {docExtract.missing_quantities_detected.length > 0 ? (
+                            <div className="cs2-badge cs2-badge--warn">
+                              Missing quantities: {docExtract.missing_quantities_detected.length} line(s)
+                            </div>
+                          ) : null}
+                          {docExtract.warnings.map((w, idx) => (
+                            <div key={idx} className="arb-brief__warn">{w}</div>
+                          ))}
+                        </div>
                       )}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {generationMode === "DOCUMENT" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-doc-upload">Upload Recipe Document (PDF, DOCX, XLSX, TXT)</label>
-                    <input
-                      id="p1a-doc-upload"
-                      type="file"
-                      accept=".pdf,.docx,.xlsx,.txt"
-                      disabled={docUploading}
-                      onChange={handleDocumentUpload}
-                    />
-                    {docUploading && <span className="cs2-empty-note">Extracting document...</span>}
-                    {docExtract && (
-                      <div className="cs2-diff-box" style={{ marginTop: 6 }}>
-                        <div style={{ fontSize: 12 }}>
-                          <strong>{docExtract.filename}</strong> ({docExtract.file_type}) · {docExtract.line_count} lines
+                  {generationMode === "DISH_IMAGE" && (
+                    <div className="arb-brief__field arb-brief__field--wide">
+                      <span>Upload Dish Photograph (JPG, PNG, WEBP)</span>
+                      <input
+                        id="p1a-img-upload"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={imageUploading}
+                        onChange={handleImageUpload}
+                      />
+                      {imageUploading && <span className="cs2-empty-note">Validating image...</span>}
+                      {dishImage && (
+                        <div className="arb-brief__upload-meta arb-brief__upload-meta--image">
+                          <img
+                            src={`data:${dishImage.mime_type};base64,${dishImage.base64}`}
+                            alt={dishImageName ?? "Dish inspiration"}
+                          />
+                          <p>
+                            {dishImageName} ({dishImage.width}x{dishImage.height}). Photo inspiration only — inferred ingredients &amp; quantities will require chef verification.
+                          </p>
                         </div>
-                        {docExtract.missing_quantities_detected.length > 0 && (
-                          <div className="cs2-badge cs2-badge--warn">
-                            Missing quantities: {docExtract.missing_quantities_detected.length} line(s)
-                          </div>
-                        )}
-                        {docExtract.warnings.map((w, idx) => (
-                          <div key={idx} style={{ fontSize: 11.5, color: "#92400e" }}>{w}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
 
-                {generationMode === "DISH_IMAGE" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-img-upload">Upload Dish Photograph (JPG, PNG, WEBP)</label>
-                    <input
-                      id="p1a-img-upload"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={imageUploading}
-                      onChange={handleImageUpload}
-                    />
-                    {imageUploading && <span className="cs2-empty-note">Validating image...</span>}
-                    {dishImage && (
-                      <div className="cs2-diff-box" style={{ marginTop: 6 }}>
-                        <img
-                          src={`data:${dishImage.mime_type};base64,${dishImage.base64}`}
-                          alt={dishImageName ?? "Dish inspiration"}
-                          style={{ maxWidth: "100%", maxHeight: 130, objectFit: "cover", borderRadius: 8 }}
-                        />
-                        <div style={{ fontSize: 11.5, color: "#475569" }}>
-                          {dishImageName} ({dishImage.width}x{dishImage.height}). Photo inspiration only — inferred ingredients &amp; quantities will require chef verification.
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  {generationMode === "BUDGET" && (
+                    <>
+                      <label className="arb-brief__field">
+                        <span>Target Budget ({context?.currency ?? "AED"})</span>
+                        <input id="p1a-budget" type="number" step="0.5" value={targetIngredientBudget} onChange={(e) => setTargetIngredientBudget(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Cost / Serving</span>
+                        <input id="p1a-cps" type="number" step="0.5" value={targetCostPerServing} onChange={(e) => setTargetCostPerServing(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Target Selling Price</span>
+                        <input id="p1a-sell" type="number" step="0.5" value={targetSellingPrice} onChange={(e) => setTargetSellingPrice(e.target.value)} />
+                      </label>
+                      <label className="arb-brief__field">
+                        <span>Target Food Cost %</span>
+                        <input id="p1a-fcp" type="number" step="1" value={targetFoodCostPercent} onChange={(e) => setTargetFoodCostPercent(e.target.value)} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              </section>
 
-                {generationMode === "BUDGET" && (
-                  <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-budget">Target Budget ({context?.currency ?? "AED"})</label>
-                      <input id="p1a-budget" type="number" step="0.5" className="sila-input" value={targetIngredientBudget} onChange={(e) => setTargetIngredientBudget(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-cps">Cost / Serving</label>
-                      <input id="p1a-cps" type="number" step="0.5" className="sila-input" value={targetCostPerServing} onChange={(e) => setTargetCostPerServing(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-sell">Target Selling Price</label>
-                      <input id="p1a-sell" type="number" step="0.5" className="sila-input" value={targetSellingPrice} onChange={(e) => setTargetSellingPrice(e.target.value)} />
-                    </div>
-                    <div className="sila-field">
-                      <label className="sila-label" htmlFor="p1a-fcp">Target Food Cost %</label>
-                      <input id="p1a-fcp" type="number" step="1" className="sila-input" value={targetFoodCostPercent} onChange={(e) => setTargetFoodCostPercent(e.target.value)} />
-                    </div>
-                  </div>
-                )}
-
-                <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-cuisine">Cuisine</label>
-                    <input id="p1a-cuisine" className="sila-input" placeholder="e.g., Indian" value={cuisine} onChange={(e) => setCuisine(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-category">Category</label>
-                    <input id="p1a-category" className="sila-input" placeholder="e.g., Main Course" value={category} onChange={(e) => setCategory(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-servings">Servings</label>
-                    <input id="p1a-servings" type="number" min={1} className="sila-input" value={servings} onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-size">Serving Size</label>
-                    <div style={{ display: "flex", gap: 4 }}>
-                      <input id="p1a-size" type="number" min={1} className="sila-input" value={servingSize} onChange={(e) => setServingSize(Math.max(1, Number(e.target.value) || 100))} />
-                      <select className="sila-select" aria-label="Serving UOM" value={servingUom} onChange={(e) => setServingUom(e.target.value)} style={{ width: 74 }}>
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Profile &amp; yield</h3>
+                  <span>Cuisine, portions, and cooking style</span>
+                </div>
+                <div className="arb-brief__grid">
+                  <label className="arb-brief__field">
+                    <span>Cuisine</span>
+                    <input id="p1a-cuisine" placeholder="e.g., Indian" value={cuisine} onChange={(e) => setCuisine(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Category</span>
+                    <input id="p1a-category" placeholder="e.g., Main Course" value={category} onChange={(e) => setCategory(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Servings</span>
+                    <input id="p1a-servings" type="number" min={1} value={servings} onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Serving Size</span>
+                    <div className="arb-brief__split">
+                      <input id="p1a-size" type="number" min={1} value={servingSize} onChange={(e) => setServingSize(Math.max(1, Number(e.target.value) || 100))} />
+                      <select aria-label="Serving UOM" value={servingUom} onChange={(e) => setServingUom(e.target.value)}>
                         <option value="G">G</option>
                         <option value="ML">ML</option>
                         <option value="EA">EA</option>
                       </select>
                     </div>
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-rtype">Recipe Type</label>
-                    <select id="p1a-rtype" className="sila-select" value={recipeType} onChange={(e) => setRecipeType(e.target.value)}>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Recipe Type</span>
+                    <select id="p1a-rtype" value={recipeType} onChange={(e) => setRecipeType(e.target.value)}>
                       <option value="STANDARD_RECIPE">Standard Recipe</option>
                       <option value="SUB_RECIPE">Sub-Recipe / Base</option>
                       <option value="BANQUET_BATCH">Banquet / Buffet Batch</option>
                     </select>
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-spice">Spice Level</label>
-                    <select id="p1a-spice" className="sila-select" value={spiceLevel} onChange={(e) => setSpiceLevel(e.target.value)}>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Spice Level</span>
+                    <select id="p1a-spice" value={spiceLevel} onChange={(e) => setSpiceLevel(e.target.value)}>
                       <option value="MILD">Mild</option>
                       <option value="MEDIUM">Medium</option>
                       <option value="SPICY">Spicy</option>
                       <option value="NONE">None</option>
                     </select>
-                  </div>
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Prep Style</span>
+                    <input id="p1a-prepstyle" placeholder="e.g., Scratch" value={prepStyle} onChange={(e) => setPrepStyle(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Cooking Method</span>
+                    <input id="p1a-method" placeholder="e.g., Simmer / Grill" value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} />
+                  </label>
                 </div>
+              </section>
 
-                <div className="cs2-form-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-prepstyle">Prep Style</label>
-                    <input id="p1a-prepstyle" className="sila-input" placeholder="e.g., Scratch" value={prepStyle} onChange={(e) => setPrepStyle(e.target.value)} />
-                  </div>
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="p1a-method">Cooking Method</label>
-                    <input id="p1a-method" className="sila-input" placeholder="e.g., Simmer / Grill" value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} />
-                  </div>
+              <section className="arb-brief__panel">
+                <div className="arb-brief__panel-head">
+                  <h3>Constraints &amp; preferences</h3>
+                  <span>Dietary rules, ingredients, and chef notes</span>
                 </div>
+                <div className="arb-brief__grid">
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Dietary Preferences</span>
+                    <input id="p1a-dietary" placeholder="e.g., Halal, Gluten-free" value={dietaryText} onChange={(e) => setDietaryText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Ingredients to Include</span>
+                    <input id="p1a-include" placeholder="e.g., Boneless chicken, Cream" value={includeText} onChange={(e) => setIncludeText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Ingredients to Exclude</span>
+                    <input id="p1a-exclude" placeholder="e.g., Cashews, Garlic" value={excludeText} onChange={(e) => setExcludeText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Allergens to Avoid</span>
+                    <input id="p1a-allergens" placeholder="e.g., Peanuts, Shellfish" value={allergensAvoidText} onChange={(e) => setAllergensAvoidText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field">
+                    <span>Preferred Ingredients</span>
+                    <input id="p1a-preferred" placeholder="e.g., Kashmiri chilli, Ghee" value={preferredText} onChange={(e) => setPreferredText(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>Additional Instructions</span>
+                    <textarea id="p1a-notes" rows={3} placeholder="Plating, buffet hold, equipment constraints..." value={additionalInstructions} onChange={(e) => setAdditionalInstructions(e.target.value)} />
+                  </label>
+                  <label className="arb-brief__field arb-brief__field--wide">
+                    <span>AI Engine</span>
+                    <select
+                      id="p1a-provider"
+                      disabled={!context?.canSelectProvider}
+                      value={preferredProvider}
+                      onChange={(e) => setPreferredProvider(e.target.value)}
+                    >
+                      <option value="AUTO">Configured Default ({context?.operatingMode ?? "LOCAL"})</option>
+                      {(context?.enabledProviders ?? []).map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                    {!context?.canSelectProvider ? (
+                      <em className="arb-brief__hint">Using administrator-configured engine ({context?.operatingMode ?? "LOCAL"}).</em>
+                    ) : null}
+                  </label>
+                </div>
+              </section>
 
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-dietary">Dietary Preferences (comma-separated)</label>
-                  <input id="p1a-dietary" className="sila-input" placeholder="e.g., Halal, Gluten-free" value={dietaryText} onChange={(e) => setDietaryText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-include">Ingredients to Include</label>
-                  <input id="p1a-include" className="sila-input" placeholder="e.g., Boneless chicken, Cream" value={includeText} onChange={(e) => setIncludeText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-exclude">Ingredients to Exclude</label>
-                  <input id="p1a-exclude" className="sila-input" placeholder="e.g., Cashews, Garlic" value={excludeText} onChange={(e) => setExcludeText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-allergens">Potential Allergens to Avoid</label>
-                  <input id="p1a-allergens" className="sila-input" placeholder="e.g., Peanuts, Shellfish" value={allergensAvoidText} onChange={(e) => setAllergensAvoidText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-preferred">Preferred Ingredients</label>
-                  <input id="p1a-preferred" className="sila-input" placeholder="e.g., Kashmiri chilli, Ghee" value={preferredText} onChange={(e) => setPreferredText(e.target.value)} />
-                </div>
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-notes">Additional Instructions</label>
-                  <textarea id="p1a-notes" className="sila-input" rows={2} placeholder="Plating, buffet hold, equipment constraints..." value={additionalInstructions} onChange={(e) => setAdditionalInstructions(e.target.value)} />
-                </div>
-
-                <div className="sila-field">
-                  <label className="sila-label" htmlFor="p1a-provider">AI Engine Selection</label>
-                  <select
-                    id="p1a-provider"
-                    className="sila-select"
-                    disabled={!context?.canSelectProvider}
-                    value={preferredProvider}
-                    onChange={(e) => setPreferredProvider(e.target.value)}
-                  >
-                    <option value="AUTO">Configured Default ({context?.operatingMode ?? "LOCAL"})</option>
-                    {(context?.enabledProviders ?? []).map((p) => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                  </select>
-                  {!context?.canSelectProvider && (
-                    <span className="cs2-empty-note">Using administrator-configured engine ({context?.operatingMode ?? "LOCAL"}).</span>
+              <footer className="arb-brief__footer">
+                <div className="arb-brief__footer-status" aria-live="polite">
+                  {generationStage ? (
+                    <span className={generating ? "is-active" : "is-done"}>
+                      {generating ? "●" : "✓"} {generationStage}
+                    </span>
+                  ) : (
+                    <span>Ready when you are</span>
                   )}
                 </div>
-
-                <div className="cs2-actions-row">
+                <div className="arb-brief__footer-actions">
+                  {generating ? (
+                    <button type="button" className="arb-brief__ghost" onClick={handleCancelGeneration}>
+                      Cancel
+                    </button>
+                  ) : null}
                   <button
                     type="submit"
-                    className="sila-btn sila-btn--sm sila-btn--primary"
+                    className="arb-brief__generate"
                     disabled={generating}
                     data-testid="p1a-generate-btn"
                   >
                     {generating ? "Generating..." : "Generate Recipe"}
                   </button>
-                  {generating && (
-                    <button
-                      type="button"
-                      className="sila-btn sila-btn--sm sila-btn--secondary"
-                      onClick={handleCancelGeneration}
-                    >
-                      Cancel
-                    </button>
-                  )}
                 </div>
+              </footer>
 
-                {generationStage && (
-                  <div className="cs2-progress-list" aria-live="polite">
-                    <div className={`cs2-progress-step ${generating ? "is-active" : "is-done"}`}>
-                      <span>{generating ? "●" : "✓"}</span>
-                      <span>{generationStage}</span>
-                    </div>
+              {generationError ? (
+                <div className="cs2-banner cs2-banner--warn" role="alert">
+                  <div style={{ fontSize: 12 }}>
+                    <strong>Generation notice:</strong> {generationError}
                   </div>
-                )}
-
-                {generationError && (
-                  <div className="cs2-banner cs2-banner--warn" role="alert">
-                    <div style={{ fontSize: 12 }}>
-                      <strong>Generation notice:</strong> {generationError}
-                    </div>
-                    <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => handleGenerate()}>
-                      Retry
-                    </button>
-                  </div>
-                )}
-              </div>
+                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => handleGenerate()}>
+                    Retry
+                  </button>
+                </div>
+              ) : null}
             </form>
-            ) : null}
-
+          ) : (
+          <div className="cs2-planner-grid cs2-planner-grid--focused">
             {/* CENTER PANEL — MAIN WORKSPACE (RECIPE OUTPUT & EDITOR) */}
             <div className="cs2-shell arb-workspace" data-testid="culinary-planner-editor">
               {!payload ? (
@@ -2604,6 +2621,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               )}
             </aside>
           </div>
+          )}
 
           {/* STICKY CONTEXTUAL ACTION BAR */}
           {activeDraft && payload && (
