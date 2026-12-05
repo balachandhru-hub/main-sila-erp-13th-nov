@@ -90,6 +90,29 @@ export interface CulinaryRecipeHeader {
   pos_code?: string | null;
   target_food_cost_percent?: number | null;
   location_ids?: string[] | null;
+  /** Operational usage contexts — separate from structural recipe_type. */
+  operational_usage?: string[] | null;
+  guest_count?: number | null;
+  participation_percent?: number | null;
+  servings_per_participant?: number | null;
+  production_buffer_percent?: number | null;
+  bottle_size?: number | null;
+  bottle_uom?: string | null;
+  serving_measure?: number | null;
+  serving_measure_uom?: string | null;
+}
+
+export interface CulinaryCreateManualDraftRequest {
+  recipeName?: string;
+  recipeType?: string;
+  servings?: number;
+  servingSize?: number;
+  servingUom?: string;
+  cuisine?: string;
+  category?: string;
+  locationId?: string | null;
+  locationIds?: string[];
+  operationalUsage?: string[];
 }
 
 export interface CulinaryIngredientLine {
@@ -519,6 +542,29 @@ export const getCulinaryRecipeDraft = async (
     return res.data;
   } catch (err) {
     throw new Error(await readError(err, "Unable to load recipe draft."));
+  }
+};
+
+/** Create an empty editable culinary draft without calling external AI (manual Create Recipe). */
+export const createCulinaryManualRecipeDraft = async (
+  request: CulinaryCreateManualDraftRequest = {}
+): Promise<CulinaryRecipeDraftDetail> => {
+  try {
+    const res = await axiosInstance.post<CulinaryRecipeDraftDetail>(`${BASE}/drafts/manual`, {
+      recipeName: request.recipeName ?? "New Recipe",
+      recipeType: request.recipeType ?? "STANDARD_RECIPE",
+      servings: request.servings ?? 10,
+      servingSize: request.servingSize ?? 180,
+      servingUom: request.servingUom ?? "G",
+      cuisine: request.cuisine ?? "",
+      category: request.category ?? "",
+      locationId: request.locationId ?? null,
+      locationIds: request.locationIds ?? [],
+      operationalUsage: request.operationalUsage ?? [],
+    });
+    return res.data;
+  } catch (err) {
+    throw new Error(await readError(err, "Unable to create manual recipe draft."));
   }
 };
 

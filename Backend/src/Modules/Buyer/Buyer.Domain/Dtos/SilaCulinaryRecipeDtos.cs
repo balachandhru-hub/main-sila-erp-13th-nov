@@ -103,6 +103,39 @@ namespace Buyer.Domain.Dtos
         public decimal? TargetFoodCostPercent { get; set; }
         [JsonPropertyName("location_ids")]
         public List<string>? LocationIds { get; set; }
+        /// <summary>Operational usage contexts (A_LA_CARTE, BUFFET, BANQUET, etc.). Separate from recipe_type structure.</summary>
+        [JsonPropertyName("operational_usage")]
+        public List<string>? OperationalUsage { get; set; }
+        [JsonPropertyName("guest_count")]
+        public decimal? GuestCount { get; set; }
+        [JsonPropertyName("participation_percent")]
+        public decimal? ParticipationPercent { get; set; }
+        [JsonPropertyName("servings_per_participant")]
+        public decimal? ServingsPerParticipant { get; set; }
+        [JsonPropertyName("production_buffer_percent")]
+        public decimal? ProductionBufferPercent { get; set; }
+        [JsonPropertyName("bottle_size")]
+        public decimal? BottleSize { get; set; }
+        [JsonPropertyName("bottle_uom")]
+        public string? BottleUom { get; set; }
+        [JsonPropertyName("serving_measure")]
+        public decimal? ServingMeasure { get; set; }
+        [JsonPropertyName("serving_measure_uom")]
+        public string? ServingMeasureUom { get; set; }
+    }
+
+    public class CulinaryCreateManualDraftRequestDto
+    {
+        public string RecipeName { get; set; } = "New Recipe";
+        public string RecipeType { get; set; } = "STANDARD_RECIPE";
+        public decimal Servings { get; set; } = 10m;
+        public decimal ServingSize { get; set; } = 180m;
+        public string ServingUom { get; set; } = "G";
+        public string Cuisine { get; set; } = "";
+        public string Category { get; set; } = "";
+        public Guid? LocationId { get; set; }
+        public List<Guid> LocationIds { get; set; } = new();
+        public List<string>? OperationalUsage { get; set; }
     }
 
     public class CulinaryIngredientLineDto

@@ -133,6 +133,20 @@ namespace Buyer.API.Controllers
             return Ok(new { cancelled = true, generationReference });
         }
 
+        [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-recipes/drafts/manual")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("CreateManualCulinaryRecipeDraft")]
+        [SwaggerResponse(200, type: typeof(CulinaryRecipeDraftDetailDto))]
+        public async Task<IActionResult> CreateManualDraft(
+            [FromBody] CulinaryCreateManualDraftRequestDto request,
+            CancellationToken cancellationToken)
+        {
+            CulinaryRecipeDraftDetailDto result = await _service.CreateManualDraftAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), request, cancellationToken);
+            return Ok(result);
+        }
+
         [HttpGet]
         [Route("api/v1/buyer/sila/culinary-recipes/drafts")]
         [ApiAuthorization(AnyOf = "VIEW_SILA_RECIPE|MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]

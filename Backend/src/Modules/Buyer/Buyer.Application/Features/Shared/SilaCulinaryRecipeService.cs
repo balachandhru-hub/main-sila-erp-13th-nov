@@ -56,6 +56,10 @@ namespace Buyer.Application.Features.Shared
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId,
             CulinarySaveDraftRequestDto request, CancellationToken cancellationToken);
 
+        Task<CulinaryRecipeDraftDetailDto> CreateManualDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName,
+            CulinaryCreateManualDraftRequestDto request, CancellationToken cancellationToken);
+
         Task<CulinaryRecipeDraftDetailDto> DuplicateDraftAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
 
@@ -940,6 +944,144 @@ namespace Buyer.Application.Features.Shared
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
                 Common.SILA_AUDIT_CULINARY_RECIPE_REVISED,
                 $"Draft={draft.DraftReference}; Change={Truncate(request.ChangeSummary, 150)}", userId);
+
+            await _repository.SaveAsync();
+            return await MapDetailDtoAsync(draft, cancellationToken);
+        }
+
+        public async Task<CulinaryRecipeDraftDetailDto> CreateManualDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName,
+            CulinaryCreateManualDraftRequestDto request, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryAiConfiguration cfg = await GetEffectiveConfigAsync(buyer.Id);
+            EnsurePhase1AEnabled(cfg);
+
+            string recipeName = string.IsNullOrWhiteSpace(request.RecipeName) ? "New Recipe" : Truncate(request.RecipeName.Trim(), 200);
+            decimal servings = request.Servings > 0 ? request.Servings : 10m;
+            decimal servingSize = request.ServingSize > 0 ? request.ServingSize : 180m;
+            string servingUom = string.IsNullOrWhiteSpace(request.ServingUom) ? "G" : Truncate(request.ServingUom.Trim().ToUpperInvariant(), 20);
+            string recipeType = string.IsNullOrWhiteSpace(request.RecipeType) ? "STANDARD_RECIPE" : Truncate(request.RecipeType.Trim().ToUpperInvariant(), 60);
+
+            InventoryLocation? selectedLocation = null;
+            string? propertyName = null;
+            string? outletName = null;
+            Guid? primaryLocationId = request.LocationId
+                ?? request.LocationIds.FirstOrDefault();
+            if (primaryLocationId.HasValue && primaryLocationId.Value != Guid.Empty)
+            {
+                await SilaAccess.EnsureLocationAccessAsync(_repository, _logger, buyer.Id, userId, roleId, primaryLocationId.Value, cancellationToken);
+                selectedLocation = await SilaAccess.GetLocationAsync(_repository, _logger, buyer.Id, primaryLocationId.Value);
+                BuyerProperty? prop = await _repository.BuyerProperty.FindFirstByConditionAsync(
+                    x => x.Id == selectedLocation.PropertyId && x.BuyerId == buyer.Id && x.IsActive);
+                propertyName = prop?.PropertyName;
+                if (selectedLocation.OutletId.HasValue)
+                {
+                    BuyerOutlet? outlet = await _repository.BuyerOutlet.FindFirstByConditionAsync(
+                        x => x.Id == selectedLocation.OutletId.Value && x.BuyerId == buyer.Id && x.IsActive);
+                    outletName = outlet?.OutletName;
+                }
+            }
+
+            List<string> locationIdStrings = request.LocationIds
+                .Where(id => id != Guid.Empty)
+                .Select(id => id.ToString())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (primaryLocationId.HasValue && primaryLocationId.Value != Guid.Empty
+                && !locationIdStrings.Contains(primaryLocationId.Value.ToString(), StringComparer.OrdinalIgnoreCase))
+            {
+                locationIdStrings.Insert(0, primaryLocationId.Value.ToString());
+            }
+
+            CulinaryStructuredRecipePayloadDto payload = new()
+            {
+                Header = new CulinaryRecipeHeaderDto
+                {
+                    ProposedName = recipeName,
+                    Description = string.Empty,
+                    Cuisine = request.Cuisine?.Trim() ?? string.Empty,
+                    Category = request.Category?.Trim() ?? string.Empty,
+                    RecipeType = recipeType,
+                    BaseServings = servings,
+                    ServingSize = servingSize,
+                    ServingUom = servingUom,
+                    PrepDurationMinutes = 0,
+                    CookDurationMinutes = 0,
+                    TotalDurationMinutes = 0,
+                    CookingMethod = string.Empty,
+                    Difficulty = "MEDIUM",
+                    ChefVerificationRequired = true,
+                    NutritionStatus = "UNAVAILABLE_OR_UNVERIFIED",
+                    LocationIds = locationIdStrings.Count > 0 ? locationIdStrings : null,
+                    OperationalUsage = request.OperationalUsage?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim().ToUpperInvariant()).Distinct().ToList()
+                },
+                Ingredients = new List<CulinaryIngredientLineDto>(),
+                Instructions = new List<CulinaryInstructionStepDto>(),
+                SubRecipes = new List<CulinarySubRecipeDto>(),
+                Assumptions = new List<string> { "Manual draft created without AI generation." },
+                Warnings = new List<string>(),
+                ChefNotes = string.Empty,
+                CostValidationNote = "Costing available after ingredients and materials are mapped."
+            };
+
+            string payloadJson = JsonSerializer.Serialize(payload, SnakeJson);
+            string draftRef = $"MAN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+
+            SilaCulinaryRecipeDraft draft = new()
+            {
+                Id = Guid.NewGuid(),
+                BuyerId = buyer.Id,
+                DraftReference = draftRef,
+                RecipeName = recipeName,
+                GenerationMode = "MANUAL",
+                Status = "DRAFT",
+                PropertyId = selectedLocation?.PropertyId,
+                PropertyName = propertyName,
+                LocationId = selectedLocation?.Id,
+                KitchenName = selectedLocation == null
+                    ? null
+                    : (string.IsNullOrWhiteSpace(selectedLocation.LocationName) ? selectedLocation.LocationCode : selectedLocation.LocationName),
+                OutletId = selectedLocation?.OutletId,
+                OutletName = outletName,
+                BaseServings = servings,
+                IngredientCount = 0,
+                Provider = "MANUAL",
+                Model = "NONE",
+                PromptVersion = SilaCulinaryAiSettings.PROMPT_VERSION_V1,
+                GenerationReference = draftRef,
+                ValidationStatus = "PENDING_CHEF_INPUT",
+                RevisionNumber = 1,
+                PayloadJson = payloadJson,
+                ValidationWarningsJson = "[]",
+                ConversationJson = "[]",
+                TotalInputTokens = 0,
+                TotalOutputTokens = 0,
+                EstimatedCostUsd = 0m,
+                CreatedByUserId = userId,
+                CreatedByName = actorName,
+                IsActive = true
+            };
+
+            _repository.SilaCulinaryRecipeDraft.Create(draft);
+            _repository.SilaCulinaryRecipeRevision.Create(new SilaCulinaryRecipeRevision
+            {
+                Id = Guid.NewGuid(),
+                DraftId = draft.Id,
+                BuyerId = buyer.Id,
+                RevisionNumber = 1,
+                ChangeType = "MANUAL_CREATE",
+                ChangeSummary = "Empty manual recipe draft opened in Recipe Creation Studio.",
+                PayloadJson = payloadJson,
+                Provider = "MANUAL",
+                Model = "NONE",
+                ActorUserId = userId,
+                ActorName = actorName,
+                IsActive = true
+            });
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_DRAFT, draft.Id,
+                Common.SILA_AUDIT_CULINARY_RECIPE_SAVED,
+                $"ManualDraft={draft.DraftReference}; Type={recipeType}", userId);
 
             await _repository.SaveAsync();
             return await MapDetailDtoAsync(draft, cancellationToken);

@@ -1,0 +1,967 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, PanelRightClose, PanelRightOpen } from "lucide-react";
+import type {
+  CulinaryIngredientLine,
+  CulinaryLocationContext,
+  CulinaryRecipeDraftDetail,
+  CulinaryStructuredRecipePayload,
+} from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import type { SilaCulinaryCostingResult } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
+import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
+import { resolveStudioKind, StudioCover } from "../recipeStudioVisuals";
+import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
+import "./RecipeCreationStudio.css";
+
+export type RecipeCreationStudioTab =
+  | "ingredients"
+  | "prep"
+  | "subrecipes"
+  | "costing"
+  | "outlet-pos"
+  | "usage"
+  | "nutrition"
+  | "ai";
+
+const TABS: Array<{ id: RecipeCreationStudioTab; label: string }> = [
+  { id: "ingredients", label: "Ingredients" },
+  { id: "prep", label: "Preparation & Cooking" },
+  { id: "subrecipes", label: "Sub-recipes" },
+  { id: "costing", label: "Costing & Margin" },
+  { id: "outlet-pos", label: "Outlet & POS Assignment" },
+  { id: "usage", label: "Menu, Buffet & Event Usage" },
+  { id: "nutrition", label: "Nutrition & Allergens" },
+  { id: "ai", label: "AI Intelligence" },
+];
+
+const QUICK_AI = [
+  "Reduce the cost to AED 10.",
+  "Make this recipe for 500 guests.",
+  "Use ingredients available in my store.",
+  "Recommend a selling price.",
+  "Find matching POS items.",
+  "Replace unavailable ingredients.",
+];
+
+const OPERATIONAL_USAGE = [
+  { id: "A_LA_CARTE", label: "A La Carte" },
+  { id: "BUFFET", label: "Buffet" },
+  { id: "BANQUET", label: "Banquet" },
+  { id: "EVENT", label: "Event" },
+  { id: "SET_MENU", label: "Set Menu" },
+  { id: "ROOM_SERVICE", label: "Room Service" },
+  { id: "RESTAURANT", label: "Restaurant" },
+  { id: "BAR", label: "Bar" },
+  { id: "CENTRAL_KITCHEN", label: "Central Kitchen Production" },
+];
+
+const toggleUsage = (current: string[] | null | undefined, id: string): string[] => {
+  const list = current ?? [];
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+};
+
+const buffetExpectedServings = (header: CulinaryStructuredRecipePayload["header"]): number | null => {
+  const guests = Number(header.guest_count ?? 0);
+  const participation = Number(header.participation_percent ?? 0) / 100;
+  const perGuest = Number(header.servings_per_participant ?? 0);
+  if (guests <= 0 || participation <= 0 || perGuest <= 0) return null;
+  return guests * participation * perGuest;
+};
+
+interface SilaRecipeCreationStudioProps {
+  draft: CulinaryRecipeDraftDetail;
+  payload: CulinaryStructuredRecipePayload;
+  locations: CulinaryLocationContext[];
+  selectedLocationIds: string[];
+  currency: string;
+  costing: SilaCulinaryCostingResult | null;
+  menuPrice: string;
+  posCode: string;
+  targetFoodCostPercent: string;
+  lineByTempRef: Map<string, SilaCulinaryMaterialMappingLine>;
+  intelCollapsed: boolean;
+  onIntelCollapsedChange: (collapsed: boolean) => void;
+  saving: boolean;
+  dirty: boolean;
+  refineInstruction: string;
+  refining: boolean;
+  onRefineInstructionChange: (value: string) => void;
+  onRefine: (prompt?: string) => void;
+  onPayloadHeaderChange: (patch: Partial<CulinaryStructuredRecipePayload["header"]>) => void;
+  onIngredientChange: (index: number, patch: Partial<CulinaryIngredientLine>) => void;
+  onIngredientRemove: (index: number) => void;
+  onIngredientDuplicate: (index: number) => void;
+  onAddIngredient: () => void;
+  onMenuPriceChange: (value: string) => void;
+  onPosCodeChange: (value: string) => void;
+  onTargetFoodCostPercentChange: (value: string) => void;
+  onLocationIdsChange: (ids: string[]) => void;
+  onRecalculateCosting: () => void;
+  onSaveDraft: () => void;
+  onSubmitApproval: () => void;
+  onCancel: () => void;
+  onExport: (format: "JSON" | "CSV") => void;
+  onDuplicate: () => void;
+  onNewRecipe?: () => void;
+  onCreateMaterial: (index: number) => void;
+  onCreatePo: (line: SilaCulinaryMaterialMappingLine) => void;
+  prepSlot?: React.ReactNode;
+  subrecipesSlot?: React.ReactNode;
+  nutritionSlot?: React.ReactNode;
+}
+
+const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
+  draft,
+  payload,
+  locations,
+  selectedLocationIds,
+  currency,
+  costing,
+  menuPrice,
+  posCode,
+  targetFoodCostPercent,
+  lineByTempRef,
+  intelCollapsed,
+  onIntelCollapsedChange,
+  saving,
+  dirty,
+  refineInstruction,
+  refining,
+  onRefineInstructionChange,
+  onRefine,
+  onPayloadHeaderChange,
+  onIngredientChange,
+  onIngredientRemove,
+  onIngredientDuplicate,
+  onAddIngredient,
+  onMenuPriceChange,
+  onPosCodeChange,
+  onTargetFoodCostPercentChange,
+  onLocationIdsChange,
+  onRecalculateCosting,
+  onSaveDraft,
+  onSubmitApproval,
+  onCancel,
+  onExport,
+  onDuplicate,
+  onNewRecipe,
+  onCreateMaterial,
+  onCreatePo,
+  prepSlot,
+  subrecipesSlot,
+  nutritionSlot,
+}) => {
+  const [tab, setTab] = useState<RecipeCreationStudioTab>("ingredients");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
+
+  const selectedLocations = useMemo(
+    () => locations.filter((loc) => selectedLocationIds.includes(loc.locationId)),
+    [locations, selectedLocationIds],
+  );
+
+  const foodCostPct = costing?.foodCostPercent ?? null;
+  const contribution = costing?.contributionAmount ?? null;
+  const contributionPct = costing?.contributionMarginPercent ?? null;
+  const totalCost = costing?.totalRecipeCost ?? null;
+  const costPerPortion = costing?.totalCostPerPortion ?? null;
+  const recommended = costing?.recommendedSellingPriceMarkup ?? costing?.recommendedSellingPriceNet ?? null;
+
+  useEffect(() => {
+    if (recommended != null && (!menuPrice || Number(menuPrice) <= 0)) {
+      onMenuPriceChange(recommended.toFixed(2));
+    }
+    // intentionally only when costing result changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recommended]);
+
+  const drawerIngredient = drawerIndex != null ? payload.ingredients[drawerIndex] : null;
+  const drawerMapping = drawerIngredient ? lineByTempRef.get(drawerIngredient.temp_ref) : undefined;
+  const recipeType = (payload.header.recipe_type || "STANDARD_RECIPE").toUpperCase();
+  const isBatch = recipeType.includes("BATCH") || recipeType === "SUB_RECIPE";
+  const isBeverage = recipeType.includes("BEVERAGE") || recipeType.includes("COCKTAIL");
+  const isBuffetUsage = (payload.header.operational_usage ?? []).some((u) =>
+    /BUFFET|BANQUET|EVENT/i.test(u),
+  );
+  const expectedBuffetServings = buffetExpectedServings(payload.header);
+  const portionSize = Number(payload.header.serving_size || 0);
+  const bufferPct = Number(payload.header.production_buffer_percent ?? 0) / 100;
+  const requiredUsableOutput =
+    expectedBuffetServings != null && portionSize > 0
+      ? expectedBuffetServings * portionSize * (1 + Math.max(0, bufferPct))
+      : null;
+  const batchOutput = Number(payload.header.expected_yield_qty ?? payload.header.batch_size ?? 0);
+  const costPerOutputUnit =
+    totalCost != null && batchOutput > 0 ? totalCost / batchOutput : null;
+
+  const kpiTone = (pct: number | null | undefined): "blue" | "teal" | "amber" | "rose" => {
+    if (pct == null) return "blue";
+    if (pct < 0) return "rose";
+    if (pct > Number(targetFoodCostPercent || 30)) return "amber";
+    return "teal";
+  };
+
+  return (
+    <div
+      className={`rcs-shell rcs-shell--ai-draft${intelCollapsed ? " is-intel-collapsed" : ""}`}
+      data-testid="recipe-creation-studio"
+    >
+      <header className="rcs-header">
+        <div className="rcs-header__cover">
+          <StudioCover
+            compact
+            kind={resolveStudioKind(payload.header.proposed_name, payload.header.cuisine, payload.header.category)}
+            title={payload.header.proposed_name}
+          />
+        </div>
+        <div className="rcs-header__identity">
+          <div className="rcs-header__title-row">
+            <input
+              value={payload.header.proposed_name}
+              aria-label="Recipe name"
+              onChange={(e) => onPayloadHeaderChange({ proposed_name: e.target.value })}
+            />
+            <span className="rcs-chip rcs-chip--status">{draft.status}</span>
+            <span className="rcs-chip">Rev {draft.revisionNumber}</span>
+            <span className="rcs-chip">{draft.draftReference}</span>
+          </div>
+          <div className="rcs-header__meta">
+            <span>
+              Type <strong>{payload.header.recipe_type || "STANDARD_RECIPE"}</strong>
+            </span>
+            <span>
+              Cuisine <strong>{payload.header.cuisine || "—"}</strong>
+            </span>
+            <span>
+              Category <strong>{payload.header.category || "—"}</strong>
+            </span>
+            <span>
+              Portions <strong>{payload.header.base_servings}</strong>
+            </span>
+            <span>
+              Kitchen{" "}
+              <strong>
+                {selectedLocations.map((l) => l.locationName).join(", ") || draft.kitchenName || "—"}
+              </strong>
+            </span>
+          </div>
+          <button type="button" className="rcs-ghost" onClick={() => setDetailsOpen((v) => !v)}>
+            {detailsOpen ? "Hide details" : "Show details"} {detailsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+        </div>
+        <div className="rcs-header__actions">
+          <button
+            type="button"
+            className="rcs-ghost"
+            onClick={() => onIntelCollapsedChange(!intelCollapsed)}
+            title={intelCollapsed ? "Show Culinary Intelligence" : "Collapse Culinary Intelligence"}
+          >
+            {intelCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
+            Intelligence
+          </button>
+        </div>
+      </header>
+
+      {detailsOpen ? (
+        <div className="rcs-main" style={{ paddingTop: 0, paddingBottom: 0 }}>
+          <div className="rcs-form-grid" style={{ marginBottom: 8 }}>
+            <label>
+              Cuisine
+              <input
+                value={payload.header.cuisine}
+                onChange={(e) => onPayloadHeaderChange({ cuisine: e.target.value })}
+              />
+            </label>
+            <label>
+              Category
+              <input
+                value={payload.header.category}
+                onChange={(e) => onPayloadHeaderChange({ category: e.target.value })}
+              />
+            </label>
+            <label>
+              Recipe type
+              <select
+                value={payload.header.recipe_type}
+                onChange={(e) => onPayloadHeaderChange({ recipe_type: e.target.value })}
+              >
+                <option value="STANDARD_RECIPE">Standard Recipe</option>
+                <option value="BATCH_RECIPE">Batch Recipe</option>
+                <option value="SUB_RECIPE">Sub-recipe</option>
+                <option value="BEVERAGE">Beverage / Cocktail</option>
+                <option value="DIRECT_ITEM">Direct Item</option>
+                <option value="COMPOSITE_RECIPE">Composite Recipe</option>
+                <option value="BANQUET_BATCH">Banquet / Buffet Batch</option>
+              </select>
+            </label>
+            <label>
+              Cooking method
+              <input
+                value={payload.header.cooking_method}
+                onChange={(e) => onPayloadHeaderChange({ cooking_method: e.target.value })}
+              />
+            </label>
+            <label>
+              Base portions
+              <input
+                type="number"
+                min={1}
+                value={payload.header.base_servings}
+                onChange={(e) =>
+                  onPayloadHeaderChange({ base_servings: Math.max(1, Number(e.target.value) || 1) })
+                }
+              />
+            </label>
+            <label>
+              Portion size
+              <input
+                type="number"
+                min={0.01}
+                value={payload.header.serving_size}
+                onChange={(e) =>
+                  onPayloadHeaderChange({ serving_size: Math.max(0.01, Number(e.target.value) || 0.01) })
+                }
+              />
+            </label>
+            <label>
+              Portion UOM
+              <input
+                value={payload.header.serving_uom}
+                onChange={(e) => onPayloadHeaderChange({ serving_uom: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <label className="wide">
+              Operational usage
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                {OPERATIONAL_USAGE.map((item) => {
+                  const selected = (payload.header.operational_usage ?? []).includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={selected ? "rcs-primary" : "rcs-secondary"}
+                      onClick={() =>
+                        onPayloadHeaderChange({
+                          operational_usage: toggleUsage(payload.header.operational_usage, item.id),
+                        })
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </label>
+            {isBatch ? (
+              <>
+                <label>
+                  Batch / output qty
+                  <input
+                    type="number"
+                    min={0}
+                    value={payload.header.expected_yield_qty ?? payload.header.batch_size ?? ""}
+                    onChange={(e) => {
+                      const value = e.target.value === "" ? null : Number(e.target.value);
+                      onPayloadHeaderChange({
+                        expected_yield_qty: value,
+                        batch_size: value,
+                      });
+                    }}
+                  />
+                </label>
+                <label>
+                  Output UOM
+                  <input
+                    value={payload.header.expected_yield_uom || ""}
+                    onChange={(e) => onPayloadHeaderChange({ expected_yield_uom: e.target.value.toUpperCase() })}
+                  />
+                </label>
+              </>
+            ) : null}
+            {isBeverage ? (
+              <>
+                <label>
+                  Bottle size
+                  <input
+                    type="number"
+                    min={0}
+                    value={payload.header.bottle_size ?? ""}
+                    onChange={(e) =>
+                      onPayloadHeaderChange({
+                        bottle_size: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Bottle UOM
+                  <input
+                    value={payload.header.bottle_uom || ""}
+                    onChange={(e) => onPayloadHeaderChange({ bottle_uom: e.target.value.toUpperCase() })}
+                  />
+                </label>
+                <label>
+                  Serving measure
+                  <input
+                    type="number"
+                    min={0}
+                    value={payload.header.serving_measure ?? ""}
+                    onChange={(e) =>
+                      onPayloadHeaderChange({
+                        serving_measure: e.target.value === "" ? null : Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Serving measure UOM
+                  <input
+                    value={payload.header.serving_measure_uom || ""}
+                    onChange={(e) => onPayloadHeaderChange({ serving_measure_uom: e.target.value.toUpperCase() })}
+                  />
+                </label>
+              </>
+            ) : null}
+            <label className="wide">
+              Description
+              <textarea
+                rows={2}
+                value={payload.header.description}
+                onChange={(e) => onPayloadHeaderChange({ description: e.target.value })}
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+
+      <section className="rcs-kpi" aria-label="Commercial KPIs">
+        <div className="rcs-kpi__card rcs-kpi__card--blue">
+          <em>Total recipe cost</em>
+          <strong>{totalCost != null ? `${totalCost.toFixed(2)} ${currency}` : "—"}</strong>
+        </div>
+        <div className="rcs-kpi__card rcs-kpi__card--blue">
+          <em>Cost / portion</em>
+          <strong>{costPerPortion != null ? `${costPerPortion.toFixed(2)} ${currency}` : "—"}</strong>
+        </div>
+        <div className="rcs-kpi__card rcs-kpi__card--blue">
+          <em>Menu selling price</em>
+          <strong>{menuPrice ? `${Number(menuPrice).toFixed(2)} ${currency}` : "—"}</strong>
+        </div>
+        <div className={`rcs-kpi__card rcs-kpi__card--${kpiTone(foodCostPct)}`}>
+          <em>Food cost %</em>
+          <strong>{foodCostPct != null ? `${foodCostPct.toFixed(1)}%` : "—"}</strong>
+        </div>
+        <div className={`rcs-kpi__card rcs-kpi__card--${contribution != null && contribution < 0 ? "rose" : "teal"}`}>
+          <em>Contribution / portion</em>
+          <strong>{contribution != null ? `${contribution.toFixed(2)} ${currency}` : "—"}</strong>
+        </div>
+        <div className={`rcs-kpi__card rcs-kpi__card--${contributionPct != null && contributionPct < 0 ? "rose" : "teal"}`}>
+          <em>Contribution margin %</em>
+          <strong>{contributionPct != null ? `${contributionPct.toFixed(1)}%` : "—"}</strong>
+        </div>
+        {isBatch ? (
+          <div className="rcs-kpi__card rcs-kpi__card--blue">
+            <em>Cost / output unit</em>
+            <strong>
+              {costPerOutputUnit != null
+                ? `${costPerOutputUnit.toFixed(2)} ${currency}`
+                : "—"}
+            </strong>
+          </div>
+        ) : null}
+      </section>
+
+      <nav className="rcs-tabs" aria-label="Recipe Creation Studio tabs">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={tab === item.id ? "is-active" : undefined}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      <main className="rcs-main">
+        {tab === "ingredients" ? (
+          <div className="rcs-panel">
+            <div className="rcs-toolbar">
+              <div className="rcs-toolbar__left">
+                <strong>{payload.ingredients.length} ingredients</strong>
+                <span className="rcs-chip">Inline material mapping</span>
+              </div>
+              <div className="rcs-toolbar__right">
+                <button type="button" className="rcs-secondary" onClick={onAddIngredient}>
+                  + Add Ingredient
+                </button>
+                <button type="button" className="rcs-secondary" onClick={() => onRefine("Suggest missing ingredients")}>
+                  AI Suggest Ingredients
+                </button>
+                <button type="button" className="rcs-secondary" onClick={() => onRefine("Optimize ingredients for available stock")}>
+                  Use Available Stock
+                </button>
+              </div>
+            </div>
+            <RecipeCreationIngredientGrid
+              ingredients={payload.ingredients}
+              lineByTempRef={lineByTempRef}
+              currency={currency}
+              onChange={onIngredientChange}
+              onRemove={onIngredientRemove}
+              onDuplicate={onIngredientDuplicate}
+              onOpenDetails={setDrawerIndex}
+              onCreateMaterial={onCreateMaterial}
+              onCreatePo={onCreatePo}
+            />
+          </div>
+        ) : null}
+
+        {tab === "prep" ? <div className="rcs-panel">{prepSlot}</div> : null}
+        {tab === "subrecipes" ? <div className="rcs-panel">{subrecipesSlot}</div> : null}
+
+        {tab === "costing" ? (
+          <div className="rcs-panel">
+            <div className="rcs-toolbar">
+              <div>
+                <strong>Costing &amp; margin</strong>
+                <div className="rcs-header__meta">Reuse existing culinary costing engine. Defaults menu price from ingredient cost.</div>
+              </div>
+              <button type="button" className="rcs-secondary" onClick={onRecalculateCosting}>
+                Recalculate
+              </button>
+            </div>
+            <div className="rcs-form-grid">
+              <label>
+                Menu selling price ({currency})
+                <input type="number" min={0} step="0.01" value={menuPrice} onChange={(e) => onMenuPriceChange(e.target.value)} />
+              </label>
+              <label>
+                Target food cost %
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  step="0.5"
+                  value={targetFoodCostPercent}
+                  onChange={(e) => onTargetFoodCostPercentChange(e.target.value)}
+                />
+              </label>
+              <label>
+                Recommended selling price
+                <input readOnly value={recommended != null ? recommended.toFixed(2) : "—"} />
+              </label>
+              <label>
+                Cost completeness
+                <input readOnly value={costing?.costCompleteness || "Pending material prices"} />
+              </label>
+            </div>
+            {costing?.lines?.length ? (
+              <div className="rcs-grid-wrap">
+                <table className="rcs-grid">
+                  <thead>
+                    <tr>
+                      <th>Ingredient</th>
+                      <th>Qty</th>
+                      <th>Unit price</th>
+                      <th>Extended</th>
+                      <th>Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {costing.lines.map((line) => (
+                      <tr key={line.tempRef}>
+                        <td>{line.description}</td>
+                        <td>
+                          {line.recipeQty} {line.recipeUom}
+                        </td>
+                        <td>{line.unitPrice != null ? `${line.unitPrice.toFixed(2)} ${line.priceCurrency || currency}` : "—"}</td>
+                        <td>{line.ingredientCost != null ? `${line.ingredientCost.toFixed(2)} ${currency}` : "—"}</td>
+                        <td>{line.priceSource || line.validationStatus}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="rcs-empty">Run recalculate after materials are mapped to see the cost breakdown.</div>
+            )}
+          </div>
+        ) : null}
+
+        {tab === "outlet-pos" ? (
+          <div className="rcs-panel">
+            <div className="rcs-toolbar">
+              <div>
+                <strong>Outlet &amp; POS assignment</strong>
+                <div className="rcs-header__meta">One recipe, multiple kitchens/outlets. POS mapping stays in draft until approved.</div>
+              </div>
+            </div>
+            <div className="rcs-form-grid">
+              <label className="wide">
+                Assigned kitchens / outlets
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {locations.slice(0, 40).map((loc) => {
+                    const selected = selectedLocationIds.includes(loc.locationId);
+                    return (
+                      <button
+                        key={loc.locationId}
+                        type="button"
+                        className={selected ? "rcs-primary" : "rcs-secondary"}
+                        onClick={() => {
+                          if (selected) {
+                            if (selectedLocationIds.length <= 1) return;
+                            onLocationIdsChange(selectedLocationIds.filter((id) => id !== loc.locationId));
+                          } else {
+                            onLocationIdsChange([...selectedLocationIds, loc.locationId]);
+                          }
+                        }}
+                      >
+                        {loc.locationName}
+                        {loc.outletName ? ` · ${loc.outletName}` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+              </label>
+              <label>
+                POS code
+                <input value={posCode} placeholder="e.g. POS-BC-01" onChange={(e) => onPosCodeChange(e.target.value.toUpperCase())} />
+              </label>
+              <label>
+                Menu price ({currency})
+                <input type="number" min={0} step="0.01" value={menuPrice} onChange={(e) => onMenuPriceChange(e.target.value)} />
+              </label>
+            </div>
+            <div className="rcs-empty">
+              Full POS candidate search and effective-dated outlet grids reuse existing POS Mapping / Location Master services.
+              Draft POS code and menu price are saved with the culinary recipe payload for approval.
+            </div>
+          </div>
+        ) : null}
+
+        {tab === "usage" ? (
+          <div className="rcs-panel">
+            <div className="rcs-toolbar">
+              <div>
+                <strong>Menu, buffet &amp; event usage</strong>
+                <div className="rcs-header__meta">
+                  Plan buffet/event quantities here. Menu and event masters stay in ME Studio / Event Planner.
+                </div>
+              </div>
+            </div>
+            <div className="rcs-form-grid">
+              <label>
+                Expected guest count
+                <input
+                  type="number"
+                  min={0}
+                  value={payload.header.guest_count ?? ""}
+                  onChange={(e) =>
+                    onPayloadHeaderChange({
+                      guest_count: e.target.value === "" ? null : Number(e.target.value),
+                      operational_usage: Array.from(
+                        new Set([...(payload.header.operational_usage ?? []), "BUFFET"]),
+                      ),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Participation %
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={payload.header.participation_percent ?? ""}
+                  onChange={(e) =>
+                    onPayloadHeaderChange({
+                      participation_percent: e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Servings per participant
+                <input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={payload.header.servings_per_participant ?? ""}
+                  onChange={(e) =>
+                    onPayloadHeaderChange({
+                      servings_per_participant: e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Production buffer %
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={payload.header.production_buffer_percent ?? ""}
+                  onChange={(e) =>
+                    onPayloadHeaderChange({
+                      production_buffer_percent: e.target.value === "" ? null : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Expected servings
+                <input readOnly value={expectedBuffetServings != null ? expectedBuffetServings.toFixed(1) : "—"} />
+              </label>
+              <label>
+                Required usable output
+                <input
+                  readOnly
+                  value={
+                    requiredUsableOutput != null
+                      ? `${requiredUsableOutput.toFixed(1)} ${payload.header.serving_uom || "G"}`
+                      : "—"
+                  }
+                />
+              </label>
+            </div>
+            {isBuffetUsage ? (
+              <div className="rcs-chip" style={{ marginTop: 8 }}>
+                Expected servings = Guest Count × Participation Rate × Servings Per Participant. Buffet selling price
+                profitability is evaluated at buffet menu level in ME Studio.
+              </div>
+            ) : null}
+            <div className="rcs-empty" style={{ marginTop: 12 }}>
+              Assign to Menu Item / Buffet / Event reuses existing Menu Engineering and Event Management after approval.
+              Do not duplicate recipe masters for each outlet or event.
+            </div>
+          </div>
+        ) : null}
+
+        {tab === "nutrition" ? <div className="rcs-panel">{nutritionSlot}</div> : null}
+
+        {tab === "ai" ? (
+          <div className="rcs-panel">
+            <div className="rcs-intel__prompt">
+              <textarea
+                value={refineInstruction}
+                placeholder="Ask Culinary Intelligence…"
+                onChange={(e) => onRefineInstructionChange(e.target.value)}
+              />
+              <button type="button" className="rcs-primary" disabled={refining} onClick={() => onRefine()}>
+                {refining ? "Working…" : "Send"}
+              </button>
+              <div className="rcs-intel__chips">
+                {QUICK_AI.map((prompt) => (
+                  <button key={prompt} type="button" onClick={() => onRefine(prompt)}>
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </main>
+
+      {!intelCollapsed ? (
+        <aside className="rcs-intel" data-testid="recipe-creation-intelligence">
+          <div className="rcs-intel__head">
+            <h3>Culinary Intelligence</h3>
+            <button type="button" className="rcs-ghost" onClick={() => onIntelCollapsedChange(true)}>
+              Collapse
+            </button>
+          </div>
+          <div className="rcs-intel__body">
+            <div className="rcs-intel__prompt">
+              <textarea
+                value={refineInstruction}
+                placeholder="Natural language recipe edits…"
+                onChange={(e) => onRefineInstructionChange(e.target.value)}
+              />
+              <button type="button" className="rcs-primary" disabled={refining} onClick={() => onRefine()}>
+                {refining ? "Working…" : "Ask AI"}
+              </button>
+            </div>
+            <div className="rcs-intel__chips">
+              {QUICK_AI.map((prompt) => (
+                <button key={prompt} type="button" onClick={() => onRefine(prompt)}>
+                  {prompt}
+                </button>
+              ))}
+            </div>
+            <div className="rcs-chip">Stock risks and cost optimization use live mapping + costing data.</div>
+            {payload.ingredients.slice(0, 4).map((ing) => {
+              const mapping = lineByTempRef.get(ing.temp_ref);
+              const status = mapIngredientStatus(ing, mapping);
+              return (
+                <div key={ing.temp_ref} className="rcs-chip" style={{ display: "block", padding: "0.55rem 0.7rem" }}>
+                  <strong>{ing.description}</strong>
+                  <div>{status.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      ) : null}
+
+      <footer className="rcs-footer">
+        <div className="rcs-footer__left">
+          <span>
+            Draft status <strong>{draft.status}</strong>
+          </span>
+          <span>
+            {dirty ? "Unsaved changes" : "Saved"}
+          </span>
+          <span>
+            Validation <strong>{draft.validationStatus || "VALID"}</strong>
+          </span>
+        </div>
+        <div className="rcs-footer__right">
+          <div className="rcs-more">
+            <button type="button" className="rcs-secondary" onClick={() => setMoreOpen((v) => !v)}>
+              More Actions
+            </button>
+            {moreOpen ? (
+              <div className="rcs-more__menu">
+                {onNewRecipe ? (
+                  <button type="button" onClick={() => { setMoreOpen(false); onNewRecipe(); }}>New Recipe</button>
+                ) : null}
+                <button type="button" onClick={() => { setMoreOpen(false); onDuplicate(); }}>Duplicate Recipe</button>
+                <button type="button" onClick={() => { setMoreOpen(false); onExport("JSON"); }}>Export JSON</button>
+                <button type="button" onClick={() => { setMoreOpen(false); onExport("CSV"); }}>Export CSV</button>
+              </div>
+            ) : null}
+          </div>
+          <button type="button" className="rcs-secondary" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="rcs-secondary" disabled={saving} onClick={onSaveDraft}>
+            {saving ? "Saving…" : "Save Draft"}
+          </button>
+          <button type="button" className="rcs-primary" disabled={saving} onClick={onSubmitApproval}>
+            Submit for Approval
+          </button>
+        </div>
+      </footer>
+
+      {drawerIngredient && drawerIndex != null ? (
+        <div className="rcs-drawer" role="dialog" aria-modal="true" aria-label="Ingredient details">
+          <div className="rcs-drawer__panel">
+            <div className="rcs-drawer__head">
+              <div>
+                <h3>{drawerIngredient.description}</h3>
+                <p>
+                  {drawerIngredient.temp_ref} · {mapIngredientStatus(drawerIngredient, drawerMapping).label}
+                </p>
+              </div>
+              <button type="button" className="rcs-ghost" onClick={() => setDrawerIndex(null)}>
+                Close
+              </button>
+            </div>
+            <div className="rcs-drawer__body">
+              <section className="rcs-drawer__section">
+                <h4>Quantities</h4>
+                <div className="rcs-drawer__grid">
+                  <label>
+                    Quantity
+                    <input
+                      type="number"
+                      value={drawerIngredient.quantity}
+                      onChange={(e) =>
+                        onIngredientChange(drawerIndex, {
+                          quantity: Math.max(0.0001, Number(e.target.value) || 0.001),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    UOM
+                    <input
+                      value={drawerIngredient.recipe_uom}
+                      onChange={(e) => onIngredientChange(drawerIndex, { recipe_uom: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                  <label>
+                    Quantity basis
+                    <select
+                      value={drawerIngredient.quantity_basis}
+                      onChange={(e) => onIngredientChange(drawerIndex, { quantity_basis: e.target.value })}
+                    >
+                      <option value="RAW">Raw Quantity</option>
+                      <option value="EDIBLE">Edible Quantity</option>
+                    </select>
+                  </label>
+                  <label>
+                    Yield %
+                    <input
+                      type="number"
+                      value={drawerIngredient.yield_percent}
+                      onChange={(e) =>
+                        onIngredientChange(drawerIndex, {
+                          yield_percent: Math.min(100, Math.max(1, Number(e.target.value) || 100)),
+                          yield_source: "CHEF_CONFIRMED",
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="wide">
+                    Scaling method
+                    <select
+                      value={drawerIngredient.scaling_method}
+                      onChange={(e) => onIngredientChange(drawerIndex, { scaling_method: e.target.value })}
+                    >
+                      <option value="LINEAR">Proportional Scaling</option>
+                      <option value="FIXED_QUANTITY">Fixed Quantity</option>
+                      <option value="BATCH_BASED">Batch Based</option>
+                      <option value="CHEF_DEFINED_FACTOR">Chef Defined Factor</option>
+                      <option value="MANUAL_REVIEW">Manual Review</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+              <section className="rcs-drawer__section">
+                <h4>Material mapping</h4>
+                <div className="rcs-drawer__grid">
+                  <label className="wide">
+                    Mapped material
+                    <input readOnly value={drawerMapping?.materialDescription || drawerMapping?.materialCode || "Not mapped"} />
+                  </label>
+                  <label>
+                    Stock
+                    <input
+                      readOnly
+                      value={
+                        drawerMapping?.availableStock != null
+                          ? `${drawerMapping.availableStock} ${drawerMapping.stockUom || ""}`
+                          : "Unavailable"
+                      }
+                    />
+                  </label>
+                  <label>
+                    Unit price
+                    <input
+                      readOnly
+                      value={
+                        drawerMapping?.unitPrice != null
+                          ? `${drawerMapping.unitPrice} ${drawerMapping.currency || currency}`
+                          : "—"
+                      }
+                    />
+                  </label>
+                </div>
+                {mapIngredientStatus(drawerIngredient, drawerMapping).status === "missing" ? (
+                  <button type="button" className="rcs-primary" onClick={() => onCreateMaterial(drawerIndex)}>
+                    Request New Material
+                  </button>
+                ) : null}
+              </section>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+export default SilaRecipeCreationStudio;

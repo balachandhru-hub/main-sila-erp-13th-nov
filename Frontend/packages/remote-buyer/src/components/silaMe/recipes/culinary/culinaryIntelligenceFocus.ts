@@ -25,7 +25,7 @@ export const getIntelligenceFocusMeta = (
   switch (kind) {
     case "ai-planner":
       return {
-        title: "AI Recipe Builder",
+        title: "Recipe Creation Studio",
         siblings: [{ kind: "ai-planner", label: "AI Recipe Builder" }],
       };
     case "materials":
