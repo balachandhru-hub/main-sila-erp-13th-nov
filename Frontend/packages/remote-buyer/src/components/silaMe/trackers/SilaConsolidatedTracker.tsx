@@ -227,11 +227,45 @@ const day = (offset: number): string => {
 interface SilaConsolidatedTrackerProps {
   tracker: SilaTrackerName;
   canReprocess: boolean;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
+  onOpenCompany?: (code: string) => void;
 }
+
+const OrgLocationLinks: React.FC<{
+  propertyName?: string | null;
+  plant?: string | null;
+  storageLocation?: string | null;
+  fallback?: string | null;
+  onOpenLocation?: (query: string) => void;
+}> = ({ propertyName, plant, storageLocation, fallback, onOpenLocation }) => {
+  const parts: React.ReactNode[] = [];
+  const push = (key: string, label: string | null | undefined, verb: string) => {
+    if (!label) return;
+    if (parts.length > 0) parts.push(" · ");
+    parts.push(
+      onOpenLocation ? (
+        <SilaDocLink key={key} label={label} verb={verb} onOpen={() => onOpenLocation(label)} />
+      ) : (
+        <React.Fragment key={key}>{label}</React.Fragment>
+      ),
+    );
+  };
+  push("property", propertyName, "Open property");
+  push("plant", plant, "Open plant");
+  push("sloc", storageLocation, "Open storage location");
+  if (parts.length === 0) return <>{fallback || null}</>;
+  return <>{parts}</>;
+};
 
 const emptySummary: SilaTrackerSummary = { total: 0, processing: 0, successful: 0, failed: 0, reprocessing: 0, needsAttention: 0 };
 
-const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ tracker, canReprocess }) => {
+const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
+  tracker,
+  canReprocess,
+  onOpenLocation,
+  onOpenCompany,
+}) => {
   const title = tracker === "PURCHASING" ? "Purchasing Transactions" : "SILA ME Transactions";
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -614,8 +648,20 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                       <td>{labelOf(row.dataClass)}</td>
                       <td>{labelOf(row.direction)}</td>
                       <td>
-                        {row.companyCode || "—"}
-                        <span className="srcv-sub">{[row.propertyName, row.plant, row.storageLocation].filter(Boolean).join(" · ") || row.sourceSystem}</span>
+                        {row.companyCode && onOpenCompany ? (
+                          <SilaDocLink label={row.companyCode} verb="Open company code" onOpen={() => onOpenCompany(row.companyCode!)} />
+                        ) : (
+                          row.companyCode || "—"
+                        )}
+                        <span className="srcv-sub">
+                          <OrgLocationLinks
+                            propertyName={row.propertyName}
+                            plant={row.plant}
+                            storageLocation={row.storageLocation}
+                            fallback={row.sourceSystem}
+                            onOpenLocation={onOpenLocation}
+                          />
+                        </span>
                       </td>
                       <td>
                         {row.businessReference ? (

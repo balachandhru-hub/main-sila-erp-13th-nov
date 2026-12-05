@@ -15,6 +15,7 @@ import {
   type SilaTransferItem,
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import { formatValue, movementBadgeClass, movementLabel, relationshipLabel } from "./movementFormat";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import TransferApprovals from "./TransferApprovals";
@@ -28,6 +29,7 @@ interface SilaTransferDetailProps {
   onClose: () => void;
   /** Called after an action changed the transfer, so the list can reload. */
   onChanged: () => void;
+  onOpenProduct?: (code: string) => void;
 }
 
 type ActionMode = "APPROVE" | "REJECT" | "DISPATCH" | "RECEIVE" | "CANCEL" | "CONFIRM_HANDOVER" | "DISPUTE" | "REVERSE";
@@ -66,7 +68,13 @@ const startQuantity = (mode: ActionMode, item: SilaTransferItem): string => {
 };
 
 /** One transfer: all lines, the timeline and the actions the signed-in user may take. */
-const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, canApprove, onClose, onChanged }) => {
+const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({
+  transferId,
+  canApprove,
+  onClose,
+  onChanged,
+  onOpenProduct,
+}) => {
   const [transfer, setTransfer] = useState<TransferDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -366,7 +374,17 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                           </td>
                         )}
                         <td>
-                          <span className="sila-cell-strong">{item.materialCode}</span>
+                          <span className="sila-cell-strong">
+                            {onOpenProduct ? (
+                              <SilaDocLink
+                                label={item.materialCode}
+                                verb="Open product"
+                                onOpen={() => onOpenProduct(item.materialCode)}
+                              />
+                            ) : (
+                              item.materialCode
+                            )}
+                          </span>
                           <span className="smov-sub">{item.materialName}</span>
                         </td>
                         <td className="smov-num">{formatQty(item.requestedQty)}</td>

@@ -17,6 +17,7 @@ import "./StockCount.css";
 export interface SilaShortageEnquiriesProps {
   /** The user may accept or reject responses (APPROVE_SILA_STOCK_COUNT). */
   canReview: boolean;
+  onOpenProduct?: (code: string) => void;
 }
 
 const STATUSES = ["SENT", "RESPONDED", "MORE_INFORMATION_REQUIRED", "ACCEPTED", "REJECTED"];
@@ -25,7 +26,7 @@ const categoryLabel = (value?: string | null): string =>
   SILA_JUSTIFICATION_CATEGORIES.find((category) => category.value === value)?.label ?? value ?? "—";
 
 /** Shortage enquiries raised by submitted stock counts: the location responds, the reviewer accepts or rejects. */
-const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview }) => {
+const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview, onOpenProduct }) => {
   const [rows, setRows] = useState<SilaEnquiry[]>([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -182,7 +183,17 @@ const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview
                     </td>
                     <td>
                       {row.materialName}
-                      <span className="sc-sub">{row.materialCode}</span>
+                      <span className="sc-sub">
+                        {row.materialCode && onOpenProduct ? (
+                          <SilaDocLink
+                            label={row.materialCode}
+                            verb="Open product"
+                            onOpen={() => onOpenProduct(row.materialCode)}
+                          />
+                        ) : (
+                          row.materialCode
+                        )}
+                      </span>
                     </td>
                     <td>
                       {row.locationName || "—"}

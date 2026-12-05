@@ -15,6 +15,8 @@ import "./SilaSubstitutions.css";
 interface SilaSubstitutionsProps {
   /** MANAGE_SILA_RECIPE: accept, dismiss and run the check now. */
   canDecide: boolean;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 const PAGE_SIZE = 25;
@@ -30,7 +32,7 @@ const TABS: { key: SilaSubstitutionStatus | ""; label: string }[] = [
  * Recipe change suggestions raised by the system when an ingredient is short across the property. Opening one asks
  * "Yes / No"; yes leads to the review where suggestions are dragged onto the ingredients they replace.
  */
-const SilaSubstitutions: React.FC<SilaSubstitutionsProps> = ({ canDecide }) => {
+const SilaSubstitutions: React.FC<SilaSubstitutionsProps> = ({ canDecide, onOpenProduct, onOpenLocation }) => {
   const [tab, setTab] = useState<SilaSubstitutionStatus | "">("PROPOSED");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<SilaSubstitutionListItem[]>([]);
@@ -160,20 +162,62 @@ const SilaSubstitutions: React.FC<SilaSubstitutionsProps> = ({ canDecide }) => {
                         />
                       </td>
                       <td>
-                        {row.recipeCode}
+                        {row.recipeCode ? (
+                          <SilaDocLink label={row.recipeCode} onOpen={() => setOpenId(row.id)} />
+                        ) : (
+                          "—"
+                        )}
                         <span className="ssub-sub">{row.recipeName}</span>
                       </td>
                       <td>
                         {row.ingredientName}
-                        <span className="ssub-sub">{row.ingredientCode}</span>
+                        <span className="ssub-sub">
+                          {row.ingredientCode && onOpenProduct ? (
+                            <SilaDocLink
+                              label={row.ingredientCode}
+                              verb="Open product"
+                              onOpen={() => onOpenProduct(row.ingredientCode)}
+                            />
+                          ) : (
+                            row.ingredientCode
+                          )}
+                        </span>
                       </td>
                       <td>
                         {row.suggestedName}
-                        <span className="ssub-sub">{row.suggestedCode}</span>
+                        <span className="ssub-sub">
+                          {row.suggestedCode && onOpenProduct ? (
+                            <SilaDocLink
+                              label={row.suggestedCode}
+                              verb="Open product"
+                              onOpen={() => onOpenProduct(row.suggestedCode)}
+                            />
+                          ) : (
+                            row.suggestedCode
+                          )}
+                        </span>
                       </td>
                       <td>
-                        {row.locationName || "—"}
-                        <span className="ssub-sub">{row.propertyName || "—"}</span>
+                        {row.locationName && onOpenLocation ? (
+                          <SilaDocLink
+                            label={row.locationName}
+                            verb="Open location"
+                            onOpen={() => onOpenLocation(row.locationName!)}
+                          />
+                        ) : (
+                          row.locationName || "—"
+                        )}
+                        <span className="ssub-sub">
+                          {row.propertyName && onOpenLocation ? (
+                            <SilaDocLink
+                              label={row.propertyName}
+                              verb="Open property"
+                              onOpen={() => onOpenLocation(row.propertyName!)}
+                            />
+                          ) : (
+                            row.propertyName || "—"
+                          )}
+                        </span>
                       </td>
                       <td>
                         <span className={substitutionBadgeClass(row.status)}>{substitutionLabel(row.status)}</span>

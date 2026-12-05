@@ -22,6 +22,7 @@ export interface SilaStockCountsProps {
   canApprove: boolean;
   /** Opens this count directly, e.g. one started from an alert. */
   initialCountId?: string | null;
+  onOpenLocation?: (query: string) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -40,7 +41,11 @@ interface NewCountForm {
 const EMPTY_FORM: NewCountForm = { locationId: "", countType: "MONTHLY", blindCount: true, notes: "", businessDate: "" };
 
 /** Stock counts of the user's locations, the new-count dialog and the count sheet. */
-const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCountId = null }) => {
+const SilaStockCounts: React.FC<SilaStockCountsProps> = ({
+  canApprove,
+  initialCountId = null,
+  onOpenLocation,
+}) => {
   const [rows, setRows] = useState<SilaStockCountListItem[]>([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -195,8 +200,28 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCo
                       {scLabel(row.countType)}
                       {row.blindCount && <span className="sc-sub">Blind count</span>}
                     </td>
-                    <td>{row.propertyName || "—"}</td>
-                    <td>{row.locationName || "—"}</td>
+                    <td>
+                      {row.propertyName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.propertyName}
+                          verb="Open property"
+                          onOpen={() => onOpenLocation(row.propertyName!)}
+                        />
+                      ) : (
+                        row.propertyName || "—"
+                      )}
+                    </td>
+                    <td>
+                      {row.locationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.locationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.locationName!)}
+                        />
+                      ) : (
+                        row.locationName || "—"
+                      )}
+                    </td>
                     <td>
                       {row.businessDate ? formatDate(row.businessDate) : "—"}
                       <span className="sc-sub">Started {formatDateTime(row.dateCreated)}</span>

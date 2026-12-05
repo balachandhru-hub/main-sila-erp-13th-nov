@@ -16,6 +16,7 @@ import SilaGoodsReceiptDialog from "./SilaGoodsReceiptDialog";
 import SilaInvoiceReviewDialog from "./SilaInvoiceReviewDialog";
 import SilaPurchaseOrderDialog from "./SilaPurchaseOrderDialog";
 import SilaReceiveGoodsDialog, { type ReceivePrefill } from "./SilaReceiveGoodsDialog";
+import SilaDocLink from "../SilaDocLink";
 import { receivingBadgeClass, receivingLabel } from "./receivingFormat";
 import "../silaMeTheme.css";
 import "./SilaReceiving.css";
@@ -318,7 +319,11 @@ const SilaReceivingDashboard: React.FC<SilaReceivingDashboardProps> = ({
                     <tbody>
                       {rows.map((row) => (
                         <tr key={row.purchaseOrderId}>
-                          <td><span className="sila-cell-strong">{row.poNumber}</span></td>
+                          <td>
+                            <span className="sila-cell-strong">
+                              <SilaDocLink label={row.poNumber} onOpen={() => setPoId(row.purchaseOrderId)} />
+                            </span>
+                          </td>
                           <td>{row.supplierName || "—"}</td>
                           <td>{row.expectedDate ? formatDate(row.expectedDate) : "—"}</td>
                           <td>{row.propertyName || row.plantCode || "—"}{row.storageLocation ? <span className="srcv-sub">{row.storageLocation}</span> : null}</td>
@@ -328,7 +333,6 @@ const SilaReceivingDashboard: React.FC<SilaReceivingDashboardProps> = ({
                           <td>{row.latestGrnNumber || "—"}</td>
                           <td>{row.erpStatus ? <span className={receivingBadgeClass(row.erpStatus)}>{receivingLabel(row.erpStatus)}</span> : "—"}</td>
                           <td className="srcv-actions">
-                            <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setPoId(row.purchaseOrderId)}>View</button>
                             {canPost && <button type="button" className="sila-btn sila-btn--primary sila-btn--sm" onClick={() => setReceive({ purchaseOrderId: row.purchaseOrderId })}>{row.action === "RECEIVE_BALANCE" ? "Receive balance" : "Receive"}</button>}
                           </td>
                         </tr>
@@ -351,11 +355,12 @@ const SilaReceivingDashboard: React.FC<SilaReceivingDashboardProps> = ({
                       {data.workbench.filter((row) => row.receiptStatus !== "PARTIAL").slice(0, 12).map((row) => (
                         <li key={row.purchaseOrderId} className="srcv-task">
                           <div>
-                            <strong>{row.poNumber}</strong>
+                            <strong>
+                              <SilaDocLink label={row.poNumber} onOpen={() => setPoId(row.purchaseOrderId)} />
+                            </strong>
                             <span className="srcv-sub">{row.supplierName || "—"} · {row.expectedDate ? formatDate(row.expectedDate) : "No expected date"} · {row.openLineCount} open items</span>
                           </div>
                           {canPost && <button type="button" className="sila-btn sila-btn--primary sila-btn--sm" onClick={() => setReceive({ purchaseOrderId: row.purchaseOrderId })}>Receive</button>}
-                          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setPoId(row.purchaseOrderId)}>View PO</button>
                         </li>
                       ))}
                     </ul>
@@ -370,7 +375,9 @@ const SilaReceivingDashboard: React.FC<SilaReceivingDashboardProps> = ({
                       {data.workbench.filter((row) => row.receiptStatus === "PARTIAL").slice(0, 12).map((row) => (
                         <li key={`partial-${row.purchaseOrderId}`} className="srcv-task">
                           <div>
-                            <strong>{row.poNumber}</strong>
+                            <strong>
+                              <SilaDocLink label={row.poNumber} onOpen={() => setPoId(row.purchaseOrderId)} />
+                            </strong>
                             <span className="srcv-sub">{row.supplierName || "—"}{row.latestGrnNumber ? ` · Last GRN ${row.latestGrnNumber}` : ""}</span>
                             <span className="srcv-sub">Ordered {formatQty(row.orderedQty)} · Received {formatQty(row.receivedQty)} · Open {formatQty(row.openQty)}</span>
                           </div>

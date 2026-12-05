@@ -3,6 +3,7 @@ import { EmptyState, Loader, PageHeader } from "@vosox/shared-ui";
 import { formatQty, getLiveInventoryDetail, getMyLocations, type SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import { getRecipe, getRecipes, type SilaRecipeDetail, type SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -17,8 +18,12 @@ interface IngredientAvail {
   limiting: boolean;
 }
 
+interface SilaRecipeAvailabilityProps {
+  onOpenProduct?: (code: string) => void;
+}
+
 /** Theoretical servings from approved recipes and live inventory — no consumption is posted. */
-const SilaRecipeAvailability: React.FC = () => {
+const SilaRecipeAvailability: React.FC<SilaRecipeAvailabilityProps> = ({ onOpenProduct }) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [locationId, setLocationId] = useState("");
   const [recipes, setRecipes] = useState<SilaRecipeListItem[]>([]);
@@ -154,7 +159,17 @@ const SilaRecipeAvailability: React.FC = () => {
                   {lines.map((line) => (
                     <tr key={line.ingredientCode}>
                       <td>
-                        <span className="sila-cell-strong">{line.itemCode}</span>
+                        <span className="sila-cell-strong">
+                          {line.itemCode && onOpenProduct ? (
+                            <SilaDocLink
+                              label={line.itemCode}
+                              verb="Open product"
+                              onOpen={() => onOpenProduct(line.itemCode)}
+                            />
+                          ) : (
+                            line.itemCode
+                          )}
+                        </span>
                         <span className="sinv-sub">{line.itemName}</span>
                       </td>
                       <td className="sinv-num">{formatQty(line.neededPerServing)} {line.uom}</td>

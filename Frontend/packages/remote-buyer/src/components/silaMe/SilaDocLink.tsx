@@ -2,7 +2,7 @@ import React from "react";
 import "./control/SilaControl.css";
 
 interface SilaDocLinkProps {
-  /** Document number shown as the link (ITO*, SC*, GI*, ADJ*, recipe code, …). */
+  /** Document / master number shown as the link (ITO*, SC*, GI*, ADJ*, recipe, product, plant, …). */
   label: string;
   onOpen: () => void;
   /** Optional aria prefix; defaults to "Open". */

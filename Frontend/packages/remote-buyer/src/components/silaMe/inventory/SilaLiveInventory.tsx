@@ -24,6 +24,7 @@ import {
 } from "../../../api/silaMe/silaStockCountApi";
 import { createQuickTransfer, createTransfer } from "../../../api/silaMe/silaMovementsApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
+import SilaDocLink from "../SilaDocLink";
 import type { SilaMePermissions } from "../silaMePermissions";
 import SilaLiveDecisionPanel from "./SilaLiveDecisionPanel";
 import SilaLiveStockCountPanel from "./SilaLiveStockCountPanel";
@@ -115,7 +116,7 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
 
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [locationsError, setLocationsError] = useState<string | null>(null);
-  const [search, setSearch] = useState(initialSearch);
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [health, setHealth] = useState(initialHealth || defaultLens.defaultHealth || "");
   const [showFilters, setShowFilters] = useState(false);
   const [prioritiesOpen, setPrioritiesOpen] = useState(false);
@@ -222,6 +223,10 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
   useEffect(() => {
     if (!initialHealth && defaultLens.defaultHealth) setHealth(defaultLens.defaultHealth);
   }, [defaultLens, initialHealth]);
+
+  useEffect(() => {
+    if (initialSearch != null && initialSearch !== "") setSearch(initialSearch);
+  }, [initialSearch]);
 
   useEffect(() => {
     let active = true;
@@ -1231,7 +1236,15 @@ const SilaLiveInventory: React.FC<SilaLiveInventoryProps> = ({
                             />
                           </td>
                         )}
-                        <td><span className="sila-cell-strong">{row.materialCode}</span></td>
+                        <td onClick={(event) => event.stopPropagation()}>
+                          <span className="sila-cell-strong">
+                            <SilaDocLink
+                              label={row.materialCode}
+                              verb="Open product"
+                              onOpen={() => setSelectedId(row.materialId)}
+                            />
+                          </span>
+                        </td>
                         <td>{materialLabel(row.materialCode, row.description)}</td>
                         <td className="sinv-num">{formatQty(available)}</td>
                         <td>{row.baseUom}</td>

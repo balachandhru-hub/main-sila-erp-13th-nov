@@ -21,14 +21,17 @@ import "./SilaMovements.css";
 interface SilaStockAdjustmentsProps {
   /** Opens this adjustment when Inventory Transactions deep-links an ADJ / IT ledger row. */
   initialAdjustmentId?: string | null;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 interface AdjustmentDialogProps {
   adjustmentId: string;
   onClose: () => void;
+  onOpenProduct?: (code: string) => void;
 }
 
-const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClose }) => {
+const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClose, onOpenProduct }) => {
   const [adjustment, setAdjustment] = useState<SilaAdjustmentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -148,7 +151,17 @@ const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClo
                   {adjustment.items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <span className="sila-cell-strong">{item.materialCode}</span>
+                        <span className="sila-cell-strong">
+                          {onOpenProduct ? (
+                            <SilaDocLink
+                              label={item.materialCode}
+                              verb="Open product"
+                              onOpen={() => onOpenProduct(item.materialCode)}
+                            />
+                          ) : (
+                            item.materialCode
+                          )}
+                        </span>
                         <span className="smov-sub">{item.materialName}</span>
                       </td>
                       <td className="smov-num">{formatQty(item.quantity)}</td>
@@ -180,7 +193,11 @@ const AdjustmentDialog: React.FC<AdjustmentDialogProps> = ({ adjustmentId, onClo
 };
 
 /** Opening stock, waste / damage / breakage / spoilage / expired and manual stock adjustments. */
-const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({ initialAdjustmentId = null }) => {
+const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({
+  initialAdjustmentId = null,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [rows, setRows] = useState<SilaAdjustmentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -307,7 +324,17 @@ const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({ initialAdju
                       <SilaDocLink label={row.adjustmentNumber} onOpen={() => setOpenId(row.id)} />
                     </td>
                     <td>{movementLabel(row.adjustmentType)}</td>
-                    <td>{row.locationName || "—"}</td>
+                    <td>
+                      {row.locationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.locationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.locationName!)}
+                        />
+                      ) : (
+                        row.locationName || "—"
+                      )}
+                    </td>
                     <td>{row.reason || "—"}</td>
                     <td className="smov-num">{row.lineCount}</td>
                     <td>
@@ -332,7 +359,7 @@ const SilaStockAdjustments: React.FC<SilaStockAdjustmentsProps> = ({ initialAdju
           }}
         />
       )}
-      {openId && <AdjustmentDialog adjustmentId={openId} onClose={closeDetail} />}
+      {openId && <AdjustmentDialog adjustmentId={openId} onClose={closeDetail} onOpenProduct={onOpenProduct} />}
     </div>
   );
 };

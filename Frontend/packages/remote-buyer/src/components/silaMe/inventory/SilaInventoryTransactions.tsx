@@ -28,10 +28,18 @@ const canOpenDocument = (row: SilaInventoryTransaction): boolean => {
 interface SilaInventoryTransactionsProps {
   /** Opens the source document detail for a ledger row (ITO / ADJ / GI / stock count). */
   onOpenDocument?: (referenceType: string, referenceId: string) => void;
+  /** Product / material number → Live Inventory. */
+  onOpenProduct?: (code: string) => void;
+  /** Location code / name → Location Master. */
+  onOpenLocation?: (query: string) => void;
 }
 
 /** The inventory ledger of the caller's locations, newest first. */
-const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ onOpenDocument }) => {
+const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({
+  onOpenDocument,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [locationId, setLocationId] = useState("");
   const [type, setType] = useState("");
@@ -188,10 +196,22 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
                       </td>
                       <td>
                         {row.locationName || "—"}
-                        <span className="sinv-sub">{row.locationCode}</span>
+                        {row.locationCode && (
+                          <span className="sinv-sub">
+                            {onOpenLocation ? (
+                              <SilaDocLink label={row.locationCode} verb="Open location" onOpen={() => onOpenLocation(row.locationCode!)} />
+                            ) : (
+                              row.locationCode
+                            )}
+                          </span>
+                        )}
                       </td>
                       <td>
-                        {row.materialCode || "—"}
+                        {row.materialCode && onOpenProduct ? (
+                          <SilaDocLink label={row.materialCode} verb="Open product" onOpen={() => onOpenProduct(row.materialCode!)} />
+                        ) : (
+                          row.materialCode || "—"
+                        )}
                         <span className="sinv-sub">{row.materialDescription}</span>
                       </td>
                       <td className="sinv-num">

@@ -21,6 +21,8 @@ interface SilaTransfersProps {
   canApprove: boolean;
   /** Opens this transfer detail when Inventory Transactions deep-links an ITO row. */
   initialTransferId?: string | null;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 const TABS: { key: SilaTransferTab; label: string; approverOnly?: boolean }[] = [
@@ -42,7 +44,12 @@ const EMPTY_TEXT: Record<SilaTransferTab, string> = {
 };
 
 /** Internal transfer orders between the locations of one property. */
-const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransferId = null }) => {
+const SilaTransfers: React.FC<SilaTransfersProps> = ({
+  canApprove,
+  initialTransferId = null,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [tab, setTab] = useState<SilaTransferTab>("mine");
   const [rows, setRows] = useState<SilaTransferListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -241,8 +248,28 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
                       <SilaDocLink label={row.itoNumber} onOpen={() => setOpenId(row.id)} />
                     </td>
                     <td>{movementLabel(row.mode)}</td>
-                    <td>{row.fromLocationName || "—"}</td>
-                    <td>{row.toLocationName || "—"}</td>
+                    <td>
+                      {row.fromLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.fromLocationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.fromLocationName!)}
+                        />
+                      ) : (
+                        row.fromLocationName || "—"
+                      )}
+                    </td>
+                    <td>
+                      {row.toLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.toLocationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.toLocationName!)}
+                        />
+                      ) : (
+                        row.toLocationName || "—"
+                      )}
+                    </td>
                     <td>{relationshipLabel(row.transferRelationship)}</td>
                     <td>{formatDateTime(row.requestedOn)}</td>
                     <td>{formatDate(row.requiredBy)}</td>
@@ -276,7 +303,15 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
         />
       )}
 
-      {openId && <SilaTransferDetail transferId={openId} canApprove={canApprove} onClose={closeDetail} onChanged={load} />}
+      {openId && (
+        <SilaTransferDetail
+          transferId={openId}
+          canApprove={canApprove}
+          onClose={closeDetail}
+          onChanged={load}
+          onOpenProduct={onOpenProduct}
+        />
+      )}
     </div>
   );
 };
