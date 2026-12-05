@@ -60,26 +60,20 @@
 }
 
 /*
- * Recipe Creation Studio: lock the outer surface and scroll inside main/intel panes
- * so the sticky footer and KPI strip remain in view.
+ * Recipe Creation Studio also uses the fullscreen viewport scroller.
+ * Do not lock overflow here — wheel/trackpad must work over header, KPI, tabs,
+ * ingredient grid, and Culinary Intelligence (same issue as AI planner landing).
  */
-.cs2-workspace-fs.is-fullscreen:has([data-testid="recipe-creation-studio"]),
-.cs2-workspace-fs.is-fullscreen:has(.cs2-shell--creation-studio) {
-  overflow: hidden;
-}
-
-.cs2-workspace-fs.is-fullscreen:has([data-testid="recipe-creation-studio"]) > *:not(.cs2-focus-chrome),
-.cs2-workspace-fs.is-fullscreen:has(.cs2-shell--creation-studio) > *:not(.cs2-focus-chrome) {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
 .cs2-workspace-fs.is-fullscreen .rcs-shell {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: calc(100vh - 3.5rem);
+  overflow: visible;
+}
+
+.cs2-workspace-fs.is-fullscreen .cs2-shell--creation-studio {
+  overflow: visible;
 }
 
 /* Immersive Culinary Intelligence: reclaim the global SILA topbar space. */

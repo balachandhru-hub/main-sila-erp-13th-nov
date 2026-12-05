@@ -8,8 +8,8 @@
   --rcs-amber: #b45309;
   --rcs-rose: #be123c;
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  height: 100%;
+  grid-template-rows: auto auto auto auto auto;
+  height: auto;
   min-height: 0;
   background:
     radial-gradient(circle at top right, rgba(11, 107, 203, 0.06), transparent 28%),
@@ -19,7 +19,7 @@
 
 .rcs-shell--ai-draft {
   grid-template-columns: minmax(0, 1fr) 22rem;
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto auto auto;
   grid-template-areas:
     "header header"
     "details details"
@@ -255,8 +255,9 @@
 }
 
 .rcs-main {
-  overflow: auto;
+  overflow: visible;
   padding: 0.9rem 1.1rem 1.1rem;
+  padding-bottom: 5.5rem; /* room above sticky footer */
 }
 
 .rcs-panel {
@@ -394,6 +395,11 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: visible;
+  align-self: start;
+  position: sticky;
+  top: 3.75rem;
+  max-height: calc(100vh - 4.5rem);
 }
 
 .rcs-intel__head {
@@ -454,6 +460,9 @@
 }
 
 .rcs-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -462,6 +471,7 @@
   border-top: 1px solid var(--rcs-line);
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(10px);
+  box-shadow: 0 -8px 24px rgba(15, 39, 68, 0.06);
 }
 
 .rcs-footer__left {
@@ -657,7 +667,8 @@
   .rcs-shell--ai-draft .rcs-intel {
     border-left: 0;
     border-top: 1px solid var(--rcs-line);
-    max-height: 18rem;
+    position: static;
+    max-height: none;
   }
 
   .rcs-kpi {
