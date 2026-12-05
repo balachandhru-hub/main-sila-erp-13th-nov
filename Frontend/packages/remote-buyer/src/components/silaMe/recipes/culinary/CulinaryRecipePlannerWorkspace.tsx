@@ -1098,7 +1098,9 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         setDirty(true);
         return;
       }
+      // Show the picture immediately; persist afterward so validate/save cannot blank the frame.
       setPayload(nextPayload);
+      setDirty(true);
       try {
         const saved = await saveCulinaryRecipeDraft(activeDraft.id, {
           expectedRevisionNumber: activeDraft.revisionNumber,
@@ -1120,7 +1122,23 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
           conversation,
           validationWarnings,
         });
-        hydrateDraft(saved);
+        const savedCover = saved.payload?.header?.cover_image_data_url;
+        if (!savedCover && nextPayload.header.cover_image_data_url) {
+          // Validator historically stripped cover fields — keep the local picture and stay dirty.
+          setActiveDraft(saved);
+          setPayload({
+            ...saved.payload,
+            header: {
+              ...saved.payload.header,
+              cover_image_data_url: nextPayload.header.cover_image_data_url,
+              cover_image_mime: nextPayload.header.cover_image_mime,
+              cover_image_source: nextPayload.header.cover_image_source,
+            },
+          });
+          setDirty(true);
+        } else {
+          hydrateDraft(saved);
+        }
         void refreshHistory();
         if (!opts?.quiet) {
           toastService.success("Recipe picture saved.");

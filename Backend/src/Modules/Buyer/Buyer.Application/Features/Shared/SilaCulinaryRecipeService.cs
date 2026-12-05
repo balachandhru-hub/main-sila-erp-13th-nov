@@ -1013,6 +1013,9 @@ namespace Buyer.Application.Features.Shared
             PythonValidationResponse validated = await PostCulinaryEngineAsync<PythonValidationResponse>(
                 "/v1/recipes/validate", request.Payload, 15, cancellationToken);
 
+            // Preserve Creation Studio fields the validator historically stripped (cover, POS, outlets).
+            MergeStudioHeaderFields(request.Payload.Header, validated.Recipe.Header);
+
             string payloadJson = JsonSerializer.Serialize(validated.Recipe, SnakeJson);
             List<CulinaryValidationWarningDto> validatedWarnings = validated.Warnings ?? new List<CulinaryValidationWarningDto>();
             string warningsJson = JsonSerializer.Serialize(validatedWarnings, SnakeJson);
@@ -2015,6 +2018,31 @@ namespace Buyer.Application.Features.Shared
             }
 
             return false;
+        }
+
+        private static void MergeStudioHeaderFields(CulinaryRecipeHeaderDto incoming, CulinaryRecipeHeaderDto validated)
+        {
+            if (incoming == null || validated == null) return;
+
+            if (!string.IsNullOrWhiteSpace(incoming.CoverImageDataUrl))
+            {
+                validated.CoverImageDataUrl = incoming.CoverImageDataUrl;
+                validated.CoverImageMime = incoming.CoverImageMime ?? validated.CoverImageMime;
+                validated.CoverImageSource = incoming.CoverImageSource ?? validated.CoverImageSource;
+            }
+            if (incoming.MenuPrice != null) validated.MenuPrice = incoming.MenuPrice;
+            if (!string.IsNullOrWhiteSpace(incoming.PosCode)) validated.PosCode = incoming.PosCode;
+            if (incoming.TargetFoodCostPercent != null) validated.TargetFoodCostPercent = incoming.TargetFoodCostPercent;
+            if (incoming.LocationIds != null) validated.LocationIds = incoming.LocationIds;
+            if (incoming.OperationalUsage != null) validated.OperationalUsage = incoming.OperationalUsage;
+            if (incoming.GuestCount != null) validated.GuestCount = incoming.GuestCount;
+            if (incoming.ParticipationPercent != null) validated.ParticipationPercent = incoming.ParticipationPercent;
+            if (incoming.ServingsPerParticipant != null) validated.ServingsPerParticipant = incoming.ServingsPerParticipant;
+            if (incoming.ProductionBufferPercent != null) validated.ProductionBufferPercent = incoming.ProductionBufferPercent;
+            if (incoming.BottleSize != null) validated.BottleSize = incoming.BottleSize;
+            if (!string.IsNullOrWhiteSpace(incoming.BottleUom)) validated.BottleUom = incoming.BottleUom;
+            if (incoming.ServingMeasure != null) validated.ServingMeasure = incoming.ServingMeasure;
+            if (!string.IsNullOrWhiteSpace(incoming.ServingMeasureUom)) validated.ServingMeasureUom = incoming.ServingMeasureUom;
         }
 
         private static CulinaryDishCoverDto BuildDishCoverIllustration(string recipeName, string? cuisine, string? category)
