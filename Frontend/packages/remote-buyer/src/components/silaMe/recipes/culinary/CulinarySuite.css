@@ -18,15 +18,22 @@
 
 .cs2-workspace-fs.is-fullscreen {
   position: fixed;
-  top: var(--sila-topbar-height, 3.75rem);
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 950;
+  inset: 0;
+  z-index: 1200;
   background: #f5faff;
   overflow: auto;
   padding: 0 0 20px;
   gap: 0;
+}
+
+/* Immersive Culinary Intelligence: reclaim the global SILA topbar space. */
+body.sila-intelligence-focus .sila-topbar {
+  display: none !important;
+}
+
+body.sila-intelligence-focus .sila-shell,
+body.sila-intelligence-focus .sila-content {
+  padding-top: 0 !important;
 }
 
 .cs2-focus-chrome {

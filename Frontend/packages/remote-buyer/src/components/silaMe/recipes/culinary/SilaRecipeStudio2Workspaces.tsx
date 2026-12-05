@@ -84,10 +84,12 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
 
   useEffect(() => {
     if (!isFocusMode) return;
-    const previous = document.body.style.overflow;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.body.classList.add("sila-intelligence-focus");
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousOverflow;
+      document.body.classList.remove("sila-intelligence-focus");
     };
   }, [isFocusMode]);
 
