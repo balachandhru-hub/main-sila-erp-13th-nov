@@ -11,6 +11,7 @@ import {
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import { todayInput } from "../movements/movementFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaStockCountSheet from "./SilaStockCountSheet";
 import { formatMoney, scBadgeClass, scLabel } from "./stockCountFormat";
 import "../silaMeTheme.css";
@@ -21,6 +22,7 @@ export interface SilaStockCountsProps {
   canApprove: boolean;
   /** Opens this count directly, e.g. one started from an alert. */
   initialCountId?: string | null;
+  onOpenLocation?: (query: string) => void;
 }
 
 const PAGE_SIZE = 50;
@@ -39,7 +41,11 @@ interface NewCountForm {
 const EMPTY_FORM: NewCountForm = { locationId: "", countType: "MONTHLY", blindCount: true, notes: "", businessDate: "" };
 
 /** Stock counts of the user's locations, the new-count dialog and the count sheet. */
-const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCountId = null }) => {
+const SilaStockCounts: React.FC<SilaStockCountsProps> = ({
+  canApprove,
+  initialCountId = null,
+  onOpenLocation,
+}) => {
   const [rows, setRows] = useState<SilaStockCountListItem[]>([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -178,19 +184,57 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCo
                   <th scope="col" className="sila-num">Shortage value</th>
                   <th scope="col">Status</th>
                   <th scope="col">Created by</th>
-                  <th scope="col" className="sila-cell-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.countNumber}</td>
+                  <tr
+                    key={row.id}
+                    className="sila-row-open"
+                    onClick={() => setOpenedId(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenedId(row.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`${row.status === "IN_PROGRESS" ? "Count" : "Open"} ${row.countNumber}`}
+                  >
+                    <td className="sila-cell-strong">
+                      <SilaDocLink
+                        label={row.countNumber}
+                        verb={row.status === "IN_PROGRESS" ? "Count" : "Open"}
+                        onOpen={() => setOpenedId(row.id)}
+                      />
+                    </td>
                     <td>
                       {scLabel(row.countType)}
                       {row.blindCount && <span className="sc-sub">Blind count</span>}
                     </td>
-                    <td>{row.propertyName || "—"}</td>
-                    <td>{row.locationName || "—"}</td>
+                    <td>
+                      {row.propertyName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.propertyName}
+                          verb="Open property"
+                          onOpen={() => onOpenLocation(row.propertyName!)}
+                        />
+                      ) : (
+                        row.propertyName || "—"
+                      )}
+                    </td>
+                    <td>
+                      {row.locationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.locationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.locationName!)}
+                        />
+                      ) : (
+                        row.locationName || "—"
+                      )}
+                    </td>
                     <td>
                       {row.businessDate ? formatDate(row.businessDate) : "—"}
                       <span className="sc-sub">Started {formatDateTime(row.dateCreated)}</span>
@@ -205,16 +249,6 @@ const SilaStockCounts: React.FC<SilaStockCountsProps> = ({ canApprove, initialCo
                     </td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>{row.createdByName || "—"}</td>
-                    <td className="sila-cell-actions">
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        aria-label={`Open ${row.countNumber}`}
-                        onClick={() => setOpenedId(row.id)}
-                      >
-                        {row.status === "IN_PROGRESS" ? "Count" : "Open"}
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

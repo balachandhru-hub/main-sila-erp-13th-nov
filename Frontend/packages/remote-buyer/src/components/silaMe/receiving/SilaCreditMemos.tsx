@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { PageHeader } from "@vosox/shared-ui";
 import { getCreditMemos, type SilaPage } from "../../../api/silaMe/silaReceivingApi";
 import { formatDate } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import PagedListBody from "./PagedListBody";
 import SilaCreditMemoDialog from "./SilaCreditMemoDialog";
 import { formatAmount, receivingBadgeClass, receivingLabel } from "./receivingFormat";
@@ -94,14 +95,18 @@ const SilaCreditMemos: React.FC<SilaCreditMemosProps> = ({ canProcess, canApprov
                   <th scope="col">Gross</th>
                   <th scope="col">SAP</th>
                   <th scope="col">Status</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {list.rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.creditMemoNumber || "Credit memo"}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={row.creditMemoNumber || "Credit memo"}
+                          onOpen={() => setOpenId(row.id)}
+                        />
+                      </span>
                       <span className="srcv-sub">Created {formatDate(row.createdOn)}</span>
                     </td>
                     <td>
@@ -117,11 +122,6 @@ const SilaCreditMemos: React.FC<SilaCreditMemosProps> = ({ canProcess, canApprov
                     </td>
                     <td>
                       <span className={receivingBadgeClass(row.status)}>{receivingLabel(row.status)}</span>
-                    </td>
-                    <td>
-                      <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setOpenId(row.id)}>
-                        Open
-                      </button>
                     </td>
                   </tr>
                 ))}

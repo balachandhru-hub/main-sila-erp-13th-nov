@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader, toastService } from "@vosox/shared-ui";
 import { deleteCompanyCode, getCompanyCodes, setCompanyCodeStatus, type SilaCompanyCode } from "../../../api/silaMe/silaMasterDataApi";
 import type { SilaPage } from "../../../api/silaMe/silaReceivingApi";
@@ -7,6 +7,7 @@ import PagedListBody from "./PagedListBody";
 import SilaCompanyCodeForm from "./SilaCompanyCodeForm";
 import SilaImportPanel from "./SilaImportPanel";
 import SilaReceivingConfirm from "./SilaReceivingConfirm";
+import SilaDocLink from "../SilaDocLink";
 import { receivingBadgeClass, receivingLabel } from "./receivingFormat";
 import { useDebounced, usePagedList } from "./usePagedList";
 import "../silaMeTheme.css";
@@ -15,6 +16,8 @@ import "./SilaReceiving.css";
 interface SilaCompanyCodesProps {
   /** MANAGE_SILA_MASTER_DATA: add, change, delete and import company codes. */
   canManage: boolean;
+  /** Deep-link search by company code. */
+  initialSearch?: string;
 }
 
 type Dialog =
@@ -23,10 +26,14 @@ type Dialog =
   | { kind: "suspend"; companyCode: SilaCompanyCode };
 
 /** Company Code Master: ERP APIs (SAP, Ariba) are configured per company code under Integration (entity code). */
-const SilaCompanyCodes: React.FC<SilaCompanyCodesProps> = ({ canManage }) => {
-  const [search, setSearch] = useState("");
+const SilaCompanyCodes: React.FC<SilaCompanyCodesProps> = ({ canManage, initialSearch }) => {
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [status, setStatus] = useState("");
   const term = useDebounced(search);
+
+  useEffect(() => {
+    if (initialSearch != null && initialSearch !== "") setSearch(initialSearch);
+  }, [initialSearch]);
   const load = useCallback((page: SilaPage) => getCompanyCodes(term, page, status), [term, status]);
   const list = usePagedList(load, "Could not load the company codes.");
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -102,7 +109,17 @@ const SilaCompanyCodes: React.FC<SilaCompanyCodesProps> = ({ canManage }) => {
               <tbody>
                 {list.rows.map((companyCode) => (
                   <tr key={companyCode.id}>
-                    <td className="sila-cell-strong">{companyCode.code}</td>
+                    <td className="sila-cell-strong">
+                      {canManage ? (
+                        <SilaDocLink
+                          label={companyCode.code}
+                          verb="Edit company code"
+                          onOpen={() => setDialog({ kind: "edit", companyCode })}
+                        />
+                      ) : (
+                        companyCode.code
+                      )}
+                    </td>
                     <td>{companyCode.name}</td>
                     <td>{companyCode.country || "—"}</td>
                     <td>{companyCode.currency || "—"}</td>
@@ -113,7 +130,6 @@ const SilaCompanyCodes: React.FC<SilaCompanyCodesProps> = ({ canManage }) => {
                     {canManage && (
                       <td>
                         <div className="srcv-actions">
-                          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Edit company code ${companyCode.code}`} onClick={() => setDialog({ kind: "edit", companyCode })}>Edit</button>
                           {companyCode.status === "INACTIVE" ? (
                             <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Activate company code ${companyCode.code}`}
                               disabled={changing !== null} onClick={() => changeStatus(companyCode, true)}>

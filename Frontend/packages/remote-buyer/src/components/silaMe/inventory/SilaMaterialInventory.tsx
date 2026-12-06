@@ -7,6 +7,7 @@ import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
 import SilaPriceStatusBadge from "../materials/SilaPriceStatusBadge";
 import { codeLabel, formatPrice, priceStatusLabel } from "../materials/materialFormat";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -15,12 +16,18 @@ interface SilaMaterialInventoryProps {
   canManage: boolean;
   /** Request price changes, import the material Excel file and pull materials from the ERP (MANAGE_SILA_MASTER_DATA). */
   canManageMasterData?: boolean;
+  /** Company code on a material → Company Codes master. */
+  onOpenCompany?: (code: string) => void;
 }
 
 const PAGE_SIZE = 25;
 
 /** Item Master materials with their inventory fields, approved price and price status, and UOM conversions. */
-const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage, canManageMasterData = false }) => {
+const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({
+  canManage,
+  canManageMasterData = false,
+  onOpenCompany,
+}) => {
   const [search, setSearch] = useState("");
   const [inventoryOnly, setInventoryOnly] = useState(false);
   const [priceStatus, setPriceStatus] = useState("");
@@ -159,7 +166,13 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                 {materials.map((material) => (
                   <tr key={material.id}>
                     <td>
-                      <span className="sila-cell-strong">{material.materialCode}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={material.materialCode}
+                          verb={canManage ? "Edit" : "Open"}
+                          onOpen={() => (canManage ? setEditing(material) : setPricing(material))}
+                        />
+                      </span>
                       <span className="sinv-sub">{material.description}</span>
                     </td>
                     <td>{material.materialGroup || "—"}</td>
@@ -203,7 +216,20 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                       {(material.valuationClass || material.materialType) && (
                         <span className="sinv-sub">{[material.valuationClass, material.materialType].filter(Boolean).join(" · ")}</span>
                       )}
-                      {material.companyCode && <span className="sinv-sub">Company {material.companyCode}</span>}
+                      {material.companyCode && (
+                        <span className="sinv-sub">
+                          Company{" "}
+                          {onOpenCompany ? (
+                            <SilaDocLink
+                              label={material.companyCode}
+                              verb="Open company code"
+                              onOpen={() => onOpenCompany(material.companyCode!)}
+                            />
+                          ) : (
+                            material.companyCode
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td>
                       {material.source === "ERP" ? "ERP" : "Item Master"}
@@ -219,16 +245,6 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
                         >
                           {canManageMasterData ? "Update unit price" : "Price"}
                         </button>
-                        {canManage && (
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--secondary sila-btn--sm"
-                            aria-label={`Edit ${material.materialCode}`}
-                            onClick={() => setEditing(material)}
-                          >
-                            Edit
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>

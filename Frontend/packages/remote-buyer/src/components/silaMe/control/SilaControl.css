@@ -108,14 +108,16 @@
   font-size: var(--sila-text-sm);
 }
 
-/* Link-styled button inside a table cell */
+/* Legacy alias used by audit / shortage controls (doc links use .sila-doc-link in silaMeTheme). */
 .sctl-link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--sila-primary);
   font: inherit;
+  font-weight: 600;
   text-align: left;
+  text-decoration: underline;
   cursor: pointer;
 }
 
@@ -126,6 +128,12 @@
 .sctl-link:focus-visible {
   outline: none;
   box-shadow: var(--sila-focus-ring);
+}
+
+.sctl-link:disabled {
+  color: var(--sila-text-muted);
+  cursor: not-allowed;
+  text-decoration: none;
 }
 
 .sctl-comment {

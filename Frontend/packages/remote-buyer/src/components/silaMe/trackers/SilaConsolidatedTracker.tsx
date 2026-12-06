@@ -14,6 +14,7 @@ import {
 } from "../../../api/silaMe/silaTrackerApi";
 import { getErpPostingPayload, reconcileErpPosting } from "../../../api/silaMe/silaReceivingApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "../receiving/SilaReceiving.css";
 import "../recipes/SilaRecipes.css";
@@ -226,11 +227,45 @@ const day = (offset: number): string => {
 interface SilaConsolidatedTrackerProps {
   tracker: SilaTrackerName;
   canReprocess: boolean;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
+  onOpenCompany?: (code: string) => void;
 }
+
+const OrgLocationLinks: React.FC<{
+  propertyName?: string | null;
+  plant?: string | null;
+  storageLocation?: string | null;
+  fallback?: string | null;
+  onOpenLocation?: (query: string) => void;
+}> = ({ propertyName, plant, storageLocation, fallback, onOpenLocation }) => {
+  const parts: React.ReactNode[] = [];
+  const push = (key: string, label: string | null | undefined, verb: string) => {
+    if (!label) return;
+    if (parts.length > 0) parts.push(" · ");
+    parts.push(
+      onOpenLocation ? (
+        <SilaDocLink key={key} label={label} verb={verb} onOpen={() => onOpenLocation(label)} />
+      ) : (
+        <React.Fragment key={key}>{label}</React.Fragment>
+      ),
+    );
+  };
+  push("property", propertyName, "Open property");
+  push("plant", plant, "Open plant");
+  push("sloc", storageLocation, "Open storage location");
+  if (parts.length === 0) return <>{fallback || null}</>;
+  return <>{parts}</>;
+};
 
 const emptySummary: SilaTrackerSummary = { total: 0, processing: 0, successful: 0, failed: 0, reprocessing: 0, needsAttention: 0 };
 
-const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ tracker, canReprocess }) => {
+const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
+  tracker,
+  canReprocess,
+  onOpenLocation,
+  onOpenCompany,
+}) => {
   const title = tracker === "PURCHASING" ? "Purchasing Transactions" : "SILA ME Transactions";
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -595,8 +630,21 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.id}>
-                      <td>
+                    <tr
+                      key={row.id}
+                      className="sila-row-open"
+                      onClick={() => open(row)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          open(row);
+                        }
+                      }}
+                      tabIndex={0}
+                      role="link"
+                      aria-label={`Open ${row.businessReference || row.id}`}
+                    >
+                      <td onClick={(event) => event.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={`Select ${row.businessReference || row.id}`}
@@ -607,17 +655,33 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                       </td>
                       <td>{formatDateTime(row.occurredOn)}</td>
                       <td>
-                        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => open(row)}>{row.id}</button>
+                        <SilaDocLink label={row.id} verb="Open tracker" onOpen={() => open(row)} />
                         <span className="srcv-sub">{labelOf(row.transactionType)}</span>
                       </td>
                       <td>{labelOf(row.dataClass)}</td>
                       <td>{labelOf(row.direction)}</td>
                       <td>
-                        {row.companyCode || "—"}
-                        <span className="srcv-sub">{[row.propertyName, row.plant, row.storageLocation].filter(Boolean).join(" · ") || row.sourceSystem}</span>
+                        {row.companyCode && onOpenCompany ? (
+                          <SilaDocLink label={row.companyCode} verb="Open company code" onOpen={() => onOpenCompany(row.companyCode!)} />
+                        ) : (
+                          row.companyCode || "—"
+                        )}
+                        <span className="srcv-sub">
+                          <OrgLocationLinks
+                            propertyName={row.propertyName}
+                            plant={row.plant}
+                            storageLocation={row.storageLocation}
+                            fallback={row.sourceSystem}
+                            onOpenLocation={onOpenLocation}
+                          />
+                        </span>
                       </td>
                       <td>
-                        {row.businessReference || "—"}
+                        {row.businessReference ? (
+                          <SilaDocLink label={row.businessReference} onOpen={() => open(row)} />
+                        ) : (
+                          "—"
+                        )}
                         {row.integrationName && <span className="srcv-sub">{row.integrationName}{row.movementType ? ` · ${row.movementType}` : ""}</span>}
                       </td>
                       <td>{erpRefId(row)}</td>
@@ -629,7 +693,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ track
                       <td className="strk-result">
                         <ResultCell row={row} />
                       </td>
-                      <td>
+                      <td onClick={(event) => event.stopPropagation()}>
                         {canReprocess && row.action === "REPROCESS" && (
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setConfirming([row])}>Reprocess</button>
                         )}

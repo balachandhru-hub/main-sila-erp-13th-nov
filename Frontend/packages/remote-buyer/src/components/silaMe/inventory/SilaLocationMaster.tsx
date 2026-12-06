@@ -15,12 +15,15 @@ import SilaLocationForm from "./SilaLocationForm";
 import SilaLocationImportDialog from "./SilaLocationImportDialog";
 import SilaLocationUsersDialog from "./SilaLocationUsersDialog";
 import SilaLocationStockingDialog from "./SilaLocationStockingDialog";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
 interface SilaLocationMasterProps {
   /** Create, edit, assign users, stocking levels, deactivate. */
   canManage: boolean;
+  /** Deep-link search (location / plant / property / company / storage code). */
+  initialSearch?: string;
 }
 
 type Dialog =
@@ -34,7 +37,7 @@ const typeBadge = (type: string): string =>
   type === "STORE" ? "sila-badge--info" : type === "VENUE" ? "sila-badge--neutral" : "sila-badge--accent";
 
 /** The inventory locations (venues, stores and outlets) of every property, with Excel template, export and import. */
-const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) => {
+const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, initialSearch }) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
@@ -43,7 +46,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
   const [propertyFilter, setPropertyFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ALL">("ACTIVE");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [view, setView] = useState<"TABLE" | "TREE">("TABLE");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [deactivating, setDeactivating] = useState(false);
@@ -83,6 +86,10 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (initialSearch != null && initialSearch !== "") setSearch(initialSearch);
+  }, [initialSearch]);
+
   const closeDialog = useCallback(() => setDialog(null), []);
 
   const afterSave = useCallback(() => {
@@ -98,12 +105,25 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
   }, [locations]);
 
   const term = search.trim().toLowerCase();
-  const visible = locations.filter(
-    (location) =>
-      (!propertyFilter || location.propertyId === propertyFilter) &&
-      (!typeFilter || location.locationType === typeFilter) &&
-      (!term || location.locationCode.toLowerCase().includes(term) || location.locationName.toLowerCase().includes(term)),
-  );
+  const visible = locations.filter((location) => {
+    if (propertyFilter && location.propertyId !== propertyFilter) return false;
+    if (typeFilter && location.locationType !== typeFilter) return false;
+    if (!term) return true;
+    const haystack = [
+      location.locationCode,
+      location.locationName,
+      location.propertyName,
+      location.companyCode,
+      location.plantCode,
+      location.storageLocationCode,
+      location.outletName,
+      location.parentLocationName,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(term);
+  });
 
   // Tree view: property, then its venues with their stores and outlets, then the locations without a venue.
   const tree = (() => {
@@ -148,12 +168,21 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
     }
   };
 
+  const openLocation = (location: SilaLocation) => {
+    if (canManage && location.status !== "INACTIVE") setDialog({ kind: "form", location });
+  };
+
   const renderRow = (location: SilaLocation, depth = 0) => (
     <tr key={location.id}>
       <td className={depth > 0 ? "sinv-tree-child" : undefined}>
         <span className="sila-cell-strong">{location.locationName}</span>
         <span className="sinv-sub">
-          {location.locationCode}
+          {canManage && location.status !== "INACTIVE" ? (
+            <SilaDocLink label={location.locationCode} verb="Edit location" onOpen={() => openLocation(location)} />
+          ) : (
+            location.locationCode
+          )}
+          {location.plantCode ? ` · Plant ${location.plantCode}` : ""}
           {location.locationType === "OUTLET" && location.outletName ? ` · ${location.outletName}` : ""}
           {location.locationType === "STORE" && location.storeCategory ? ` · ${silaLabel(location.storeCategory)}` : ""}
         </span>
@@ -167,6 +196,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
       <td>
         {location.propertyName || "—"}
         {location.companyCode && <span className="sinv-sub">{location.companyCode}</span>}
+        {location.plantCode && <span className="sinv-sub">Plant {location.plantCode}</span>}
       </td>
       <td>{location.parentLocationName || "—"}</td>
       <td>{location.storageLocationCode || "—"}</td>
@@ -187,14 +217,6 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage }) =>
       {canManage && location.status !== "INACTIVE" && (
         <td className="sila-cell-actions">
           <div className="sinv-inline">
-            <button
-              type="button"
-              className="sila-btn sila-btn--secondary sila-btn--sm"
-              aria-label={`Edit ${location.locationName}`}
-              onClick={() => setDialog({ kind: "form", location })}
-            >
-              Edit
-            </button>
             <button
               type="button"
               className="sila-btn sila-btn--secondary sila-btn--sm"

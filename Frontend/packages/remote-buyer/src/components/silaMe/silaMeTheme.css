@@ -123,6 +123,49 @@
 .sila-me .sila-table td { padding: 0.75rem 1rem; font-size: var(--sila-text-sm); }
 .sila-me .sila-table .sila-cell-strong { color: var(--sila-me-blue-strong); }
 
+/* Document / master number links — primary open control in lists */
+.sila-me .sila-doc-link,
+.sila-doc-link {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--sila-me-blue, #177db8);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  cursor: pointer;
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
+}
+.sila-me .sila-doc-link:hover,
+.sila-doc-link:hover {
+  color: var(--sila-me-blue-deep, #0f5f8c);
+}
+.sila-me .sila-doc-link:focus-visible,
+.sila-doc-link:focus-visible {
+  outline: none;
+  box-shadow: var(--sila-focus-ring, 0 0 0 0.1875rem rgba(23, 125, 184, 0.18));
+}
+.sila-me .sila-doc-link:disabled,
+.sila-doc-link:disabled {
+  color: var(--sila-me-muted, #647789);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* Whole list row opens the document when activated */
+.sila-me .sila-table tr.sila-row-open {
+  cursor: pointer;
+}
+.sila-me .sila-table tr.sila-row-open:hover {
+  background: var(--sila-me-row-hover, #fbfdff);
+}
+
 /* ---- Status badges: pills (good / warn / bad / blue tones come from the tokens) */
 .sila-me .sila-badge {
   border-radius: var(--sila-radius-full);

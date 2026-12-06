@@ -9,6 +9,7 @@ import {
   type SilaGoodsIssueListItem,
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import SilaGoodsIssueForm from "./SilaGoodsIssueForm";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import { movementLabel } from "./movementFormat";
@@ -18,9 +19,10 @@ import "./SilaMovements.css";
 interface GoodsIssueDialogProps {
   goodsIssueId: string;
   onClose: () => void;
+  onOpenProduct?: (code: string) => void;
 }
 
-const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClose }) => {
+const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClose, onOpenProduct }) => {
   const [issue, setIssue] = useState<SilaGoodsIssueDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -143,7 +145,17 @@ const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClo
                   {issue.items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <span className="sila-cell-strong">{item.materialCode}</span>
+                        <span className="sila-cell-strong">
+                          {onOpenProduct ? (
+                            <SilaDocLink
+                              label={item.materialCode}
+                              verb="Open product"
+                              onOpen={() => onOpenProduct(item.materialCode)}
+                            />
+                          ) : (
+                            item.materialCode
+                          )}
+                        </span>
                         <span className="smov-sub">{item.materialName}</span>
                       </td>
                       <td className="smov-num">{formatQty(item.quantity)}</td>
@@ -176,10 +188,16 @@ const GoodsIssueDialog: React.FC<GoodsIssueDialogProps> = ({ goodsIssueId, onClo
 interface SilaGoodsIssueProps {
   /** Opens this goods issue when Inventory Transactions deep-links a GI ledger row. */
   initialGoodsIssueId?: string | null;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 /** Goods issues from a store to an outlet. */
-const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({ initialGoodsIssueId = null }) => {
+const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({
+  initialGoodsIssueId = null,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [rows, setRows] = useState<SilaGoodsIssueListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -275,30 +293,54 @@ const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({ initialGoodsIssueId = n
                   <th scope="col">Weekly bucket</th>
                   <th scope="col" className="smov-num">Lines</th>
                   <th scope="col">Issued</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.issueNumber}</td>
-                    <td>{row.fromLocationName || "—"}</td>
-                    <td>{row.toLocationName || "—"}</td>
+                  <tr
+                    key={row.id}
+                    className="sila-row-open"
+                    onClick={() => setOpenId(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenId(row.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`Open ${row.issueNumber}`}
+                  >
+                    <td className="sila-cell-strong">
+                      <SilaDocLink label={row.issueNumber} onOpen={() => setOpenId(row.id)} />
+                    </td>
+                    <td>
+                      {row.fromLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.fromLocationName}
+                          verb="Open store"
+                          onOpen={() => onOpenLocation(row.fromLocationName!)}
+                        />
+                      ) : (
+                        row.fromLocationName || "—"
+                      )}
+                    </td>
+                    <td>
+                      {row.toLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.toLocationName}
+                          verb="Open outlet"
+                          onOpen={() => onOpenLocation(row.toLocationName!)}
+                        />
+                      ) : (
+                        row.toLocationName || "—"
+                      )}
+                    </td>
                     <td>{row.bucketCode || "—"}</td>
                     <td className="smov-num">{row.lineCount}</td>
                     <td>
                       {formatDateTime(row.issuedOn)}
                       <span className="smov-sub">{row.issuedByName || row.issuedBy}</span>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        onClick={() => setOpenId(row.id)}
-                        aria-label={`Open ${row.issueNumber}`}
-                      >
-                        Open
-                      </button>
                     </td>
                   </tr>
                 ))}
@@ -319,7 +361,7 @@ const SilaGoodsIssue: React.FC<SilaGoodsIssueProps> = ({ initialGoodsIssueId = n
           }}
         />
       )}
-      {openId && <GoodsIssueDialog goodsIssueId={openId} onClose={closeDetail} />}
+      {openId && <GoodsIssueDialog goodsIssueId={openId} onClose={closeDetail} onOpenProduct={onOpenProduct} />}
     </div>
   );
 };

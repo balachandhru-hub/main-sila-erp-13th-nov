@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from "react";
 import { PageHeader, toastService } from "@vosox/shared-ui";
 import { copyInvoice, extractInvoice, getInvoice, getInvoices, uploadInvoice, type SilaPage } from "../../../api/silaMe/silaReceivingApi";
 import { formatDate } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import PagedListBody from "./PagedListBody";
 import SilaCreateInvoiceDialog from "./SilaCreateInvoiceDialog";
 import SilaInvoiceReviewDialog from "./SilaInvoiceReviewDialog";
@@ -34,6 +35,7 @@ interface SilaInvoicesProps {
   canReceive?: boolean;
   canManageErp?: boolean;
   canProcessCreditMemo?: boolean;
+  onOpenCompany?: (code: string) => void;
 }
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -43,7 +45,14 @@ const SUBMIT_STATUSES = ["GRN_POSTED", "READY_FOR_INVOICE_SUBMISSION", "REVIEWED
 const RESUBMIT_STATUSES = ["ERP_POSTING_FAILED", "GET_PO_FAILED", "VALIDATION_FAILED", "APPROVAL_REJECTED", "READY_TO_POST"];
 
 /** Supplier invoices: upload, OCR, review, and "Create GRN from invoice". */
-const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = false, canReceive = false, canManageErp = false, canProcessCreditMemo = false }) => {
+const SilaInvoices: React.FC<SilaInvoicesProps> = ({
+  canProcess,
+  canApprove = false,
+  canReceive = false,
+  canManageErp = false,
+  canProcessCreditMemo = false,
+  onOpenCompany,
+}) => {
   const [intent] = useState(takeSilaInvoiceSearch);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(intent.status ?? "");
@@ -168,7 +177,12 @@ const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = fa
                 {list.rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.invoiceNumber || row.fileName}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={row.invoiceNumber || row.fileName}
+                          onOpen={() => setOpenId(row.id)}
+                        />
+                      </span>
                       <span className="srcv-sub">Uploaded {formatDate(row.uploadedOn)}</span>
                     </td>
                     <td>{row.supplierName || "Supplier pending"}</td>
@@ -182,7 +196,19 @@ const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = fa
                     </td>
                     <td>
                       {row.creationType ? receivingLabel(row.creationType) : (row.invoiceType ? receivingLabel(row.invoiceType) : "—")}
-                      {row.companyCode && <span className="srcv-sub">{row.companyCode}</span>}
+                      {row.companyCode && (
+                        <span className="srcv-sub">
+                          {onOpenCompany ? (
+                            <SilaDocLink
+                              label={row.companyCode}
+                              verb="Open company code"
+                              onOpen={() => onOpenCompany(row.companyCode!)}
+                            />
+                          ) : (
+                            row.companyCode
+                          )}
+                        </span>
+                      )}
                       {row.goodsReceiptApplicable === false && <span className="srcv-sub">No goods receipt</span>}
                     </td>
                     <td>
@@ -191,9 +217,6 @@ const SilaInvoices: React.FC<SilaInvoicesProps> = ({ canProcess, canApprove = fa
                     </td>
                     <td>
                       <div className="sila-btn-group">
-                        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Open invoice ${row.invoiceNumber || row.fileName}`} onClick={() => setOpenId(row.id)}>
-                          Open
-                        </button>
                         {canProcess && (
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Copy invoice ${row.invoiceNumber || row.fileName}`} disabled={copying === row.id} onClick={() => handleCopy(row.id)}>
                             {copying === row.id ? "Copying..." : "Copy"}

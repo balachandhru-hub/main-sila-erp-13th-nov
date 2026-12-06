@@ -11,6 +11,7 @@ import {
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
 import SilaTransferDetail from "./SilaTransferDetail";
 import SilaTransferForm from "./SilaTransferForm";
+import SilaDocLink from "../SilaDocLink";
 import { formatValue, movementBadgeClass, movementLabel, relationshipLabel } from "./movementFormat";
 import "../silaMeTheme.css";
 import "./SilaMovements.css";
@@ -20,6 +21,8 @@ interface SilaTransfersProps {
   canApprove: boolean;
   /** Opens this transfer detail when Inventory Transactions deep-links an ITO row. */
   initialTransferId?: string | null;
+  onOpenProduct?: (code: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 const TABS: { key: SilaTransferTab; label: string; approverOnly?: boolean }[] = [
@@ -41,7 +44,12 @@ const EMPTY_TEXT: Record<SilaTransferTab, string> = {
 };
 
 /** Internal transfer orders between the locations of one property. */
-const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransferId = null }) => {
+const SilaTransfers: React.FC<SilaTransfersProps> = ({
+  canApprove,
+  initialTransferId = null,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [tab, setTab] = useState<SilaTransferTab>("mine");
   const [rows, setRows] = useState<SilaTransferListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -231,16 +239,50 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
                   <th scope="col" className="smov-num">Value</th>
                   <th scope="col">Status</th>
                   <th scope="col">Requested by</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="sila-cell-strong">{row.itoNumber}</td>
+                  <tr
+                    key={row.id}
+                    className="sila-row-open"
+                    onClick={() => setOpenId(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setOpenId(row.id);
+                      }
+                    }}
+                    tabIndex={0}
+                    role="link"
+                    aria-label={`Open ${row.itoNumber}`}
+                  >
+                    <td className="sila-cell-strong">
+                      <SilaDocLink label={row.itoNumber} onOpen={() => setOpenId(row.id)} />
+                    </td>
                     <td>{movementLabel(row.mode)}</td>
-                    <td>{row.fromLocationName || "—"}</td>
-                    <td>{row.toLocationName || "—"}</td>
+                    <td>
+                      {row.fromLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.fromLocationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.fromLocationName!)}
+                        />
+                      ) : (
+                        row.fromLocationName || "—"
+                      )}
+                    </td>
+                    <td>
+                      {row.toLocationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.toLocationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.toLocationName!)}
+                        />
+                      ) : (
+                        row.toLocationName || "—"
+                      )}
+                    </td>
                     <td>{relationshipLabel(row.transferRelationship)}</td>
                     <td>{formatDateTime(row.requestedOn)}</td>
                     <td>{formatDate(row.requiredBy)}</td>
@@ -248,16 +290,6 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
                     <td className="smov-num">{formatValue(row.totalValue, row.currency)}</td>
                     <td><span className={movementBadgeClass(row.status)}>{movementLabel(row.status)}</span></td>
                     <td>{row.requestedByName || row.requestedBy}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        onClick={() => setOpenId(row.id)}
-                        aria-label={`Open ${row.itoNumber}`}
-                      >
-                        Open
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -284,7 +316,15 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransf
         />
       )}
 
-      {openId && <SilaTransferDetail transferId={openId} canApprove={canApprove} onClose={closeDetail} onChanged={load} />}
+      {openId && (
+        <SilaTransferDetail
+          transferId={openId}
+          canApprove={canApprove}
+          onClose={closeDetail}
+          onChanged={load}
+          onOpenProduct={onOpenProduct}
+        />
+      )}
     </div>
   );
 };

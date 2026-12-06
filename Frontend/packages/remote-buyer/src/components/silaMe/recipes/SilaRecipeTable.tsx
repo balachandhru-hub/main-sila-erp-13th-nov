@@ -1,12 +1,13 @@
 import React from "react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import { approvalEvent, costPerServing, formatCost, formatPercent, formatQty, readinessStatusBadgeClass, readinessText, recipeBadgeClass, recipeLabel } from "./recipeFormat";
 
 interface SilaRecipeTableProps {
   rows: SilaRecipeListItem[];
   onOpen: (recipeId: string) => void;
-  /** Label of the open button, e.g. "Open" or "Review". */
+  /** Label verb for the recipe-number link, e.g. "Open" or "Review". */
   openLabel?: string;
   /** Shows the approval event (CREATE / CHANGE) and version columns (recipe approvals). */
   showEvent?: boolean;
@@ -51,11 +52,15 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{row.posCode || "—"}</td>
-            <td className="sila-cell-strong">{row.name}</td>
+            <td className="sila-cell-strong">
+              <SilaDocLink label={row.name} verb={openLabel} onOpen={() => onOpen(row.id)} />
+            </td>
             <td>{row.posItem || "—"}</td>
             <td>{row.servingUom}</td>
             <td className="srec-num">{formatQty(row.servingQty)}</td>
-            <td>{row.recipeCode}</td>
+            <td>
+              <SilaDocLink label={row.recipeCode} verb={openLabel} onOpen={() => onOpen(row.id)} />
+            </td>
             {showEvent && (
               <td>
                 {row.approvalEvent || approvalEvent(row.activeVersion)}
@@ -111,14 +116,6 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
             <td>{formatDateTime(row.dateUpdated ?? row.submittedOn)}</td>
             <td>
               <div className="srec-actions">
-                <button
-                  type="button"
-                  className="sila-btn sila-btn--secondary sila-btn--sm"
-                  aria-label={`${openLabel} ${row.recipeCode}`}
-                  onClick={() => onOpen(row.id)}
-                >
-                  {openLabel}
-                </button>
                 {onEdit && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL" && (
                   <button
                     type="button"

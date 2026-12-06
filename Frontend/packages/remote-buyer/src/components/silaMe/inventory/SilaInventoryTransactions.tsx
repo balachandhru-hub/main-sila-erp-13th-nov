@@ -10,6 +10,7 @@ import {
   type SilaInventoryTransaction,
   type SilaLocation,
 } from "../../../api/silaMe/silaInventoryApi";
+import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
 
@@ -27,10 +28,18 @@ const canOpenDocument = (row: SilaInventoryTransaction): boolean => {
 interface SilaInventoryTransactionsProps {
   /** Opens the source document detail for a ledger row (ITO / ADJ / GI / stock count). */
   onOpenDocument?: (referenceType: string, referenceId: string) => void;
+  /** Product / material number → Live Inventory. */
+  onOpenProduct?: (code: string) => void;
+  /** Location code / name → Location Master. */
+  onOpenLocation?: (query: string) => void;
 }
 
 /** The inventory ledger of the caller's locations, newest first. */
-const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ onOpenDocument }) => {
+const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({
+  onOpenDocument,
+  onOpenProduct,
+  onOpenLocation,
+}) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [locationId, setLocationId] = useState("");
   const [type, setType] = useState("");
@@ -167,24 +176,34 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
               <tbody>
                 {rows.map((row) => {
                   const openable = Boolean(onOpenDocument) && canOpenDocument(row);
+                  const openDoc = () => onOpenDocument?.(row.referenceType, row.referenceId);
+                  const docLabel = row.referenceNumber || row.transactionNumber;
                   return (
                     <tr
                       key={row.id}
-                      onClick={openable ? () => onOpenDocument?.(row.referenceType, row.referenceId) : undefined}
-                      onKeyDown={openable ? (event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          onOpenDocument?.(row.referenceType, row.referenceId);
-                        }
-                      } : undefined}
-                      role={openable ? "button" : undefined}
+                      className={openable ? "sila-row-open" : undefined}
+                      onClick={openable ? openDoc : undefined}
+                      onKeyDown={
+                        openable
+                          ? (event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                openDoc();
+                              }
+                            }
+                          : undefined
+                      }
                       tabIndex={openable ? 0 : undefined}
-                      style={openable ? { cursor: "pointer" } : undefined}
-                      aria-label={openable
-                        ? `Open ${row.referenceNumber || row.transactionNumber}`
-                        : undefined}
+                      role={openable ? "link" : undefined}
+                      aria-label={openable ? `Open ${docLabel}` : undefined}
                     >
-                      <td className="sila-cell-strong">{row.transactionNumber}</td>
+                      <td className="sila-cell-strong">
+                        {openable && docLabel ? (
+                          <SilaDocLink label={row.transactionNumber} onOpen={openDoc} />
+                        ) : (
+                          row.transactionNumber
+                        )}
+                      </td>
                       <td>{formatDate(row.businessDate)}</td>
                       <td>
                         <span className={`sila-badge ${row.direction === "IN" ? "sila-badge--success" : "sila-badge--warning"}`}>
@@ -194,10 +213,22 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
                       </td>
                       <td>
                         {row.locationName || "—"}
-                        <span className="sinv-sub">{row.locationCode}</span>
+                        {row.locationCode && (
+                          <span className="sinv-sub">
+                            {onOpenLocation ? (
+                              <SilaDocLink label={row.locationCode} verb="Open location" onOpen={() => onOpenLocation(row.locationCode!)} />
+                            ) : (
+                              row.locationCode
+                            )}
+                          </span>
+                        )}
                       </td>
                       <td>
-                        {row.materialCode || "—"}
+                        {row.materialCode && onOpenProduct ? (
+                          <SilaDocLink label={row.materialCode} verb="Open product" onOpen={() => onOpenProduct(row.materialCode!)} />
+                        ) : (
+                          row.materialCode || "—"
+                        )}
                         <span className="sinv-sub">{row.materialDescription}</span>
                       </td>
                       <td className="sinv-num">
@@ -208,7 +239,11 @@ const SilaInventoryTransactions: React.FC<SilaInventoryTransactionsProps> = ({ o
                       </td>
                       <td className="sinv-num">{formatQty(row.value)}</td>
                       <td>
-                        {row.referenceNumber || silaLabel(row.referenceType)}
+                        {openable && row.referenceNumber ? (
+                          <SilaDocLink label={row.referenceNumber} onOpen={openDoc} />
+                        ) : (
+                          row.referenceNumber || silaLabel(row.referenceType)
+                        )}
                         {row.referenceNumber && <span className="sinv-sub">{silaLabel(row.referenceType)}</span>}
                         {row.reason && <span className="sinv-sub">{row.reason}</span>}
                       </td>

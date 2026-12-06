@@ -8,6 +8,7 @@ import { formatDate } from "../../cart/lineFormat";
 import PagedListBody from "../receiving/PagedListBody";
 import { usePagedList } from "../receiving/usePagedList";
 import { scBadgeClass, scLabel } from "../stockCount/stockCountFormat";
+import SilaDocLink from "../SilaDocLink";
 import { PhysicalInventoryCancelDialog, PhysicalInventoryRequestDialog, PhysicalInventoryScheduleDialog } from "./PhysicalInventoryDialogs";
 import "../silaMeTheme.css";
 import "../stockCount/StockCount.css";
@@ -20,6 +21,7 @@ export interface SilaPhysicalInventoryRequestsProps {
   canSchedule: boolean;
   /** Opens the count of a started request (e.g. SilaStockCounts with initialCountId). */
   onOpenCount?: (stockCountId: string) => void;
+  onOpenLocation?: (query: string) => void;
 }
 
 const STATUSES = ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
@@ -27,7 +29,12 @@ const STATUSES = ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 type Dialog = { kind: "request" } | { kind: "schedule" | "cancel"; request: SilaPhysicalInventory } | null;
 
 /** Physical inventory requests: surprise blind counts scheduled for the cost controller's inspection. */
-const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps> = ({ canRequest, canSchedule, onOpenCount }) => {
+const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps> = ({
+  canRequest,
+  canSchedule,
+  onOpenCount,
+  onOpenLocation,
+}) => {
   const [status, setStatus] = useState("");
   const [locationId, setLocationId] = useState("");
   const [locations, setLocations] = useState<SilaLocation[]>([]);
@@ -106,10 +113,36 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
                 {list.rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.requestNumber}</span>
+                      <span className="sila-cell-strong">
+                        {row.stockCountId && onOpenCount ? (
+                          <SilaDocLink
+                            label={row.requestNumber}
+                            verb="Open count"
+                            onOpen={() => onOpenCount(row.stockCountId as string)}
+                          />
+                        ) : canSchedule && row.status === "SCHEDULED" ? (
+                          <SilaDocLink
+                            label={row.requestNumber}
+                            verb="Reschedule"
+                            onOpen={() => setDialog({ kind: "schedule", request: row })}
+                          />
+                        ) : (
+                          row.requestNumber
+                        )}
+                      </span>
                       <span className="sc-sub">{formatDate(row.dateCreated)}</span>
                     </td>
-                    <td>{row.locationName || "—"}</td>
+                    <td>
+                      {row.locationName && onOpenLocation ? (
+                        <SilaDocLink
+                          label={row.locationName}
+                          verb="Open location"
+                          onOpen={() => onOpenLocation(row.locationName!)}
+                        />
+                      ) : (
+                        row.locationName || "—"
+                      )}
+                    </td>
                     <td>{formatDate(row.scheduledDate)}</td>
                     <td>
                       <span className="sctl-comment">{row.reason}</span>
@@ -117,7 +150,16 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
                     </td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>
-                      {row.countNumber ? (
+                      {row.countNumber && row.stockCountId && onOpenCount ? (
+                        <>
+                          <SilaDocLink
+                            label={row.countNumber}
+                            verb="Open count"
+                            onOpen={() => onOpenCount(row.stockCountId as string)}
+                          />
+                          <span className="sc-sub">{scLabel(row.countStatus)}</span>
+                        </>
+                      ) : row.countNumber ? (
                         <>
                           <span>{row.countNumber}</span>
                           <span className="sc-sub">{scLabel(row.countStatus)}</span>
@@ -126,16 +168,6 @@ const SilaPhysicalInventoryRequests: React.FC<SilaPhysicalInventoryRequestsProps
                     </td>
                     <td className="sila-cell-actions">
                       <div className="sc-actions">
-                        {row.stockCountId && onOpenCount && (
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--secondary sila-btn--sm"
-                            aria-label={`Open count ${row.countNumber ?? ""} of ${row.requestNumber}`}
-                            onClick={() => onOpenCount(row.stockCountId as string)}
-                          >
-                            Open count
-                          </button>
-                        )}
                         {canSchedule && row.status === "SCHEDULED" && (
                           <>
                             <button

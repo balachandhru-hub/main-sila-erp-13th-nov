@@ -63,6 +63,10 @@ interface SilaInventoryStudioProps {
   initialGoodsIssueId?: string | null;
   onOpenLive?: (health?: string) => void;
   onOpenCount?: (stockCountId: string) => void;
+  /** Product / material number → Live Inventory. */
+  onOpenProduct?: (code: string) => void;
+  /** Plant / outlet / store / property / location → Location Master. */
+  onOpenLocation?: (query: string) => void;
   onOpenPhysicalInventory?: () => void;
   readOnlyRecommendations?: boolean;
 }
@@ -82,6 +86,8 @@ const SilaInventoryStudio: React.FC<SilaInventoryStudioProps> = ({
   initialGoodsIssueId = null,
   onOpenLive,
   onOpenCount,
+  onOpenProduct,
+  onOpenLocation,
   onOpenPhysicalInventory,
   readOnlyRecommendations = false,
 }) => {
@@ -179,21 +185,40 @@ const SilaInventoryStudio: React.FC<SilaInventoryStudioProps> = ({
             }}
           />
         )}
-        {tab === "recipe-availability" && <SilaRecipeAvailability />}
+        {tab === "recipe-availability" && <SilaRecipeAvailability onOpenProduct={onOpenProduct} />}
         {tab === "analytics" && <SilaInventoryAnalytics />}
         {tab === "transfers" && (
-          <SilaTransfers canApprove={can.approveTransfer} initialTransferId={initialTransferId} />
+          <SilaTransfers
+            canApprove={can.approveTransfer}
+            initialTransferId={initialTransferId}
+            onOpenProduct={onOpenProduct}
+            onOpenLocation={onOpenLocation}
+          />
         )}
         {tab === "goods-issue" && can.postGoodsIssue && (
-          <SilaGoodsIssue initialGoodsIssueId={initialGoodsIssueId} />
+          <SilaGoodsIssue
+            initialGoodsIssueId={initialGoodsIssueId}
+            onOpenProduct={onOpenProduct}
+            onOpenLocation={onOpenLocation}
+          />
         )}
         {tab === "adjustments" && can.postAdjustment && (
-          <SilaStockAdjustments initialAdjustmentId={initialAdjustmentId} />
+          <SilaStockAdjustments
+            initialAdjustmentId={initialAdjustmentId}
+            onOpenProduct={onOpenProduct}
+            onOpenLocation={onOpenLocation}
+          />
         )}
         {tab === "stock-counts" && (
-          <SilaStockCounts canApprove={can.approveCount} initialCountId={initialCountId} />
+          <SilaStockCounts
+            canApprove={can.approveCount}
+            initialCountId={initialCountId}
+            onOpenLocation={onOpenLocation}
+          />
         )}
-        {tab === "enquiries" && <SilaShortageEnquiries canReview={can.approveCount} />}
+        {tab === "enquiries" && (
+          <SilaShortageEnquiries canReview={can.approveCount} onOpenProduct={onOpenProduct} />
+        )}
         {tab === "shortage-report" && can.approveCount && (
           <SilaShortageReport onOpenCount={(id) => onOpenCount?.(id)} />
         )}
@@ -202,6 +227,7 @@ const SilaInventoryStudio: React.FC<SilaInventoryStudioProps> = ({
             canRequest={can.manageCount}
             canSchedule={can.approveCount}
             onOpenCount={(id) => onOpenCount?.(id)}
+            onOpenLocation={onOpenLocation}
           />
         )}
         {tab === "alerts" && (
