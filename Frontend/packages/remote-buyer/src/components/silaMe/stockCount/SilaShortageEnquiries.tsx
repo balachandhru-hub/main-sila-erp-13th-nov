@@ -9,6 +9,7 @@ import {
   type SilaEnquiry,
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import { formatMoney, formatQty, scBadgeClass, scLabel } from "./stockCountFormat";
 import "../silaMeTheme.css";
 import "./StockCount.css";
@@ -16,6 +17,7 @@ import "./StockCount.css";
 export interface SilaShortageEnquiriesProps {
   /** The user may accept or reject responses (APPROVE_SILA_STOCK_COUNT). */
   canReview: boolean;
+  onOpenProduct?: (code: string) => void;
 }
 
 const STATUSES = ["SENT", "RESPONDED", "MORE_INFORMATION_REQUIRED", "ACCEPTED", "REJECTED"];
@@ -24,7 +26,7 @@ const categoryLabel = (value?: string | null): string =>
   SILA_JUSTIFICATION_CATEGORIES.find((category) => category.value === value)?.label ?? value ?? "—";
 
 /** Shortage enquiries raised by submitted stock counts: the location responds, the reviewer accepts or rejects. */
-const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview }) => {
+const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview, onOpenProduct }) => {
   const [rows, setRows] = useState<SilaEnquiry[]>([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
@@ -164,19 +166,34 @@ const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview
                   <th scope="col">Justification</th>
                   <th scope="col">Status</th>
                   <th scope="col">Raised</th>
-                  <th scope="col" className="sila-cell-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      <span className="sila-cell-strong">{row.enquiryNumber}</span>
+                      <span className="sila-cell-strong">
+                        <SilaDocLink
+                          label={openingId === row.id ? `${row.enquiryNumber}…` : row.enquiryNumber}
+                          disabled={openingId !== null}
+                          onOpen={() => void open(row.id)}
+                        />
+                      </span>
                       <span className="sc-sub">{row.countNumber}</span>
                     </td>
                     <td>
                       {row.materialName}
-                      <span className="sc-sub">{row.materialCode}</span>
+                      <span className="sc-sub">
+                        {row.materialCode && onOpenProduct ? (
+                          <SilaDocLink
+                            label={row.materialCode}
+                            verb="Open product"
+                            onOpen={() => onOpenProduct(row.materialCode)}
+                          />
+                        ) : (
+                          row.materialCode
+                        )}
+                      </span>
                     </td>
                     <td>
                       {row.locationName || "—"}
@@ -187,17 +204,6 @@ const SilaShortageEnquiries: React.FC<SilaShortageEnquiriesProps> = ({ canReview
                     <td>{categoryLabel(row.justificationCategory)}</td>
                     <td><span className={scBadgeClass(row.status)}>{scLabel(row.status)}</span></td>
                     <td>{formatDateTime(row.dateCreated)}</td>
-                    <td className="sila-cell-actions">
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--secondary sila-btn--sm"
-                        aria-label={`Open ${row.enquiryNumber}`}
-                        disabled={openingId !== null}
-                        onClick={() => open(row.id)}
-                      >
-                        {openingId === row.id ? "Opening..." : "Open"}
-                      </button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

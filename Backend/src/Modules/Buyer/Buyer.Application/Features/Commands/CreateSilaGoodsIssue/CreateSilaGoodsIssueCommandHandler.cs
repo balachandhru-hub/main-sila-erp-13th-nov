@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Buyer.Application.Features.Commands.PostPendingErpPostings;
 using Buyer.Application.Features.Shared;
 using Buyer.Domain.Common;
 using Buyer.Domain.Dtos;
@@ -12,7 +13,7 @@ namespace Buyer.Application.Features.Commands.CreateSilaGoodsIssue
 {
     /// <summary>
     /// Issues stock from a store to an outlet of the same property. Posted at once: GOODS_ISSUE_OUT at the store,
-    /// GOODS_ISSUE_IN at the outlet, and the issue is queued for the ERP.
+    /// GOODS_ISSUE_IN at the outlet, then SAP 311/301 via Transfer Stock (immediate send with Quartz retry).
     /// </summary>
     public class CreateSilaGoodsIssueCommandHandler : IRequestHandler<CreateSilaGoodsIssueCommand, Guid>
     {
@@ -21,11 +22,13 @@ namespace Buyer.Application.Features.Commands.CreateSilaGoodsIssue
 
         private readonly IRepositoryWrapper _repository;
         private readonly ILoggerManager _logger;
+        private readonly IMediator _mediator;
 
-        public CreateSilaGoodsIssueCommandHandler(IRepositoryWrapper repository, ILoggerManager logger)
+        public CreateSilaGoodsIssueCommandHandler(IRepositoryWrapper repository, ILoggerManager logger, IMediator mediator)
         {
             _repository = repository;
             _logger = logger;
+            _mediator = mediator;
         }
 
         public Task<Guid> Handle(CreateSilaGoodsIssueCommand request, CancellationToken cancellationToken)
@@ -104,9 +107,20 @@ namespace Buyer.Application.Features.Commands.CreateSilaGoodsIssue
                 await ledger.PostAsync(Movement(issue, to.Id, material, Common.SILA_DIRECTION_IN, Common.SILA_TXN_GOODS_ISSUE_IN, baseQuantity, line.Quantity, enteredUom), cancellationToken);
             }
 
-            ledger.QueueErpPosting(Common.SILA_REF_GOODS_ISSUE, issue.Id, issue.IssueNumber, from.Id, Common.SILA_MOVEMENT_GOODS_ISSUE);
+            InventoryErpPosting erpPosting = ledger.QueueErpPosting(
+                Common.SILA_REF_GOODS_ISSUE, issue.Id, issue.IssueNumber, from.Id, Common.SILA_MOVEMENT_GOODS_ISSUE);
             ledger.AddEvent(Common.SILA_REF_GOODS_ISSUE, issue.Id, "CREATED", $"Goods issue {issue.IssueNumber}");
             await _repository.SaveAsync();
+
+            // Post immediately so S4 Transfer Stock resolves on this host (Quartz retries on failure).
+            try
+            {
+                await _mediator.Send(new PostPendingErpPostingsCommand { BuyerId = buyer.Id, PostingId = erpPosting.Id }, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogError($"Immediate ERP send for goods issue failed; Quartz will retry. GoodsIssueId: {issue.Id}, Error: {SilaLogText.FromException(exception)}");
+            }
 
             _logger.LogInfo($"Goods issue posted. GoodsIssueId: {issue.Id}, IssueNumber: {issue.IssueNumber}, Lines: {lines.Count}");
             return issue.Id;

@@ -27,7 +27,11 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
   const [models, setModels] = useState<ModelDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({});
+  const [reloadToken, setReloadToken] = useState(0);
+  /** SILA ME modules start open so Add-ons is usable without an extra click. */
+  const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({
+    [SILA_ME_MODEL_KEY]: true,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -41,11 +45,19 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
 
         if (isErrorResponse(result)) {
           setError(result.message || 'Failed to load add-ons');
+          setModels([]);
           return;
         }
         setModels(result);
+        // Keep SILA ME expanded whenever the org still has the add-on.
+        if (result.some((model) => model.key === SILA_ME_MODEL_KEY)) {
+          setExpandedModels((prev) => ({ ...prev, [SILA_ME_MODEL_KEY]: true }));
+        }
       } catch (err: any) {
-        if (!cancelled) setError(err.message || 'Failed to load add-ons');
+        if (!cancelled) {
+          setError(err.message || 'Failed to load add-ons');
+          setModels([]);
+        }
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -55,7 +67,7 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadToken]);
 
   const toggleExpand = (key: string) => {
     setExpandedModels((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -70,7 +82,8 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
     window.alert(`"${model.modelName}" is not available to launch yet. Please check back soon.`);
   };
 
-  const silaMeNavData = silaMeRole ? buildSilaMeNavItem(silaMeRole) : null;
+  // Buyer admin always passes a role; fall back so Open Modules never disappears for SILA_ME.
+  const silaMeNavData = buildSilaMeNavItem(silaMeRole ?? "admin");
 
   return (
     <div className="models-container">
@@ -84,7 +97,21 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
           <Loader size={28} message="Loading add-ons..." />
         </div>
       ) : error ? (
-        <EmptyState className="models-message models-message-error" variant="error" title={error} />
+        <EmptyState
+          className="models-message models-message-error"
+          variant="error"
+          title={error}
+          description="Check your session and try again."
+          action={
+            <button
+              type="button"
+              className="models-primary-btn"
+              onClick={() => setReloadToken((n) => n + 1)}
+            >
+              Retry
+            </button>
+          }
+        />
       ) : models.length === 0 ? (
         <EmptyState
           className="models-message models-message-empty"
@@ -98,7 +125,7 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
             const isSilaMe = model.key === SILA_ME_MODEL_KEY;
             const isExpanded = !!expandedModels[model.key];
 
-            if (isSilaMe && silaMeNavData) {
+            if (isSilaMe) {
               return (
                 <div className="models-card models-card--expanded" key={model.id}>
                   <div className="models-card-top">
@@ -119,6 +146,13 @@ const Models: React.FC<ModelsProps> = ({ silaMeRole, onNavigate, onOpenModel }) 
                   </div>
 
                   <div className="models-card-actions">
+                    <button
+                      type="button"
+                      className="models-primary-btn"
+                      onClick={() => onNavigate?.("silaDashboard")}
+                    >
+                      Open SILA ME <FaArrowRight aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       className="models-secondary-btn"

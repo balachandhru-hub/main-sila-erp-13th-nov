@@ -17,7 +17,7 @@ interface SilaTransferFormProps {
   onCreated: (transferId: string) => void;
 }
 
-/** New standard transfer request, or a quick transfer sent at once. Both locations belong to one property. */
+/** New standard transfer request, or a quick transfer sent at once. Same-plant = 311; plant-to-plant = 301. */
 const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, myLocationIds, onClose, onCreated }) => {
   // Already collected: the requester took the stock from any location to one of his own locations.
   const [alreadyCollected, setAlreadyCollected] = useState(false);
@@ -36,14 +36,19 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
   const [formError, setFormError] = useState<string | null>(null);
 
   const from = locations.find((location) => location.id === fromId);
-  // Transfers stay inside one property.
+  const fromPlant = (from?.plantCode || "").trim().toUpperCase();
+  // Same-plant outlets/stores (311) or other plants (301). Backend refuses same-plant cross-company.
   const destinations = from
-    ? locations.filter(
-        (location) =>
-          location.id !== from.id &&
-          location.propertyId === from.propertyId &&
-          (!alreadyCollected || myLocationIds.includes(location.id)),
-      )
+    ? locations.filter((location) => {
+        if (location.id === from.id) return false;
+        if (alreadyCollected && !myLocationIds.includes(location.id)) return false;
+        if (quick) {
+          // Quick ITO stays same-plant only (matches Live Inventory Quick ITO policy).
+          const toPlant = (location.plantCode || "").trim().toUpperCase();
+          return !!fromPlant && !!toPlant && fromPlant === toPlant;
+        }
+        return true;
+      })
     : [];
 
   const handleCollected = (value: boolean) => {
@@ -56,7 +61,15 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
     setFromId(value);
     const nextFrom = locations.find((location) => location.id === value);
     const currentTo = locations.find((location) => location.id === toId);
-    if (!nextFrom || !currentTo || currentTo.propertyId !== nextFrom.propertyId || currentTo.id === nextFrom.id) setToId("");
+    if (!nextFrom || !currentTo || currentTo.id === nextFrom.id) {
+      setToId("");
+      return;
+    }
+    if (quick) {
+      const nextPlant = (nextFrom.plantCode || "").trim().toUpperCase();
+      const toPlant = (currentTo.plantCode || "").trim().toUpperCase();
+      if (!nextPlant || !toPlant || nextPlant !== toPlant) setToId("");
+    }
   };
 
   const handleSubmit = async () => {
@@ -112,13 +125,13 @@ const SilaTransferForm: React.FC<SilaTransferFormProps> = ({ quick, locations, m
       }}
     >
       <div className="sila-root sila-me smov-dialog">
-        {quick && (
-          <div className="sila-alert sila-alert--warning" role="note">
-            {alreadyCollected
+        <div className="sila-alert sila-alert--warning" role="note">
+          {quick
+            ? alreadyCollected
               ? "Records stock you already took from the source. The source confirms the handover, or disputes it."
-              : "Quick transfers follow the quick-transfer policy: the stock can leave the source at once and the destination confirms what arrives."}
-          </div>
-        )}
+              : "Quick transfers are same-plant only (SAP 311). Use a standard transfer for plant-to-plant (SAP 301)."
+            : "Same-plant destinations post as SAP 311. Destinations on another plant post as SAP 301 (plant-to-plant)."}
+        </div>
         {quick && (
           <label className="sila-choice" htmlFor="smov-transfer-collected">
             <input

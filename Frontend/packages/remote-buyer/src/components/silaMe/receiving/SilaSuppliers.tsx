@@ -8,6 +8,7 @@ import SilaImportPanel from "./SilaImportPanel";
 import SilaPullSummary from "./SilaPullSummary";
 import SilaReceivingConfirm from "./SilaReceivingConfirm";
 import SilaSupplierForm from "./SilaSupplierForm";
+import SilaDocLink from "../SilaDocLink";
 import { receivingBadgeClass, receivingLabel } from "./receivingFormat";
 import { useDebounced, usePagedList } from "./usePagedList";
 import "../silaMeTheme.css";
@@ -107,7 +108,17 @@ const SilaSuppliers: React.FC<SilaSuppliersProps> = ({ canManage }) => {
                 {list.rows.map((supplier) => (
                   <tr key={supplier.id}>
                     <td>
-                      <span className="sila-cell-strong">{supplier.supplierCode}</span>
+                      <span className="sila-cell-strong">
+                        {canManage ? (
+                          <SilaDocLink
+                            label={supplier.supplierCode}
+                            verb="Edit supplier"
+                            onOpen={() => setDialog({ kind: "edit", supplier })}
+                          />
+                        ) : (
+                          supplier.supplierCode
+                        )}
+                      </span>
                       <span className="srcv-sub">{supplier.name}</span>
                       {supplier.legalName && supplier.legalName !== supplier.name && <span className="srcv-sub">{supplier.legalName}</span>}
                     </td>
@@ -125,7 +136,6 @@ const SilaSuppliers: React.FC<SilaSuppliersProps> = ({ canManage }) => {
                     {canManage && (
                       <td>
                         <div className="srcv-actions">
-                          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Edit supplier ${supplier.supplierCode}`} onClick={() => setDialog({ kind: "edit", supplier })}>Edit</button>
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Delete supplier ${supplier.supplierCode}`} onClick={() => setDialog({ kind: "delete", supplier })}>Delete</button>
                         </div>
                       </td>

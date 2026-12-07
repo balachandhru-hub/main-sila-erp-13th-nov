@@ -15,10 +15,8 @@ import {
   type SilaTransferItem,
 } from "../../../api/silaMe/silaMovementsApi";
 import { formatDate, formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import { formatValue, movementBadgeClass, movementLabel, relationshipLabel } from "./movementFormat";
-import PostingDocActions, { PostingModalHeader } from "../shared/PostingDocActions";
-import { transferDocument } from "../shared/postingDocBuilders";
-import { EvidenceGallery } from "../shared/EvidencePicker";
 import SilaTxnErpHistory from "./SilaTxnErpHistory";
 import TransferApprovals from "./TransferApprovals";
 import "../silaMeTheme.css";
@@ -31,6 +29,7 @@ interface SilaTransferDetailProps {
   onClose: () => void;
   /** Called after an action changed the transfer, so the list can reload. */
   onChanged: () => void;
+  onOpenProduct?: (code: string) => void;
 }
 
 type ActionMode = "APPROVE" | "REJECT" | "DISPATCH" | "RECEIVE" | "CANCEL" | "CONFIRM_HANDOVER" | "DISPUTE" | "REVERSE";
@@ -69,14 +68,19 @@ const startQuantity = (mode: ActionMode, item: SilaTransferItem): string => {
 };
 
 /** One transfer: all lines, the timeline and the actions the signed-in user may take. */
-const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, canApprove, onClose, onChanged }) => {
+const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({
+  transferId,
+  canApprove,
+  onClose,
+  onChanged,
+  onOpenProduct,
+}) => {
   const [transfer, setTransfer] = useState<TransferDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ActionMode | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [comment, setComment] = useState("");
-  const [receivingPerson, setReceivingPerson] = useState("");
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -105,7 +109,6 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
     if (!transfer) return;
     setMode(next);
     setComment("");
-    setReceivingPerson(transfer.receivingPersonName ?? "");
     setActionError(null);
     const start: Record<string, string> = {};
     transfer.items.forEach((item) => {
@@ -166,7 +169,7 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
       if (mode === "APPROVE") await approveTransfer(transfer.id, lines, note);
       if (mode === "REJECT") await rejectTransfer(transfer.id, comment.trim());
       if (mode === "DISPATCH") await dispatchTransfer(transfer.id, note);
-      if (mode === "RECEIVE") await receiveTransfer(transfer.id, lines, note, receivingPerson.trim() || null);
+      if (mode === "RECEIVE") await receiveTransfer(transfer.id, lines, note);
       if (mode === "CANCEL") await cancelTransfer(transfer.id, note);
       if (mode === "CONFIRM_HANDOVER") await confirmTransferHandover(transfer.id, note);
       if (mode === "DISPUTE") await disputeTransfer(transfer.id, comment.trim());
@@ -206,13 +209,8 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
       onClose={saving ? () => undefined : onClose}
       size="xl"
       headerProps={{
-        customHeader: (
-          <PostingModalHeader
-            heading={transfer ? `Transfer ${transfer.itoNumber}` : "Transfer"}
-            subHeading={transfer ? `${transfer.fromLocationName ?? "—"} → ${transfer.toLocationName ?? "—"}` : undefined}
-            actions={transfer ? <PostingDocActions build={() => transferDocument(transfer)} excel /> : undefined}
-          />
-        ),
+        heading: transfer ? `Transfer ${transfer.itoNumber}` : "Transfer",
+        subHeading: transfer ? `${transfer.fromLocationName ?? "—"} → ${transfer.toLocationName ?? "—"}` : undefined,
       }}
       footerProps={footer}
     >
@@ -269,18 +267,6 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 <dt className="sila-meta-label">Requested by</dt>
                 <dd className="sila-meta-value">{transfer.requestedByName || transfer.requestedBy}</dd>
               </div>
-              {transfer.requestedForName && (
-                <div className="sila-meta-item">
-                  <dt className="sila-meta-label">Requested for</dt>
-                  <dd className="sila-meta-value">{transfer.requestedForName}</dd>
-                </div>
-              )}
-              {transfer.receivingPersonName && (
-                <div className="sila-meta-item">
-                  <dt className="sila-meta-label">Receiving person</dt>
-                  <dd className="sila-meta-value">{transfer.receivingPersonName}</dd>
-                </div>
-              )}
               <div className="sila-meta-item">
                 <dt className="sila-meta-label">Requested on</dt>
                 <dd className="sila-meta-value">{formatDateTime(transfer.requestedOn)}</dd>
@@ -323,11 +309,14 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
               <table className="sila-table">
                 <thead>
                   <tr>
+                    {mode === "REVERSE" && <th scope="col">Reverse</th>}
                     <th scope="col">Material</th>
                     <th scope="col" className="smov-num">Requested</th>
                     <th scope="col" className="smov-num">Approved</th>
                     <th scope="col" className="smov-num">Dispatched</th>
                     <th scope="col" className="smov-num">Received</th>
+                    {mode === "REVERSE" && <th scope="col" className="smov-num">Reversible</th>}
+                    {mode === "REVERSE" && <th scope="col" className="smov-num">Reverse qty</th>}
                     <th scope="col" className="smov-num">Variance</th>
                     <th scope="col">UOM</th>
                     <th scope="col" className="smov-num">Unit cost</th>
@@ -342,23 +331,60 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                     // Received minus dispatched, once the destination confirmed the receipt.
                     const variance = item.varianceQty ?? (received ? item.receivedQty - item.dispatchedQty : null);
                     const short = item.dispatchedQty > 0 && variance !== null && variance < 0;
+                    const reversible =
+                      item.remainingReversibleQty ??
+                      Math.max(0, (item.receivedQty || item.dispatchedQty) - (item.reversedQty ?? 0));
+                    const qtyLimit =
+                      mode === "APPROVE" ? item.requestedQty : mode === "REVERSE" ? reversible : item.dispatchedQty;
+                    const qtyLabel =
+                      mode === "APPROVE" ? "Approved" : mode === "REVERSE" ? "Reverse" : "Received";
                     const input = (
                       <input
                         className="sila-input smov-qty"
                         type="number"
                         step="any"
                         min={0}
-                        max={mode === "APPROVE" ? item.requestedQty : item.dispatchedQty}
-                        aria-label={`${mode === "APPROVE" ? "Approved" : "Received"} quantity of ${item.materialCode}`}
+                        max={qtyLimit}
+                        aria-label={`${qtyLabel} quantity of ${item.materialCode}`}
                         value={quantities[item.id] ?? ""}
-                        disabled={saving}
+                        disabled={saving || (mode === "REVERSE" && reversible <= 0)}
                         onChange={(event) => setQuantities((current) => ({ ...current, [item.id]: event.target.value }))}
                       />
                     );
+                    const reverseSelected = Number(quantities[item.id] || 0) > 0;
                     return (
                       <tr key={item.id}>
+                        {mode === "REVERSE" && (
+                          <td>
+                            <label className="sila-choice" htmlFor={`smov-rev-${item.id}`}>
+                              <input
+                                id={`smov-rev-${item.id}`}
+                                type="checkbox"
+                                checked={reverseSelected}
+                                disabled={saving || reversible <= 0}
+                                aria-label={`Include ${item.materialCode} in reversal`}
+                                onChange={(event) => {
+                                  setQuantities((current) => ({
+                                    ...current,
+                                    [item.id]: event.target.checked ? String(reversible) : "0",
+                                  }));
+                                }}
+                              />
+                            </label>
+                          </td>
+                        )}
                         <td>
-                          <span className="sila-cell-strong">{item.materialCode}</span>
+                          <span className="sila-cell-strong">
+                            {onOpenProduct ? (
+                              <SilaDocLink
+                                label={item.materialCode}
+                                verb="Open product"
+                                onOpen={() => onOpenProduct(item.materialCode)}
+                              />
+                            ) : (
+                              item.materialCode
+                            )}
+                          </span>
                           <span className="smov-sub">{item.materialName}</span>
                         </td>
                         <td className="smov-num">{formatQty(item.requestedQty)}</td>
@@ -367,6 +393,8 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                         <td className={`smov-num${short ? " smov-short" : ""}`}>
                           {mode === "RECEIVE" ? input : formatQty(item.receivedQty)}
                         </td>
+                        {mode === "REVERSE" && <td className="smov-num">{formatQty(reversible)}</td>}
+                        {mode === "REVERSE" && <td className="smov-num">{input}</td>}
                         <td className={`smov-num${short ? " smov-short" : ""}`}>{formatQty(variance)}</td>
                         <td>{item.uom}</td>
                         <td className="smov-num">{formatValue(item.unitCost, transfer.currency)}</td>
@@ -392,24 +420,15 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 {mode === "DISPUTE" && (
                   <p className="sila-help">No stock moves. The transfer is marked as a discrepancy and an alert is raised for review.</p>
                 )}
-                {mode === "RECEIVE" && (
-                  <div className="sila-field">
-                    <label className="sila-label" htmlFor="smov-transfer-receiver">Receiving person</label>
-                    <input
-                      id="smov-transfer-receiver"
-                      className="sila-input"
-                      value={receivingPerson}
-                      maxLength={120}
-                      placeholder="Name of the person receiving the stock"
-                      disabled={saving}
-                      onChange={(event) => setReceivingPerson(event.target.value)}
-                    />
-                  </div>
+                {mode === "REVERSE" && (
+                  <p className="sila-help">
+                    Select lines to reverse and edit the reverse quantity (zero skips a line). SAP posts 312 for same-plant or 302 for plant-to-plant.
+                  </p>
                 )}
                 <div className="sila-field">
                   <label className="sila-label" htmlFor="smov-transfer-comment">
-                    {mode === "DISPUTE" ? "Dispute reason" : "Comment"}
-                    {(mode === "REJECT" || mode === "DISPUTE") && <span className="sila-required">*</span>}
+                    {mode === "DISPUTE" ? "Dispute reason" : mode === "REVERSE" ? "Reversal reason" : "Comment"}
+                    {(mode === "REJECT" || mode === "DISPUTE" || mode === "REVERSE") && <span className="sila-required">*</span>}
                   </label>
                   <textarea
                     id="smov-transfer-comment"
@@ -436,8 +455,6 @@ const SilaTransferDetail: React.FC<SilaTransferDetailProps> = ({ transferId, can
                 ))}
               </div>
             ) : null}
-
-            <EvidenceGallery referenceType="ITO" referenceId={transfer.id} />
 
             <TransferApprovals approvals={transfer.approvals ?? []} uom={transfer.items.length === 1 ? transfer.items[0].uom : undefined} />
 

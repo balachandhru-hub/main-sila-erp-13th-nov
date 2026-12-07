@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { PageHeader, toastService } from "@vosox/shared-ui";
 import { getGoodsReceipts, reprocessErpPosting, type SilaPage } from "../../../api/silaMe/silaReceivingApi";
 import { formatDateTime } from "../../cart/lineFormat";
+import SilaDocLink from "../SilaDocLink";
 import PagedListBody from "./PagedListBody";
 import SilaGoodsReceiptDialog from "./SilaGoodsReceiptDialog";
 import SilaReceiveGoodsDialog from "./SilaReceiveGoodsDialog";
@@ -100,7 +101,9 @@ const SilaGoodsReceipts: React.FC<SilaGoodsReceiptsProps> = ({ canPost, canRepro
                   return (
                     <tr key={row.id}>
                       <td>
-                        <span className="sila-cell-strong">{row.grnNumber}</span>
+                        <span className="sila-cell-strong">
+                          <SilaDocLink label={row.grnNumber} onOpen={() => setOpenId(row.id)} />
+                        </span>
                         {row.reversalGrnNumber && <span className="srcv-sub">Reversal {row.reversalGrnNumber}</span>}
                         {row.parentGoodsReceiptId && <span className="srcv-sub">Reversal of original GRN</span>}
                         <span className="srcv-sub">{row.locationName || "—"}</span>
@@ -113,11 +116,8 @@ const SilaGoodsReceipts: React.FC<SilaGoodsReceiptsProps> = ({ canPost, canRepro
                       <td>{row.lineCount}</td>
                       <td><span className={receivingBadgeClass(row.erpStatus ?? row.status)}>{receivingLabel(row.erpStatus ?? (row.erpPostingId ? row.status : "N/A"))}</span></td>
                       <td>
-                        <div className="srcv-actions">
-                          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" aria-label={`Open goods receipt ${row.grnNumber}`} onClick={() => setOpenId(row.id)}>
-                            Open
-                          </button>
-                          {canSendAgain && (
+                        {canSendAgain ? (
+                          <div className="srcv-actions">
                             <button
                               type="button"
                               className="sila-btn sila-btn--secondary sila-btn--sm"
@@ -127,8 +127,10 @@ const SilaGoodsReceipts: React.FC<SilaGoodsReceiptsProps> = ({ canPost, canRepro
                             >
                               {reprocessingId === row.erpPostingId ? "Sending…" : "Reprocess"}
                             </button>
-                          )}
-                        </div>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     </tr>
                   );

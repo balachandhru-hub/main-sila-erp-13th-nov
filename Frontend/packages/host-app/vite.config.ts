@@ -18,15 +18,16 @@ const rootNodeModules = path.resolve(__dirname, '../../node_modules');
 const localBuyerApi = (env) =>
   (env.VITE_LOCAL_BUYER_API || 'http://127.0.0.1:8004').replace(/\/$/, '');
 
+/** Local Cursor Identity.API when VITE_LOCAL_IDENTITY_API is set (see .env.local). */
+const localIdentityApi = (env) =>
+  (env.VITE_LOCAL_IDENTITY_API || '').replace(/\/$/, '');
+
 const cloudApi = (env) => env.VITE_DEV_API_PROXY || 'https://sila-api.chervicaon.com';
 
-const proxyTo = (target, options = {}) => ({
+const proxyTo = (target) => ({
   target,
   changeOrigin: true,
   secure: false,
-  // Culinary Local AI generate/refine can exceed the default node-http-proxy idle cutoff.
-  timeout: options.timeout ?? 0,
-  proxyTimeout: options.proxyTimeout ?? 0,
   configure: (proxy) => {
     proxy.on('proxyRes', (proxyRes) => {
       const cookies = proxyRes.headers['set-cookie'];
@@ -43,6 +44,7 @@ const proxyTo = (target, options = {}) => ({
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const buyerApi = localBuyerApi(env);
+  const identityApi = localIdentityApi(env);
   const otherApi = cloudApi(env);
 
   return {
@@ -104,9 +106,10 @@ export default defineConfig(({ command, mode }) => {
       },
       // Dev stays same-origin so the access_token cookie is not dropped as third-party.
       // The API sets Domain=.chervicaon.com; strip that so the cookie belongs to localhost.
+      // More specific paths first: local Buyer/Identity when configured, everything else → cloud.
       proxy: command === 'serve' ? {
-        ...(env.VITE_LOCAL_IDENTITY_API ? { '/api/v1/identity': proxyTo(env.VITE_LOCAL_IDENTITY_API.replace(/\/$/, '')) } : {}),
-        '/api/v1/buyer': proxyTo(buyerApi, { timeout: 240000, proxyTimeout: 240000 }),
+        '/api/v1/buyer': proxyTo(buyerApi),
+        ...(identityApi ? { '/api/v1/identity': proxyTo(identityApi) } : {}),
         '/api': proxyTo(otherApi),
         '/buyermessageHub': { ...proxyTo(otherApi), ws: true },
         '/suppliermessageHub': { ...proxyTo(otherApi), ws: true },

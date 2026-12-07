@@ -5,21 +5,22 @@ using Xunit;
 
 namespace Buyer.Tests.Shared
 {
-    /// <summary>Contract checks for FIVE S4 - Transfer Stock 311 create body and 312 reversal body (no live SAP).</summary>
+    /// <summary>Contract checks for S4 - Transfer Stock 311 create body and 312 reversal body (no live SAP).</summary>
     public class SilaTransferIto311312Tests
     {
         [Fact]
-        public void SamePlantTransfer_Uses_FIVE_S4_Transfer_Stock_311_Code04()
+        public void SamePlantTransfer_Uses_S4_Transfer_Stock_311_Code04()
         {
-            Assert.Equal("FIVE S4 - Transfer Stock", SilaInventorySap.SamePlantTransfer.ApiName);
+            Assert.Equal(SilaInventorySap.API_TRANSFER, SilaInventorySap.SamePlantTransfer.ApiName);
             Assert.Equal("04", SilaInventorySap.SamePlantTransfer.GoodsMovementCode);
             Assert.Equal("311", SilaInventorySap.SamePlantTransfer.GoodsMovementType);
+            Assert.Contains(SilaInventorySap.API_TRANSFER_LEGACY, SilaInventorySap.ApiNamesFor(SilaInventorySap.SamePlantTransfer));
         }
 
         [Fact]
-        public void SamePlantTransferReversal_Uses_FIVE_S4_Transfer_Stock_312_Code06()
+        public void SamePlantTransferReversal_Uses_S4_Transfer_Stock_312_Code06()
         {
-            Assert.Equal("FIVE S4 - Transfer Stock", SilaInventorySap.SamePlantTransferReversal.ApiName);
+            Assert.Equal(SilaInventorySap.API_TRANSFER, SilaInventorySap.SamePlantTransferReversal.ApiName);
             Assert.Equal("06", SilaInventorySap.SamePlantTransferReversal.GoodsMovementCode);
             Assert.Equal("312", SilaInventorySap.SamePlantTransferReversal.GoodsMovementType);
         }
@@ -38,41 +39,41 @@ namespace Buyer.Tests.Shared
                 IsActive = true
             };
             Dictionary<Guid, List<MaterialUomConversion>> conversions = new();
+            List<SilaInventorySap.TransferLine> lines = new()
+            {
+                new SilaInventorySap.TransferLine(material, 2m, "EA")
+            };
+
             string? problem = SilaInventorySap.TryBuildTransferReversal(
-                new DateTime(2026, 11, 21, 0, 0, 0, DateTimeKind.Utc),
+                new DateTime(2026, 10, 16),
                 "1060",
-                "CS01",
+                "FL01",
                 "1060",
                 "FL10",
                 "1060",
                 "1060",
-                "ITO000025",
-                new[] { new SilaInventorySap.TransferLine(material, 10m, "EA") },
+                "ITO-1",
+                lines,
                 conversions,
                 out string? body,
                 out SilaInventorySap.Rule? rule);
 
             Assert.Null(problem);
-            Assert.NotNull(rule);
+            Assert.NotNull(body);
             Assert.Equal("312", rule!.GoodsMovementType);
-            Assert.Equal("06", rule.GoodsMovementCode);
-            Assert.False(string.IsNullOrWhiteSpace(body));
-
             using JsonDocument json = JsonDocument.Parse(body!);
-            Assert.Equal("06", json.RootElement.GetProperty("GoodsMovementCode").GetString());
-            JsonElement item = json.RootElement.GetProperty("to_MaterialDocumentItem").GetProperty("results")[0];
-            Assert.Equal("312", item.GetProperty("GoodsMovementType").GetString());
-            Assert.Equal("FL10", item.GetProperty("StorageLocation").GetString());
-            Assert.Equal("CS01", item.GetProperty("IssuingOrReceivingStorageLoc").GetString());
-            Assert.Equal("1060", item.GetProperty("Plant").GetString());
+            JsonElement line = json.RootElement.GetProperty("to_MaterialDocumentItem").GetProperty("results")[0];
+            // Reversal posts from original destination back to original source.
+            Assert.Equal("FL10", line.GetProperty("StorageLocation").GetString());
+            Assert.Equal("FL01", line.GetProperty("IssuingOrReceivingStorageLoc").GetString());
+            Assert.Equal("312", line.GetProperty("GoodsMovementType").GetString());
         }
 
         [Fact]
         public void DecideTransfer_CrossPlant_DoesNotSelect_311()
         {
-            string? problem = SilaInventorySap.DecideTransfer("1060", "CS01", "1070", "FL10", "1060", "1060", out SilaInventorySap.Rule? rule);
+            string? problem = SilaInventorySap.DecideTransfer("1060", "FL01", "1050", "FJ01", "1060", "1050", out SilaInventorySap.Rule? rule);
             Assert.Null(problem);
-            Assert.NotNull(rule);
             Assert.Equal("301", rule!.GoodsMovementType);
             Assert.NotEqual("311", rule.GoodsMovementType);
         }

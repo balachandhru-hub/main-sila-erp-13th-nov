@@ -85,10 +85,37 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
   const [goodsIssueToOpen, setGoodsIssueToOpen] = useState<string | null>(null);
   const [liveSearch, setLiveSearch] = useState<string | undefined>(undefined);
   const [liveHealth, setLiveHealth] = useState<string | undefined>(undefined);
+  const [locationSearch, setLocationSearch] = useState<string | undefined>(undefined);
+  const [companySearch, setCompanySearch] = useState<string | undefined>(undefined);
 
   const openCount = (stockCountId: string) => {
     setCountToOpen(stockCountId);
     onNavigate("silaStockCounts");
+  };
+
+  /** Product / material number → Live Inventory search. */
+  const openProduct = (code: string) => {
+    const term = code.trim();
+    if (!term) return;
+    setLiveHealth(undefined);
+    setLiveSearch(term);
+    onNavigate("silaLiveInventory");
+  };
+
+  /** Plant / outlet / store / kitchen / property / storage location → Location Master search. */
+  const openLocation = (query: string) => {
+    const term = query.trim();
+    if (!term) return;
+    setLocationSearch(term);
+    onNavigate("silaLocations");
+  };
+
+  /** Company code → Company Codes master. */
+  const openCompany = (code: string) => {
+    const term = code.trim();
+    if (!term) return;
+    setCompanySearch(term);
+    onNavigate("silaCompanyCodes");
   };
 
   /** Inventory Transactions row → existing source-document detail (ITO / ADJ / GI / stock count). */
@@ -130,6 +157,8 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
         onNavigate("silaLiveInventory");
       }}
       onOpenCount={openCount}
+      onOpenProduct={openProduct}
+      onOpenLocation={openLocation}
       onOpenPhysicalInventory={() => onNavigate("silaInventoryStudio")}
       readOnlyRecommendations={role === "admin" && previewPersona !== "self"}
     />
@@ -165,6 +194,7 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaLiveInventory":
         return (
           <SilaLiveInventory
+            key={`live:${liveSearch ?? ""}:${liveHealth ?? ""}`}
             canTransfer={can.manageTransfer}
             canRequestPurchase={can.requestPurchase}
             canManageCount={can.manageCount}
@@ -178,7 +208,13 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
           />
         );
       case "silaTransactions":
-        return <SilaInventoryTransactions onOpenDocument={openLedgerDocument} />;
+        return (
+          <SilaInventoryTransactions
+            onOpenDocument={openLedgerDocument}
+            onOpenProduct={openProduct}
+            onOpenLocation={openLocation}
+          />
+        );
       case "silaInventoryStudio":
       case "silaStockHealth":
       case "silaRecipeAvailability":
@@ -221,13 +257,27 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
       case "silaRecipeApprovals":
         return <SilaRecipeApprovals />;
       case "silaSubstitutions":
-        return <SilaSubstitutions canDecide={can.manageRecipe} />;
+        return (
+          <SilaSubstitutions
+            canDecide={can.manageRecipe}
+            onOpenProduct={openProduct}
+            onOpenLocation={openLocation}
+          />
+        );
       case "silaPos":
         return <SilaPosIntegration canManage={can.managePos} />;
       case "silaTracker":
       case "silaErpPostings":
       case "silaMeTracker":
-        return <SilaConsolidatedTracker tracker="SILA_ME" canReprocess={can.manageErpPosting} />;
+        return (
+          <SilaConsolidatedTracker
+            tracker="SILA_ME"
+            canReprocess={can.manageErpPosting}
+            onOpenProduct={openProduct}
+            onOpenLocation={openLocation}
+            onOpenCompany={openCompany}
+          />
+        );
       case "silaReceivingDashboard":
         return (
           <SilaReceivingDashboard
@@ -251,6 +301,7 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
             canReceive={can.postGrn}
             canManageErp={can.manageErpPosting}
             canProcessCreditMemo={can.processCreditMemo}
+            onOpenCompany={openCompany}
           />
         );
       case "silaCreditMemos":
@@ -267,15 +318,33 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
           />
         );
       case "silaLocations":
-        return <SilaLocationMaster canManage={can.manageLocation} />;
+        return (
+          <SilaLocationMaster
+            key={`locations:${locationSearch ?? ""}`}
+            canManage={can.manageLocation}
+            initialSearch={locationSearch}
+          />
+        );
       case "silaMaterials":
-        return <SilaMaterialInventory canManage={can.manageLocation} canManageMasterData={can.manageMasterData} />;
+        return (
+          <SilaMaterialInventory
+            canManage={can.manageLocation}
+            canManageMasterData={can.manageMasterData}
+            onOpenCompany={openCompany}
+          />
+        );
       case "silaRecipeMasterData":
         return <SilaRecipeMasterData canManage={can.manageMasterData} />;
       case "silaSuppliers":
         return <SilaSuppliers canManage={can.manageMasterData} />;
       case "silaCompanyCodes":
-        return <SilaCompanyCodes canManage={can.manageMasterData} />;
+        return (
+          <SilaCompanyCodes
+            key={`company:${companySearch ?? ""}`}
+            canManage={can.manageMasterData}
+            initialSearch={companySearch}
+          />
+        );
       case "silaPoImport":
         return <SilaPoImport canManage={can.manageMasterData} />;
       case "silaQuickTransferPolicy":

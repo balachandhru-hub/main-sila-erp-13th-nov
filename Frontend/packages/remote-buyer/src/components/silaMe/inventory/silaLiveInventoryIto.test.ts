@@ -32,6 +32,9 @@ const detail = read("../movements/SilaTransferDetail.tsx");
 assert.match(detail, /Reverse Transfer/);
 assert.match(detail, /reverseTransfer/);
 assert.match(detail, /REVERSE/);
+assert.match(detail, /remainingReversibleQty|Reverse qty/);
+assert.match(detail, /Include .* in reversal|smov-rev-/);
+assert.match(detail, /Reversal reason/);
 
 const movementsApi = read("../../../api/silaMe/silaMovementsApi.ts");
 assert.match(movementsApi, /requireSamePlant/);

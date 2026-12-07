@@ -1,6 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import EvidencePicker, { uploadEvidenceFiles } from "../shared/EvidencePicker";
-import ShelfCountControl from "./ShelfCountControl";
 import { toastService } from "@vosox/shared-ui";
 import {
   createLiveStockCount,
@@ -9,6 +7,12 @@ import {
   searchMaterials,
   type SilaLiveInventoryRow,
 } from "../../../api/silaMe/silaInventoryApi";
+import {
+  createStockCount,
+  type SilaStockCountPhotoCandidate,
+} from "../../../api/silaMe/silaStockCountApi";
+import CountPhotoIdentify from "../stockCount/CountPhotoIdentify";
+import "../stockCount/StockCount.css";
 
 export type LiveStockCountTarget = {
   materialId?: string;
@@ -16,7 +20,6 @@ export type LiveStockCountTarget = {
   description?: string;
   onHandQty?: number | null;
   uom?: string | null;
-  productClass?: string | null;
 };
 
 interface SilaLiveStockCountPanelProps {
@@ -37,7 +40,6 @@ type CountLine = {
   materialCode: string;
   materialName: string;
   uom: string;
-  productClass?: string | null;
   onHand: number;
   physical: string;
 };
@@ -58,7 +60,8 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
   const [resolving, setResolving] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [evidence, setEvidence] = useState<File[]>([]);
+  const [visionCountId, setVisionCountId] = useState<string | null>(null);
+  const [visionBusy, setVisionBusy] = useState(false);
 
   const resolveTarget = async (target: LiveStockCountTarget): Promise<CountLine> => {
     const term = target.materialCode.trim();
@@ -71,7 +74,6 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
     let materialName = target.description || term;
     let uom = (target.uom || "EA").trim() || "EA";
     let onHand = target.onHandQty;
-    let productClass: string | null = null;
 
     if (materialId == null || onHand == null) {
       const page = await searchMaterials(term);
@@ -88,14 +90,12 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
       uom = material.baseUnitOfMeasure || uom;
     }
 
-    productClass = target.productClass ?? null;
-    if ((onHand == null || productClass == null) && locationId) {
+    if (onHand == null && locationId) {
       const rows: SilaLiveInventoryRow[] = await searchLiveInventory(materialCode, locationId, 0);
       const row =
         (materialId ? rows.find((item) => item.materialId === materialId) : undefined) ?? rows[0];
-      onHand = onHand ?? row?.onHandQty ?? 0;
+      onHand = row?.onHandQty ?? 0;
       if (row?.baseUom) uom = row.baseUom;
-      productClass = row?.productClass ?? null;
     }
 
     const hand = onHand ?? 0;
@@ -105,7 +105,6 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
       materialCode,
       materialName,
       uom,
-      productClass,
       onHand: hand,
       physical: String(hand),
     };
@@ -113,6 +112,7 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setVisionCountId(null);
     const fromTargets = targets
       .map((item) => ({
         ...item,
@@ -128,17 +128,32 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
           : [];
 
     setLines([]);
-    setEvidence([]);
     setError(null);
-    if (list.length === 0) {
-      setError("Select materials in Material availability, or enter a material in Search inventory.");
-      return;
-    }
 
     let cancelled = false;
     setResolving(true);
     (async () => {
       try {
+        if (locationId) {
+          try {
+            const id = await createStockCount({
+              locationId,
+              countType: "ADHOC",
+              blindCount: false,
+              businessDate: new Date().toISOString().slice(0, 10),
+              notes: "Live stock count Vision AI identify",
+            });
+            if (!cancelled) setVisionCountId(id);
+          } catch {
+            // Vision remains optional if ADHOC count cannot start.
+          }
+        }
+
+        if (list.length === 0) {
+          if (!cancelled) setResolving(false);
+          return;
+        }
+
         const resolved: CountLine[] = [];
         for (const target of list) {
           resolved.push(await resolveTarget(target));
@@ -179,6 +194,30 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
     );
   };
 
+  const addPhotoCandidate = async (candidate: SilaStockCountPhotoCandidate) => {
+    setVisionBusy(true);
+    setError(null);
+    try {
+      const line = await resolveTarget({
+        materialId: candidate.materialId,
+        materialCode: candidate.materialCode,
+        description: candidate.materialName,
+        uom: candidate.baseUom,
+      });
+      setLines((current) => {
+        if (current.some((row) => row.materialId === line.materialId || row.materialCode === line.materialCode)) {
+          return current;
+        }
+        return [...current, line];
+      });
+      toastService.success(`Added ${candidate.materialCode} from Vision AI.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not add the recognised material.");
+    } finally {
+      setVisionBusy(false);
+    }
+  };
+
   const onPostAll = async () => {
     if (!locationId) {
       setError("Select a location before stock count.");
@@ -208,10 +247,6 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
             uom: row.line.uom,
             reason: `Live Inventory stock count at ${locationLabel}`,
           });
-          if (evidence.length > 0 && result.adjustmentId) {
-            const missed = await uploadEvidenceFiles("ADJUSTMENT", result.adjustmentId, evidence);
-            if (missed > 0) failed.push(`${result.materialCode}: ${missed} proof photo(s) not saved`);
-          }
           ok.push(
             `${result.materialCode}: ${formatQty(result.varianceQty)} → SAP ${result.movementType}`,
           );
@@ -271,64 +306,73 @@ const SilaLiveStockCountPanel: React.FC<SilaLiveStockCountPanelProps> = ({
 
         {resolving && <p className="liv-sc-sub">Resolving materials…</p>}
 
-        {!resolving && lines.length > 0 && (
-          <div className="liv-sc-batch">
-            {rows.map(({ line, variance }) => (
-              <div key={line.key} className="liv-sc-batch__row">
-                <div className="liv-sc-grid">
-                  <div>
-                    <span className="sila-label">Material</span>
-                    <strong className="liv-sc-value">{line.materialCode}</strong>
-                    {line.materialName && <p className="liv-sc-sub">{line.materialName}</p>}
-                  </div>
-                  <div>
-                    <span className="sila-label">Stock in hand</span>
-                    <strong className="liv-sc-value">{formatQty(line.onHand)}</strong>
-                    <p className="liv-sc-sub">{line.uom}</p>
-                  </div>
-                  <div>
-                    <span className="sila-label">Variance</span>
-                    <strong
-                      className={`liv-sc-value${
-                        variance != null && variance < 0 ? " liv-sc-value--neg" : variance != null && variance > 0 ? " liv-sc-value--pos" : ""
-                      }`}
-                    >
-                      {variance == null ? "—" : formatQty(variance)}
-                    </strong>
-                    <p className="liv-sc-sub">
-                      {variance == null
-                        ? "Enter physical count"
-                        : variance > 0
-                          ? "SAP 701 (surplus)"
-                          : variance < 0
-                            ? "SAP 702 (shortage)"
-                            : "No variance"}
-                    </p>
-                  </div>
-                </div>
-                <ShelfCountControl
-                  materialCode={line.materialCode}
-                  description={line.materialName}
-                  baseUom={line.uom}
-                  productClass={line.productClass}
-                  book={line.onHand}
-                  value={Number.isNaN(Number(line.physical)) || line.physical.trim() === "" ? 0 : Number(line.physical)}
-                  disabled={posting}
-                  onChange={(next) => setPhysical(line.key, String(next))}
-                />
-              </div>
-            ))}
+        {!resolving && visionCountId && (
+          <div className="sc-ai" data-testid="live-stock-count-vision">
+            <p className="sc-ai-title">Vision AI — add material</p>
+            <CountPhotoIdentify
+              stockCountId={visionCountId}
+              disabled={posting || visionBusy}
+              onConfirm={(candidate) => void addPhotoCandidate(candidate)}
+            />
           </div>
         )}
 
+        {!resolving && lines.length === 0 && !error && (
+          <p className="liv-sc-sub">Add materials with Vision AI, or open Stock Count from a searched / selected material.</p>
+        )}
+
         {!resolving && lines.length > 0 && (
-          <EvidencePicker
-            files={evidence}
-            onChange={setEvidence}
-            disabled={posting}
-            label="Evidence (photo of the shelf or item)"
-            hint="Take a photo or upload pictures as proof of the count (JPEG or PNG, max 8 MB each)."
-          />
+          <div className="liv-sc-batch">
+            {rows.map(({ line, variance }) => (
+              <div key={line.key} className="liv-sc-grid liv-sc-batch__row">
+                <div>
+                  <span className="sila-label">Material</span>
+                  <strong className="liv-sc-value">{line.materialCode}</strong>
+                  {line.materialName && <p className="liv-sc-sub">{line.materialName}</p>}
+                </div>
+                <div>
+                  <span className="sila-label">Stock in hand</span>
+                  <strong className="liv-sc-value">{formatQty(line.onHand)}</strong>
+                  <p className="liv-sc-sub">{line.uom}</p>
+                </div>
+                <label className="sila-field">
+                  <span className="sila-label">Physical stock count</span>
+                  <input
+                    className="sila-input"
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={line.physical}
+                    disabled={posting}
+                    onChange={(event) => setPhysical(line.key, event.target.value)}
+                  />
+                </label>
+                <div>
+                  <span className="sila-label">Variance</span>
+                  <strong
+                    className={`liv-sc-value${
+                      variance != null && variance < 0
+                        ? " liv-sc-value--neg"
+                        : variance != null && variance > 0
+                          ? " liv-sc-value--pos"
+                          : ""
+                    }`}
+                  >
+                    {variance == null ? "—" : formatQty(variance)}
+                  </strong>
+                  <p className="liv-sc-sub">
+                    {variance == null
+                      ? "Enter physical count"
+                      : variance > 0
+                        ? "SAP 701 (surplus)"
+                        : variance < 0
+                          ? "SAP 702 (shortage)"
+                          : "No variance"}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
 
         {error && <p className="liv-sc-error">{error}</p>}

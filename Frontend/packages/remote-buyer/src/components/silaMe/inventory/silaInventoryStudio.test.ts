@@ -39,13 +39,21 @@ assert.match(workspace, /SilaInventoryStudio/);
 assert.match(workspace, /silaInventoryStudio/);
 assert.match(workspace, /openLedgerDocument/);
 assert.match(workspace, /onOpenDocument=\{openLedgerDocument\}/);
+assert.match(workspace, /openProduct/);
+assert.match(workspace, /openLocation/);
+assert.match(workspace, /openCompany/);
 assert.match(workspace, /initialTransferId/);
 assert.match(workspace, /initialAdjustmentId/);
 assert.match(workspace, /initialGoodsIssueId/);
 
+assert.match(studio, /onOpenProduct/);
+assert.match(studio, /onOpenLocation/);
+
 const transactions = read("SilaInventoryTransactions.tsx");
 assert.match(transactions, /onOpenDocument/);
 assert.match(transactions, /canOpenDocument/);
-assert.match(transactions, /Open \$\{row\.referenceNumber/);
+assert.match(transactions, /SilaDocLink/);
+assert.match(transactions, /onOpenProduct/);
+assert.match(transactions, /referenceNumber/);
 
 console.log("silaInventoryStudio.test.ts: ok");
