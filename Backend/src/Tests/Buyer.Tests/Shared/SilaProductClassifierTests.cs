@@ -32,6 +32,23 @@ namespace Buyer.Tests.Shared
         }
 
         [Theory]
+        [InlineData("Water Dispenser 7l", "General", "0007", "0302", "GENERAL")]
+        [InlineData("Candles champagne 8h", "General", "0007", "0334", "GENERAL")]
+        [InlineData("Cream Charger 50'ss", "General", "0001", "0141", "GENERAL")]
+        [InlineData("Cocoa Butter 3kg", "Food", "0007", "0161", "FOOD")]
+        [InlineData("Bombay Sapphire 375 ml", "Beverage", "0002", "0203", "BEVERAGE")]
+        [InlineData("Water Dispenser 7l", null, "0007", "0302", "GENERAL")]
+        [InlineData("Candles champagne 8h", null, "0007", "0334", "GENERAL")]
+        [InlineData("Syrup Cinnamon Giffard 1L", null, "0007", "0220", "BEVERAGE")]
+        [InlineData("1800 Reposado", null, "0002", "0125", "BEVERAGE")]
+        [InlineData("Cheese Edam", null, "0007", "0133", "FOOD")]
+        public void Infer_TrustsTheItemMasterOverTheItemText(string description, string? category, string? type, string? group, string expected)
+        {
+            ItemBuyerMaster item = new ItemBuyerMaster { Description = description, ProductCategory = category, ProductType = type, MaterialGroup = group };
+            Assert.Equal(expected, SilaProductClassifier.Infer(item, null, null));
+        }
+
+        [Theory]
         [InlineData("food", "FOOD")]
         [InlineData(" Minibar ", "MINIBAR")]
         [InlineData("ALL", null)]

@@ -17,6 +17,7 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
     public class GetSilaLiveInventoryQueryHandler : IRequestHandler<GetSilaLiveInventoryQuery, List<SilaLiveInventoryRowDto>>
     {
         private const int MinimumSearchLength = 2;
+        private const int FilterWindow = 3000;
 
         private const int SEARCH_LENGTH = 100;
 
@@ -65,7 +66,7 @@ namespace Buyer.Application.Features.Queries.GetSilaLiveInventory
             bool filterHealth = hasLocation && health != null;
             bool filterInMemory = filterHealth || productClass != null;
             int fetchSkip = filterInMemory ? 0 : index;
-            int fetchTake = filterInMemory ? Math.Min(500, Math.Max(limit * 25, 100)) : limit;
+            int fetchTake = filterInMemory ? FilterWindow : limit;
 
             IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
             if (hasLocation)

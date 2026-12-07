@@ -50,13 +50,45 @@ namespace Buyer.Application.Features.Shared
             return !string.IsNullOrWhiteSpace(code) && SapTypeNames.TryGetValue(code.Trim(), out string? name) ? name : null;
         }
 
+        /// <summary>ERP product type code that the Item Master uses for beverages.</summary>
+        public const string BEVERAGE_PRODUCT_TYPE = "0002";
+
+        /// <summary>
+        /// Class from the Item Master's own classification: the explicit Product Category, else the ERP product type
+        /// and material group (01xx food, 02xx beverage, 03xx-06xx and 60xx general). Null when the master is silent.
+        /// </summary>
+        public static string? FromMaster(string? productCategory, string? productType, string? materialGroup)
+        {
+            string? explicitClass = Normalize(productCategory);
+            if (explicitClass != null) return explicitClass;
+
+            if (string.Equals(productType?.Trim(), BEVERAGE_PRODUCT_TYPE, StringComparison.OrdinalIgnoreCase)) return BEVERAGE;
+
+            string group = (materialGroup ?? string.Empty).Trim();
+            if (group.Length < 2) return null;
+            return group[..2] switch
+            {
+                "01" => FOOD,
+                "02" => BEVERAGE,
+                "03" or "04" or "05" or "06" or "60" => GENERAL,
+                _ => null
+            };
+        }
+
         public static string Infer(MaterialEntity material, string? storeCategory, string? locationName)
         {
+            string? explicitClass = Normalize(material.ProductCategory);
+            if (explicitClass != null) return explicitClass;
+
             string text = string.Join(' ', new[] { material.ProductCategory, material.MaterialGroup, material.ProductType, material.Description, material.ValuationClass }
                 .Where(x => !string.IsNullOrWhiteSpace(x)));
 
             if (TobaccoPattern.IsMatch(text)) return TOBACCO;
             if (MinibarPattern.IsMatch(text)) return MINIBAR;
+
+            string? fromMaster = FromMaster(null, material.ProductType, material.MaterialGroup);
+            if (fromMaster != null) return fromMaster;
+
             if (BeveragePattern.IsMatch(text)) return BEVERAGE;
             if (FoodPattern.IsMatch(text)) return FOOD;
 
