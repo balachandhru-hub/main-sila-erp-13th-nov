@@ -792,6 +792,63 @@ namespace Buyer.Infrastructure.Migrations
 
             modelBuilder.Entity("Buyer.Domain.Entities.BuyerProperty", b =>
                 {
+                    b.Property<Guid?>("PlantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("plant_id");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("country");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("LocationCategory")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("location_category");
+
+                    b.Property<string>("BusinessUnit")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("business_unit");
+
+                    b.Property<Guid?>("ManagerUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("manager_user_id");
+
+                    b.Property<string>("ManagerUserType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("manager_user_type");
+
+                    b.Property<Guid?>("ContactUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("contact_user_id");
+
+                    b.Property<string>("ContactUserType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("contact_user_type");
+
+                    b.Property<string>("FieldOrigins")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("field_origins");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier")
@@ -1032,6 +1089,189 @@ namespace Buyer.Infrastructure.Migrations
                         .HasDatabaseName("ix_catalog_material_mapping_buyer_id_catalog_id");
 
                     b.ToTable("catalog_material_mapping", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaPlant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("CompanyCodeId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("company_code_id");
+
+                    b.Property<string>("PlantCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("plant_code");
+
+                    b.Property<string>("PlantName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("plant_name");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("country");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("ExternalPlantCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("external_plant_code");
+
+                    b.Property<string>("IntegrationSource")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("integration_source");
+
+                    b.Property<DateTime?>("EffectiveFrom")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_to");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_plant");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_plant_is_active");
+
+                    b.HasIndex("BuyerId", "PlantCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_plant_buyer_id_plant_code");
+
+                    b.HasIndex("CompanyCodeId")
+                        .HasDatabaseName("ix_sila_plant_company_code_id");
+
+                    b.ToTable("sila_plant", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaLocationLookup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("ConfigJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("config_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_location_lookup");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_location_lookup_is_active");
+
+                    b.HasIndex("BuyerId", "Kind", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_location_lookup_buyer_id_kind_code");
+
+                    b.ToTable("sila_location_lookup", "buyersystem");
                 });
 
             modelBuilder.Entity("Buyer.Domain.Entities.CompanyCodeMaster", b =>
@@ -2667,6 +2907,39 @@ namespace Buyer.Infrastructure.Migrations
 
             modelBuilder.Entity("Buyer.Domain.Entities.InventoryLocation", b =>
                 {
+                    b.Property<string>("LocationTypeCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("location_type_code");
+
+                    b.Property<Guid?>("ManagerUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("manager_user_id");
+
+                    b.Property<string>("ManagerUserType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("manager_user_type");
+
+                    b.Property<Guid?>("ContactUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("contact_user_id");
+
+                    b.Property<string>("ContactUserType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("contact_user_type");
+
+                    b.Property<string>("PhysicalAddress")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("physical_address");
+
+                    b.Property<string>("FieldOrigins")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("field_origins");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier")
@@ -2762,6 +3035,118 @@ namespace Buyer.Infrastructure.Migrations
                     b.Property<Guid>("UpdatedBy")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("updated_by");
+
+                    b.Property<string>("ShortName")
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("short_name");
+
+                    b.Property<string>("LocationCategory")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("location_category");
+
+                    b.Property<string>("BusinessUnit")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("business_unit");
+
+                    b.Property<string>("LocationManager")
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("location_manager");
+
+                    b.Property<string>("ContactPerson")
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("contact_person");
+
+                    b.Property<string>("ContactDetails")
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("contact_details");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("address");
+
+                    b.Property<string>("TimeZone")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<string>("OperatingCalendar")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("operating_calendar");
+
+                    b.Property<string>("OpeningTime")
+                        .HasColumnType("nvarchar(5)")
+                        .HasColumnName("opening_time");
+
+                    b.Property<string>("ClosingTime")
+                        .HasColumnType("nvarchar(5)")
+                        .HasColumnName("closing_time");
+
+                    b.Property<DateTime?>("EffectiveFrom")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool?>("ReceivingEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("receiving_enabled");
+
+                    b.Property<bool?>("ProcurementEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("procurement_enabled");
+
+                    b.Property<bool?>("GoodsIssueEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("goods_issue_enabled");
+
+                    b.Property<bool?>("RecipeEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("recipe_enabled");
+
+                    b.Property<bool?>("MenuEngineeringEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("menu_engineering_enabled");
+
+                    b.Property<bool?>("ProductionEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("production_enabled");
+
+                    b.Property<bool?>("PosEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("pos_enabled");
+
+                    b.Property<bool?>("WasteManagementEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("waste_management_enabled");
+
+                    b.Property<bool?>("AiIntelligenceEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("ai_intelligence_enabled");
+
+                    b.Property<string>("PurchasingOrganization")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("purchasing_organization");
+
+                    b.Property<string>("PurchasingGroup")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("purchasing_group");
+
+                    b.Property<string>("Department")
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("department");
+
+                    b.Property<string>("ControllingArea")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("controlling_area");
+
+                    b.Property<string>("ValuationArea")
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("valuation_area");
+
+                    b.Property<string>("DefaultCurrency")
+                        .HasColumnType("nvarchar(3)")
+                        .HasColumnName("default_currency");
 
                     b.HasKey("Id")
                         .HasName("pk_inventory_location");
@@ -3570,6 +3955,22 @@ namespace Buyer.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("order_unit_of_measure");
+
+                    b.Property<string>("ProductCategory")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_category");
+
+                    b.Property<string>("MaterialGroupDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("material_group_description");
+
+                    b.Property<string>("ProductTypeDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_type_description");
+
+                    b.Property<string>("ProductCategoryDescription")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("product_category_description");
 
                     b.Property<string>("ProductType")
                         .IsRequired()
@@ -4731,6 +5132,21 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("int")
                         .HasColumnName("recipe_version");
 
+                    b.Property<string>("TransactionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("transaction_type");
+
+                    b.Property<string>("OriginalTransactionId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("original_transaction_id");
+
+                    b.Property<int?>("OriginalLineId")
+                        .HasColumnType("int")
+                        .HasColumnName("original_line_id");
+
                     b.Property<string>("SourceTransactionId")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)")
@@ -4766,6 +5182,9 @@ namespace Buyer.Infrastructure.Migrations
 
                     b.HasIndex("BuyerId", "Status")
                         .HasDatabaseName("ix_pos_sales_transaction_buyer_id_status");
+
+                    b.HasIndex("BuyerId", "OriginalTransactionId")
+                        .HasDatabaseName("ix_pos_sales_transaction_buyer_id_original_transaction_id");
 
                     b.HasIndex("BuyerId", "SourceTransactionId", "LineNumber")
                         .IsUnique()
@@ -6767,6 +7186,15 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("category_id");
 
+                    b.Property<int?>("CookTimeMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("cook_time_minutes");
+
+                    b.Property<decimal?>("CookingLossPercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)")
+                        .HasColumnName("cooking_loss_percent");
+
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("created_by");
@@ -6843,10 +7271,28 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("pos_item");
 
+                    b.Property<string>("PreparationSteps")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("preparation_steps");
+
+                    b.Property<int?>("PrepTimeMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("prep_time_minutes");
+
+                    b.Property<string>("ProductClass")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("product_class");
+
                     b.Property<string>("RecipeCode")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)")
                         .HasColumnName("recipe_code");
+
+                    b.Property<string>("RecipeFormat")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("recipe_format");
 
                     b.Property<string>("SellingUom")
                         .IsRequired()
@@ -6868,6 +7314,11 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Subcategory")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("subcategory");
+
                     b.Property<Guid?>("SubmittedBy")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("submitted_by");
@@ -6881,6 +7332,11 @@ namespace Buyer.Infrastructure.Migrations
                         .HasColumnType("decimal(18,4)")
                         .HasColumnName("total_cost");
 
+                    b.Property<decimal?>("TrimLossPercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)")
+                        .HasColumnName("trim_loss_percent");
+
                     b.Property<Guid>("UpdatedBy")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("updated_by");
@@ -6888,6 +7344,11 @@ namespace Buyer.Infrastructure.Migrations
                     b.Property<int>("Version")
                         .HasColumnType("int")
                         .HasColumnName("version");
+
+                    b.Property<decimal?>("WasteFactorPercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)")
+                        .HasColumnName("waste_factor_percent");
 
                     b.HasKey("Id")
                         .HasName("pk_recipe");
@@ -6897,6 +7358,9 @@ namespace Buyer.Infrastructure.Migrations
 
                     b.HasIndex("BuyerId", "PosCode")
                         .HasDatabaseName("ix_recipe_buyer_id_pos_code");
+
+                    b.HasIndex("BuyerId", "ProductClass")
+                        .HasDatabaseName("IX_recipe_buyer_id_product_class");
 
                     b.HasIndex("BuyerId", "RecipeCode")
                         .IsUnique()
@@ -6945,6 +7409,11 @@ namespace Buyer.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("name");
+
+                    b.Property<string>("ProductClass")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("product_class");
 
                     b.Property<Guid>("UpdatedBy")
                         .HasColumnType("uniqueidentifier")
@@ -7545,6 +8014,581 @@ namespace Buyer.Infrastructure.Migrations
                         .HasDatabaseName("ix_sila_ocr_configuration_is_active");
 
                     b.ToTable("sila_ocr_configuration", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryAiConfiguration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowExternalAi")
+                        .HasColumnType("bit")
+                        .HasColumnName("allow_external_ai");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<bool>("ClaudeEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("claude_enabled");
+
+                    b.Property<string>("ClaudeModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("claude_model");
+
+                    b.Property<string>("CostingConfigJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("costing_config_json");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("DailyRequestLimit")
+                        .HasColumnType("int")
+                        .HasColumnName("daily_request_limit");
+
+                    b.Property<int>("DailyTokenBudget")
+                        .HasColumnType("int")
+                        .HasColumnName("daily_token_budget");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<string>("FallbackPolicy")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("fallback_policy");
+
+                    b.Property<string>("FeatureFlagsJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("feature_flags_json");
+
+                    b.Property<bool>("GeminiEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("gemini_enabled");
+
+                    b.Property<string>("GeminiModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("gemini_model");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LastTestMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("last_test_message");
+
+                    b.Property<string>("LastTestProvider")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("last_test_provider");
+
+                    b.Property<string>("LastTestStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("last_test_status");
+
+                    b.Property<DateTime?>("LastTestedOn")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("last_tested_on");
+
+                    b.Property<bool>("LocalEnabled")
+                        .HasColumnType("bit")
+                        .HasColumnName("local_enabled");
+
+                    b.Property<string>("LocalEndpoint")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("local_endpoint");
+
+                    b.Property<string>("LocalModel")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("local_model");
+
+                    b.Property<int>("MaxOutputTokens")
+                        .HasColumnType("int")
+                        .HasColumnName("max_output_tokens");
+
+                    b.Property<string>("MaterialConfigJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("material_config_json");
+
+                    b.Property<decimal>("MonthlyCostBudgetUsd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("monthly_cost_budget_usd");
+
+                    b.Property<int>("MonthlyRequestLimit")
+                        .HasColumnType("int")
+                        .HasColumnName("monthly_request_limit");
+
+                    b.Property<string>("OperatingMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("operating_mode");
+
+                    b.Property<string>("ProtectedClaudeApiKey")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)")
+                        .HasColumnName("protected_claude_api_key");
+
+                    b.Property<string>("ProtectedGeminiApiKey")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)")
+                        .HasColumnName("protected_gemini_api_key");
+
+                    b.Property<int>("RequestTimeoutSeconds")
+                        .HasColumnType("int")
+                        .HasColumnName("request_timeout_seconds");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("int")
+                        .HasColumnName("retry_count");
+
+                    b.Property<string>("TaskRoutingJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("task_routing_json");
+
+                    b.Property<decimal>("Temperature")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("decimal(6,2)")
+                        .HasColumnName("temperature");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_ai_configuration");
+
+                    b.HasIndex("BuyerId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_ai_configuration_buyer_id");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_ai_configuration_is_active");
+
+                    b.ToTable("sila_culinary_ai_configuration", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryAiUsageLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<Guid?>("DraftId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("draft_id");
+
+                    b.Property<string>("DraftReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("draft_reference");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("error_code");
+
+                    b.Property<decimal>("EstimatedCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)")
+                        .HasColumnName("estimated_cost_usd");
+
+                    b.Property<string>("Feature")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("feature");
+
+                    b.Property<string>("GenerationReference")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("generation_reference");
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("int")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<int>("LatencyMs")
+                        .HasColumnType("int")
+                        .HasColumnName("latency_ms");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("model");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("int")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("SanitizedError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("sanitized_error");
+
+                    b.Property<bool>("Success")
+                        .HasColumnType("bit")
+                        .HasColumnName("success");
+
+                    b.Property<int>("TotalTokens")
+                        .HasColumnType("int")
+                        .HasColumnName("total_tokens");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<bool>("UsedFallback")
+                        .HasColumnType("bit")
+                        .HasColumnName("used_fallback");
+
+                    b.Property<int>("ValidationRetries")
+                        .HasColumnType("int")
+                        .HasColumnName("validation_retries");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_ai_usage_log");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_ai_usage_log_is_active");
+
+                    b.HasIndex("BuyerId", "DateCreated")
+                        .HasDatabaseName("ix_sila_culinary_ai_usage_log_buyer_id_date_created");
+
+                    b.ToTable("sila_culinary_ai_usage_log", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("BaseServings")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("base_servings");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("ConversationJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("conversation_json");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("created_by_name");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<string>("DraftReference")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("draft_reference");
+
+                    b.Property<decimal>("EstimatedCostUsd")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)")
+                        .HasColumnName("estimated_cost_usd");
+
+                    b.Property<string>("GenerationMode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("generation_mode");
+
+                    b.Property<string>("GenerationReference")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("generation_reference");
+
+                    b.Property<int>("IngredientCount")
+                        .HasColumnType("int")
+                        .HasColumnName("ingredient_count");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("KitchenName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("kitchen_name");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("model");
+
+                    b.Property<Guid?>("OutletId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("outlet_id");
+
+                    b.Property<string>("OutletName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("outlet_name");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("payload_json");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("property_id");
+
+                    b.Property<string>("PropertyName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("property_name");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("RecipeName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("recipe_name");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("revision_number");
+
+                    b.Property<string>("SourceDocumentName")
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)")
+                        .HasColumnName("source_document_name");
+
+                    b.Property<Guid?>("SourceRecipeId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("source_recipe_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("status");
+
+                    b.Property<long>("TotalInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_input_tokens");
+
+                    b.Property<long>("TotalOutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_output_tokens");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("ValidationStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("validation_status");
+
+                    b.Property<string>("ValidationWarningsJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("validation_warnings_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_recipe_draft");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_recipe_draft_is_active");
+
+                    b.HasIndex("BuyerId", "DraftReference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_recipe_draft_buyer_id_draft_reference");
+
+                    b.HasIndex("BuyerId", "Status")
+                        .HasDatabaseName("ix_sila_culinary_recipe_draft_buyer_id_status");
+
+                    b.ToTable("sila_culinary_recipe_draft", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("ChangeSummary")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("change_summary");
+
+                    b.Property<string>("ChangeType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("change_type");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("draft_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("model");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("payload_json");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("provider");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("revision_number");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_recipe_revision");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_recipe_revision_is_active");
+
+                    b.HasIndex("DraftId", "RevisionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_recipe_revision_draft_id_revision_number");
+
+                    b.ToTable("sila_culinary_recipe_revision", "buyersystem");
                 });
 
             modelBuilder.Entity("Buyer.Domain.Entities.SilaSupplier", b =>
@@ -9648,6 +10692,30 @@ namespace Buyer.Infrastructure.Migrations
                     b.Navigation("BuyerBusinessProfile");
                 });
 
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaPlant", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_plant_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaLocationLookup", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_location_lookup_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
             modelBuilder.Entity("Buyer.Domain.Entities.CompanyCodeMaster", b =>
                 {
                     b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
@@ -10532,6 +11600,1008 @@ namespace Buyer.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_sila_ocr_configuration_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryAiConfiguration", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_ai_configuration_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AlternateUom")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("alternate_uom");
+
+                    b.Property<string>("ApprovalTrailJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("approval_trail_json");
+
+                    b.Property<DateTime?>("ApprovedOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("approved_on_utc");
+
+                    b.Property<int?>("ApprovedRevisionNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("approved_revision_number");
+
+                    b.Property<string>("AttachmentsJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("attachments_json");
+
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("barcode");
+
+                    b.Property<string>("BaseUom")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("base_uom");
+
+                    b.Property<bool>("BatchManaged")
+                        .HasColumnType("bit")
+                        .HasColumnName("batch_managed");
+
+                    b.Property<string>("Brand")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("brand");
+
+                    b.Property<string>("BusinessJustification")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("business_justification");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("CompanyCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("company_code");
+
+                    b.Property<decimal?>("ConversionDenominator")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("conversion_denominator");
+
+                    b.Property<decimal?>("ConversionNumerator")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("conversion_numerator");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("CountryOfOrigin")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("country_of_origin");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DataOrigin")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("data_origin");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<string>("DecisionComment")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("decision_comment");
+
+                    b.Property<string>("DietaryClassification")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("dietary_classification");
+
+                    b.Property<string>("DuplicateCheckJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("duplicate_check_json");
+
+                    b.Property<string>("ExecutionReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("execution_reference");
+
+                    b.Property<string>("ExecutionStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("execution_status");
+
+                    b.Property<string>("FoodSafetyRequirements")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("food_safety_requirements");
+
+                    b.Property<decimal?>("GrossWeight")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("gross_weight");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("IngredientCategory")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("ingredient_category");
+
+                    b.Property<string>("IngredientForm")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("ingredient_form");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("LongDescription")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("long_description");
+
+                    b.Property<string>("Manufacturer")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("manufacturer");
+
+                    b.Property<DateTime?>("MaterialAvailableOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("material_available_on_utc");
+
+                    b.Property<string>("MaterialGroup")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("material_group");
+
+                    b.Property<string>("MaterialType")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("material_type");
+
+                    b.Property<decimal?>("NetWeight")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("net_weight");
+
+                    b.Property<decimal?>("PackSize")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("pack_size");
+
+                    b.Property<string>("PlantCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("plant_code");
+
+                    b.Property<string>("PotentialAllergens")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("potential_allergens");
+
+                    b.Property<string>("ProductHierarchy")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("product_hierarchy");
+
+                    b.Property<string>("ProductSpecification")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("product_specification");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("property_id");
+
+                    b.Property<string>("PropertyName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("property_name");
+
+                    b.Property<string>("ProposedDescription")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("proposed_description");
+
+                    b.Property<string>("PurchasingGroup")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("purchasing_group");
+
+                    b.Property<string>("PurchasingOrganization")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("purchasing_organization");
+
+                    b.Property<string>("PurchasingUom")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("purchasing_uom");
+
+                    b.Property<string>("QualitySpecifications")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("quality_specifications");
+
+                    b.Property<string>("RequestReference")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("request_reference");
+
+                    b.Property<string>("RequestType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("request_type");
+
+                    b.Property<string>("RequestedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("requested_by_name");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<DateTime?>("RequiredDateUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("required_date_utc");
+
+                    b.Property<decimal?>("RequiredQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("required_quantity");
+
+                    b.Property<string>("ResultingMaterialCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("resulting_material_code");
+
+                    b.Property<Guid?>("ResultingMaterialId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("resulting_material_id");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int")
+                        .HasColumnName("revision_number");
+
+                    b.Property<int?>("ShelfLifeDays")
+                        .HasColumnType("int")
+                        .HasColumnName("shelf_life_days");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("StorageLocation")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("storage_location");
+
+                    b.Property<string>("StorageRequirements")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("storage_requirements");
+
+                    b.Property<DateTime?>("SubmittedOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("submitted_on_utc");
+
+                    b.Property<string>("SuggestedSupplier")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("suggested_supplier");
+
+                    b.Property<string>("TargetMaterialCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("target_material_code");
+
+                    b.Property<Guid?>("TargetMaterialId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("target_material_id");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.Property<decimal?>("Volume")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("volume");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_material_request");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_material_request_is_active");
+
+                    b.HasIndex("BuyerId", "RequestReference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_material_request_buyer_id_request_reference");
+
+                    b.HasIndex("BuyerId", "Status")
+                        .HasDatabaseName("ix_sila_culinary_material_request_buyer_id_status");
+
+                    b.ToTable("sila_culinary_material_request", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequestLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<bool>("ChefConfirmed")
+                        .HasColumnType("bit")
+                        .HasColumnName("chef_confirmed");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("draft_id");
+
+                    b.Property<string>("IngredientDescription")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)")
+                        .HasColumnName("ingredient_description");
+
+                    b.Property<string>("IngredientTempRef")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)")
+                        .HasColumnName("ingredient_temp_ref");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("MaterialRequestId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("material_request_id");
+
+                    b.Property<string>("RecipeUom")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("recipe_uom");
+
+                    b.Property<bool>("Reconnected")
+                        .HasColumnType("bit")
+                        .HasColumnName("reconnected");
+
+                    b.Property<DateTime?>("ReconnectedOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("reconnected_on_utc");
+
+                    b.Property<decimal>("RequiredQuantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("required_quantity");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_material_request_link");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_material_request_link_is_active");
+
+                    b.HasIndex("MaterialRequestId");
+
+                    b.HasIndex("BuyerId", "MaterialRequestId", "DraftId", "IngredientTempRef")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_material_request_link_buyer_id_material_request_id_draft_id_ingredient_temp_ref");
+
+                    b.ToTable("sila_culinary_material_request_link", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequestHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("comment");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("MaterialRequestId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("material_request_id");
+
+                    b.Property<string>("NewStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("new_status");
+
+                    b.Property<string>("PreviousStatus")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("previous_status");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_material_request_history");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_material_request_history_is_active");
+
+                    b.HasIndex("MaterialRequestId");
+
+                    b.HasIndex("BuyerId", "MaterialRequestId")
+                        .HasDatabaseName("ix_sila_culinary_material_request_history_buyer_id_material_request_id");
+
+                    b.ToTable("sila_culinary_material_request_history", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryCostingSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AdditionalDirectCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("additional_direct_cost");
+
+                    b.Property<string>("AdditionalCostsJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("additional_costs_json");
+
+                    b.Property<decimal>("AllocatedOverheadCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("allocated_overhead_cost");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("approval_status");
+
+                    b.Property<string>("AssumptionsJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("assumptions_json");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<decimal?>("ContributionAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("contribution_amount");
+
+                    b.Property<string>("CostCompleteness")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("cost_completeness");
+
+                    b.Property<string>("CostingBasis")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("costing_basis");
+
+                    b.Property<string>("CostingReference")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("costing_reference");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CreatedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("created_by_name");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<Guid?>("DraftId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("draft_id");
+
+                    b.Property<int?>("DraftRevision")
+                        .HasColumnType("int")
+                        .HasColumnName("draft_revision");
+
+                    b.Property<decimal?>("EstimatedRevenue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("estimated_revenue");
+
+                    b.Property<decimal?>("FoodCostPercent")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)")
+                        .HasColumnName("food_cost_percent");
+
+                    b.Property<decimal>("IngredientCostPerPortion")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("ingredient_cost_per_portion");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsApprovedSnapshot")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_approved_snapshot");
+
+                    b.Property<bool>("IsBaseline")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_baseline");
+
+                    b.Property<string>("LinesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("lines_json");
+
+                    b.Property<int>("MissingPriceCount")
+                        .HasColumnType("int")
+                        .HasColumnName("missing_price_count");
+
+                    b.Property<Guid?>("ProductionRecipeId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("production_recipe_id");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("property_id");
+
+                    b.Property<int?>("RecipeVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("recipe_version");
+
+                    b.Property<decimal?>("RecommendedSellingPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("recommended_selling_price");
+
+                    b.Property<string>("ScenarioName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)")
+                        .HasColumnName("scenario_name");
+
+                    b.Property<decimal?>("SellingPricePerPortion")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("selling_price_per_portion");
+
+                    b.Property<decimal>("Servings")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("servings");
+
+                    b.Property<decimal>("SubRecipeCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("sub_recipe_cost");
+
+                    b.Property<decimal?>("TargetFoodCostPercent")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)")
+                        .HasColumnName("target_food_cost_percent");
+
+                    b.Property<string>("TaxBasis")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("tax_basis");
+
+                    b.Property<decimal>("TotalCostPerPortion")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("total_cost_per_portion");
+
+                    b.Property<decimal>("TotalIngredientCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("total_ingredient_cost");
+
+                    b.Property<decimal>("TotalRecipeCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)")
+                        .HasColumnName("total_recipe_cost");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_costing_snapshot");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_costing_snapshot_is_active");
+
+                    b.HasIndex("BuyerId", "CostingReference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_costing_snapshot_buyer_id_costing_reference");
+
+                    b.HasIndex("BuyerId", "DraftId")
+                        .HasDatabaseName("ix_sila_culinary_costing_snapshot_buyer_id_draft_id");
+
+                    b.ToTable("sila_culinary_costing_snapshot", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeLifecycle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovalComment")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("approval_comment");
+
+                    b.Property<string>("ApprovedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("approved_by_name");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<int>("ApprovedDraftRevision")
+                        .HasColumnType("int")
+                        .HasColumnName("approved_draft_revision");
+
+                    b.Property<DateTime?>("ApprovedOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("approved_on_utc");
+
+                    b.Property<Guid>("BuyerId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("buyer_id");
+
+                    b.Property<string>("ChangeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("change_reason");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<Guid?>("CostingSnapshotId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("costing_snapshot_id");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("DateCreated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_created");
+
+                    b.Property<DateTime>("DateUpdated")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("date_updated");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("draft_id");
+
+                    b.Property<DateTime?>("EffectiveDateUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("effective_date_utc");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<bool>("ImageAssigned")
+                        .HasColumnType("bit")
+                        .HasColumnName("image_assigned");
+
+                    b.Property<string>("ImageOrigin")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("image_origin");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LifecycleStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("lifecycle_status");
+
+                    b.Property<string>("ProductionRecipeCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasColumnName("production_recipe_code");
+
+                    b.Property<Guid?>("ProductionRecipeId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("production_recipe_id");
+
+                    b.Property<int?>("ProductionRecipeVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("production_recipe_version");
+
+                    b.Property<DateTime?>("PublishedOnUtc")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("published_on_utc");
+
+                    b.Property<string>("ReadinessSummaryJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("readiness_summary_json");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<string>("SubRecipeDependenciesJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("sub_recipe_dependencies_json");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sila_culinary_recipe_lifecycle");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_sila_culinary_recipe_lifecycle_is_active");
+
+                    b.HasIndex("BuyerId", "DraftId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sila_culinary_recipe_lifecycle_buyer_id_draft_id");
+
+                    b.HasIndex("BuyerId", "ProductionRecipeId")
+                        .HasDatabaseName("ix_sila_culinary_recipe_lifecycle_buyer_id_production_recipe_id");
+
+                    b.ToTable("sila_culinary_recipe_lifecycle", "buyersystem");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryAiUsageLog", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_ai_usage_log_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeDraft", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_recipe_draft_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeRevision", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.SilaCulinaryRecipeDraft", "Draft")
+                        .WithMany()
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_recipe_revision_sila_culinary_recipe_draft_draft_id");
+
+                    b.Navigation("Draft");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequest", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_material_request_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequestLink", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_material_request_link_buyer_business_profile_buyer_id");
+
+                    b.HasOne("Buyer.Domain.Entities.SilaCulinaryMaterialRequest", "MaterialRequest")
+                        .WithMany()
+                        .HasForeignKey("MaterialRequestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_material_request_link_sila_culinary_material_request_material_request_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                    b.Navigation("MaterialRequest");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryMaterialRequestHistory", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_material_request_history_buyer_business_profile_buyer_id");
+
+                    b.HasOne("Buyer.Domain.Entities.SilaCulinaryMaterialRequest", "MaterialRequest")
+                        .WithMany()
+                        .HasForeignKey("MaterialRequestId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_material_request_history_sila_culinary_material_request_material_request_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                    b.Navigation("MaterialRequest");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryCostingSnapshot", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_costing_snapshot_buyer_business_profile_buyer_id");
+
+                    b.Navigation("BuyerBusinessProfile");
+                });
+
+            modelBuilder.Entity("Buyer.Domain.Entities.SilaCulinaryRecipeLifecycle", b =>
+                {
+                    b.HasOne("Buyer.Domain.Entities.BuyerBusinessProfile", "BuyerBusinessProfile")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sila_culinary_recipe_lifecycle_buyer_business_profile_buyer_id");
 
                     b.Navigation("BuyerBusinessProfile");
                 });

@@ -18,9 +18,12 @@ export const loadSilaMePermissionCodes = async (): Promise<string[]> => {
  */
 export const loadSilaMePermissions = async (role: SilaMeRole): Promise<SilaMePermissions> => {
   const fallback = silaMePermissions(role);
-  try {
-    return silaMePermissionsFromCodes(await loadSilaMePermissionCodes(), fallback);
-  } catch {
-    return fallback;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return silaMePermissionsFromCodes(await loadSilaMePermissionCodes(), fallback);
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+    }
   }
+  return fallback;
 };

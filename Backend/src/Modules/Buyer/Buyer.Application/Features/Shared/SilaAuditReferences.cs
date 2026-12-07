@@ -51,6 +51,35 @@ namespace Buyer.Application.Features.Shared
                 case Common.SILA_REF_RECIPE:
                     return await repository.Recipe.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
                         .ToDictionaryAsync(x => x.Id, x => x.RecipeCode, cancellationToken);
+                case Common.SILA_REF_CULINARY_RECIPE_DRAFT:
+                    return await repository.SilaCulinaryRecipeDraft.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.DraftReference, cancellationToken);
+                case Common.SILA_REF_CULINARY_MATERIAL_MAP:
+                    return await repository.SilaCulinaryRecipeDraft.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.DraftReference, cancellationToken);
+                case Common.SILA_REF_CULINARY_MATERIAL_ALIAS:
+                    return await repository.SilaCulinaryMaterialAlias.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => $"{x.AliasText} -> {x.MaterialCode}", cancellationToken);
+                case Common.SILA_REF_CULINARY_MATERIAL_INDEX:
+                    return ids.ToDictionary(id => id, _ => "MAT-INDEX");
+                case Common.SILA_REF_CULINARY_MATERIAL_REQUEST:
+                    return await repository.SilaCulinaryMaterialRequest.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.RequestReference, cancellationToken);
+                case Common.SILA_REF_CULINARY_COSTING:
+                    return await repository.SilaCulinaryCostingSnapshot.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.CostingReference, cancellationToken);
+                case Common.SILA_REF_CULINARY_RECIPE_LIFECYCLE:
+                    return await repository.SilaCulinaryRecipeLifecycle.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.ProductionRecipeCode ?? $"DRAFT-{x.ApprovedDraftRevision}", cancellationToken);
+                case Common.SILA_REF_CULINARY_EVENT:
+                    return await repository.SilaCulinaryEvent.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.EventCode, cancellationToken);
+                case Common.SILA_REF_CULINARY_MENU:
+                    return await repository.SilaCulinaryMenu.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.MenuCode, cancellationToken);
+                case Common.SILA_REF_CULINARY_EVENT_TEMPLATE:
+                    return await repository.SilaCulinaryEventTemplate.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
+                        .ToDictionaryAsync(x => x.Id, x => x.TemplateCode, cancellationToken);
                 case Common.SILA_REF_GRN:
                     return await repository.GoodsReceipt.FindByCondition(x => x.BuyerId == buyerId && ids.Contains(x.Id))
                         .ToDictionaryAsync(x => x.Id, x => x.GrnNumber, cancellationToken);

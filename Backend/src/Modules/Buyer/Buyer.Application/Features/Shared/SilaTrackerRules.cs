@@ -17,6 +17,7 @@ namespace Buyer.Application.Features.Shared
         public const string SOURCE_PO = "PO";
         public const string SOURCE_RUN = "RUN";
         public const string SOURCE_LEDGER = "LEDGER";
+        public const string SOURCE_TRANSFER = "TRANSFER";
 
         public const string NOT_STARTED = "NOT_STARTED";
         public const string PROCESSING = "PROCESSING";
@@ -83,7 +84,7 @@ namespace Buyer.Application.Features.Shared
             }
 
             source = key[..split].Trim().ToUpperInvariant();
-            return source is SOURCE_ERP or SOURCE_POS or SOURCE_PO or SOURCE_RUN or SOURCE_LEDGER;
+            return source is SOURCE_ERP or SOURCE_POS or SOURCE_PO or SOURCE_RUN or SOURCE_LEDGER or SOURCE_TRANSFER;
         }
 
         public static bool ErpAlreadyAccepted(InventoryErpPosting posting)
@@ -140,6 +141,12 @@ namespace Buyer.Application.Features.Shared
 
             bool waiting = status == Common.SILA_POSTING_PENDING;
             return Finish(receive, erp, local, attempts > 0 && waiting, waiting);
+        }
+
+        /// <summary>A transfer that has not been dispatched: nothing has moved and nothing is queued for the ERP.</summary>
+        public static Stages OfOpenTransfer()
+        {
+            return Finish(SUCCESS, NOT_STARTED, NOT_STARTED, false, true);
         }
 
         /// <summary>
@@ -346,6 +353,26 @@ namespace Buyer.Application.Features.Shared
                 or Common.SILA_INVOICE_READY
                 or Common.SILA_INVOICE_GET_PO_FAILED
                 or Common.SILA_INVOICE_VALIDATION_FAILED);
+        }
+
+        /// <summary>
+        /// Stock counts and adjustments are named by what the ledger did to stock. The Z01/Z02 code alone is not used:
+        /// Z01 is consumption on the goods-issue and waste APIs, so it cannot tell a surplus from a shortage.
+        /// </summary>
+        public static string TransactionTypeOfLedger(string referenceType, string direction, string fallback)
+        {
+            bool increase = direction == Common.SILA_DIRECTION_IN;
+            if (referenceType == Common.SILA_REF_STOCK_COUNT)
+            {
+                return increase ? "PHYSICAL_COUNT_SURPLUS" : "PHYSICAL_COUNT_SHORTAGE";
+            }
+
+            if (referenceType == Common.SILA_REF_ADJUSTMENT)
+            {
+                return increase ? "POSITIVE_STOCK_ADJUSTMENT" : "NEGATIVE_STOCK_ADJUSTMENT";
+            }
+
+            return fallback;
         }
 
         public static string TransactionTypeOfPosting(string referenceType, string movementType)

@@ -5,5 +5,8 @@ namespace Buyer.Domain.Dtos
     {
         public List<SilaTransferLineQuantityDto> Items { get; set; } = new();
         public string? Comment { get; set; }
+
+        /// <summary>Receive: the name of the person who took the stock over at the destination.</summary>
+        public string? ReceivingPersonName { get; set; }
     }
 }

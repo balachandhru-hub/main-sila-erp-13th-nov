@@ -1,0 +1,133 @@
+.evp {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px dashed #bcd0f2;
+  border-radius: 0.9rem;
+  background: #f7faff;
+}
+
+.evp--gallery {
+  margin-top: 1rem;
+}
+
+.evp__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.evp__label {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #0f172a;
+}
+
+.evp__actions {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+.evp__btn,
+.evp__save {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid #c7d7f3;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d4ed8;
+  font-weight: 600;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.evp__save {
+  justify-self: start;
+  background: #1d4ed8;
+  color: #fff;
+  border-color: #1d4ed8;
+}
+
+.evp__btn:disabled,
+.evp__save:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.evp__hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.evp__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.evp__thumb {
+  position: relative;
+  display: inline-block;
+  width: 4.2rem;
+  height: 4.2rem;
+  padding: 0;
+  border: 1px solid #d5e0f3;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: #eef3fb;
+  cursor: pointer;
+}
+
+.evp__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.evp__thumb--loading {
+  animation: evp-pulse 1.2s ease-in-out infinite;
+}
+
+.evp__remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.75);
+  color: #fff;
+  cursor: pointer;
+}
+
+.evp__viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.85);
+  cursor: zoom-out;
+}
+
+.evp__viewer img {
+  max-width: 92vw;
+  max-height: 90vh;
+  border-radius: 0.8rem;
+}
+
+@keyframes evp-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

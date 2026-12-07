@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { Modal, toastService } from "@vosox/shared-ui";
 import {
   addStockCountItem,
@@ -7,6 +8,8 @@ import {
   type SilaStockCountItemResult,
 } from "../../../api/silaMe/silaStockCountApi";
 import { formatQty, parseQty } from "./stockCountFormat";
+import { parsePackSizeMl } from "../inventory/liveInventoryModel";
+import "../inventory/ShelfCountControl.css";
 
 /** The material being counted: a line of the sheet, or a material that is not on the sheet yet. */
 export interface CountTarget {
@@ -38,6 +41,12 @@ const CountEntryDialog: React.FC<CountEntryDialogProps> = ({ stockCountId, targe
   const [openUom, setOpenUom] = useState(uoms[uoms.length - 1]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const packMl = parsePackSizeMl(target.materialName);
+  const mlUom = uoms.find((uom) => uom.toUpperCase() === "ML") ?? null;
+  const fullNumber = parseQty(fullQty) ?? 0;
+  const openNumber = parseQty(openQty) ?? 0;
+  const bumpFull = (delta: number) => setFullQty(String(Math.max(0, Math.round((fullNumber + delta) * 1000) / 1000)));
 
   const save = async () => {
     const full = parseQty(fullQty);
@@ -111,6 +120,46 @@ const CountEntryDialog: React.FC<CountEntryDialogProps> = ({ stockCountId, targe
             </div>
           )}
         </dl>
+
+        <div className="scc" data-testid="shelf-count-mode">
+          <div className="scc__title">Shelf Count Mode</div>
+          <div className="scc__row">
+            <div className="scc__stepper" aria-label="Sealed count">
+              <button type="button" aria-label="Decrease" disabled={saving || fullNumber < 1} onClick={() => bumpFull(-1)}>
+                <Minus size={18} />
+              </button>
+              <span className="scc__num">{formatQty(fullNumber)}</span>
+              <button type="button" aria-label="Increase" disabled={saving} onClick={() => bumpFull(1)}>
+                <Plus size={18} />
+              </button>
+            </div>
+            <div className="scc__sum">
+              <strong>{formatQty(fullNumber)} {fullUom}</strong>
+              {openNumber > 0 && <small>+ {formatQty(openNumber)} {openUom} open</small>}
+            </div>
+          </div>
+          {packMl && mlUom && (
+            <div className="scc__open">
+              <label>
+                <span>Open bottle level</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={packMl}
+                  step={Math.max(1, Math.round(packMl / 100))}
+                  value={Math.min(packMl, openUom === mlUom ? openNumber : 0)}
+                  disabled={saving}
+                  aria-label="Open bottle level"
+                  onChange={(event) => {
+                    setOpenUom(mlUom);
+                    setOpenQty(event.target.value === "0" ? "" : event.target.value);
+                  }}
+                />
+              </label>
+              <small>{openUom === mlUom && openNumber > 0 ? `${formatQty(openNumber)} ml left in the open bottle` : "No open bottle"}</small>
+            </div>
+          )}
+        </div>
 
         <div className="sila-field">
           <label className="sila-label" htmlFor="sc-full-qty">Full quantity<span className="sila-required">*</span></label>

@@ -42,6 +42,21 @@ namespace Buyer.Domain.Dtos
         public string? PriceControl { get; set; }
         public string? ValuationClass { get; set; }
 
+        /// <summary>Hospitality Product Category (ERP value or predicted from the name).</summary>
+        public string? ProductCategory { get; set; }
+
+        /// <summary>Description of the material group code.</summary>
+        public string? MaterialGroupDescription { get; set; }
+
+        /// <summary>Description of the product type code (ERP text or the standard SAP name).</summary>
+        public string? ProductTypeDescription { get; set; }
+
+        /// <summary>Description of the product category code.</summary>
+        public string? ProductCategoryDescription { get; set; }
+
+        /// <summary>Product Type (ERP value or predicted from the name); same as MaterialType.</summary>
+        public string? ProductType { get; set; }
+
         /// <summary>Item Master product type.</summary>
         public string? MaterialType { get; set; }
 
@@ -49,5 +64,11 @@ namespace Buyer.Domain.Dtos
         public string? Category { get; set; }
         public string? AlternateUom { get; set; }
         public string? OrderUom { get; set; }
+
+        /// <summary>Plant codes (distinct) of the storage locations the material is stocked at.</summary>
+        public List<string> Plants { get; set; } = new();
+
+        /// <summary>Storage locations the material is stocked at, active rows only.</summary>
+        public List<SilaMaterialLocationDto> StorageLocations { get; set; } = new();
     }
 }

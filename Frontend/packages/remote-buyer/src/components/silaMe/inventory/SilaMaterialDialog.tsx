@@ -9,7 +9,7 @@ import {
   type SilaMaterial,
   type SilaUomConversion,
 } from "../../../api/silaMe/silaInventoryApi";
-import { codeLabel } from "../materials/materialFormat";
+import { codeLabel, productTypeLabel } from "../materials/materialFormat";
 
 interface SilaMaterialDialogProps {
   material: SilaMaterial;
@@ -34,6 +34,11 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
   const [serialManaged, setSerialManaged] = useState(!!material.serialManaged);
   const [standardPrice, setStandardPrice] = useState(numberText(material.standardPrice));
   const [movingAveragePrice, setMovingAveragePrice] = useState(numberText(material.movingAveragePrice));
+  const [productCategory, setProductCategory] = useState(material.productCategory ?? "");
+  const [productType, setProductType] = useState(material.productType ?? "");
+  const [productCategoryDescription, setProductCategoryDescription] = useState(material.productCategoryDescription ?? "");
+  const [productTypeDescription, setProductTypeDescription] = useState(material.productTypeDescription ?? "");
+  const [materialGroupDescription, setMaterialGroupDescription] = useState(material.materialGroupDescription ?? "");
   const [saving, setSaving] = useState(false);
 
   const [conversions, setConversions] = useState<SilaUomConversion[]>(material.conversions);
@@ -140,6 +145,11 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
         serialManaged,
         standardPrice: standard,
         movingAveragePrice: movingAverage,
+        productCategory: productCategory.trim() || null,
+        productType: productType.trim() || null,
+        productCategoryDescription: productCategoryDescription.trim() || null,
+        productTypeDescription: productTypeDescription.trim() || null,
+        materialGroupDescription: materialGroupDescription.trim() || null,
       });
       toastService.success(`${material.materialCode} updated.`);
       onSaved();
@@ -169,6 +179,39 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
               <option value="">Not set</option>
               {SILA_INVENTORY_TYPES.map((type) => <option key={type} value={type}>{codeLabel(type)}</option>)}
             </select>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-category">Product category code</label>
+            <input id="sinv-mat-category" className="sila-input" maxLength={100} list="sinv-mat-category-list" value={productCategory}
+              onChange={(event) => setProductCategory(event.target.value)} />
+            <datalist id="sinv-mat-category-list">
+              {["Beverage", "Food", "Minibar", "Tobacco", "General"].map((value) => <option key={value} value={value} />)}
+            </datalist>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-category-desc">Product category description</label>
+            <input id="sinv-mat-category-desc" className="sila-input" maxLength={200} value={productCategoryDescription}
+              onChange={(event) => setProductCategoryDescription(event.target.value)} />
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-product-type">Product type code</label>
+            <input id="sinv-mat-product-type" className="sila-input" maxLength={100} value={productType}
+              onChange={(event) => setProductType(event.target.value)} />
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-product-type-desc">Product type description</label>
+            <input id="sinv-mat-product-type-desc" className="sila-input" maxLength={200} value={productTypeDescription}
+              placeholder={material.productType ? productTypeLabel(material.productType) : undefined}
+              onChange={(event) => setProductTypeDescription(event.target.value)} />
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-group">Material group code</label>
+            <input id="sinv-mat-group" className="sila-input" value={material.materialGroup ?? ""} readOnly disabled />
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="sinv-mat-group-desc">Material group description</label>
+            <input id="sinv-mat-group-desc" className="sila-input" maxLength={200} value={materialGroupDescription}
+              onChange={(event) => setMaterialGroupDescription(event.target.value)} />
           </div>
           <div className="sila-field">
             <label className="sila-label" htmlFor="sinv-mat-barcode">Barcode</label>

@@ -1,7 +1,7 @@
 import { getProperties, type Property } from "../propertyApi";
 import { getInventoryTransactions, getLocations, type SilaLocation } from "./silaInventoryApi";
 import { getErpPostings, reprocessErpPosting, type SilaErpPosting } from "./silaReceivingApi";
-import { getTransfer } from "./silaMovementsApi";
+import { getTransfer, getTransfers } from "./silaMovementsApi";
 import type { SilaTrackerPage, SilaTrackerQuery, SilaTrackerReprocessResult, SilaTrackerRow, SilaTrackerSummary } from "./silaTrackerApi";
 
 const PAGE = 200;
@@ -173,6 +173,14 @@ const transactionTypeOf = (referenceType: string, movement: string, fallback: st
   return fallback;
 };
 
+/** Named by what the ledger did to stock: Z01 alone cannot tell a surplus from a shortage. */
+const ledgerTypeOf = (referenceType: string, direction: string, fallback: string): string => {
+  const increase = direction === "IN";
+  if (referenceType === "STOCK_COUNT") return increase ? "PHYSICAL_COUNT_SURPLUS" : "PHYSICAL_COUNT_SHORTAGE";
+  if (referenceType === "ADJUSTMENT") return increase ? "POSITIVE_STOCK_ADJUSTMENT" : "NEGATIVE_STOCK_ADJUSTMENT";
+  return fallback;
+};
+
 const keep = (stages: Stages, query: SilaTrackerQuery): boolean => {
   if (query.status && stages.overall.toUpperCase() !== query.status.trim().toUpperCase()) return false;
   if (!query.stage) return true;
@@ -235,11 +243,12 @@ export const composeLiveSilaMeTracker = async (query: SilaTrackerQuery): Promise
     return { total: 0, summary: emptySummary(), rows: [] };
   }
 
-  const [transactions, postings, locationList, propertyList] = await Promise.all([
+  const [transactions, postings, locationList, propertyList, openTransfers] = await Promise.all([
     pullPages((index) => getInventoryTransactions({ from: query.from, to: query.to, index, limit: PAGE })),
     pullPages((index) => getErpPostings("", "", { index, limit: PAGE })),
     getLocations("ALL"),
     getProperties(),
+    pullPages((index) => getTransfers("mine", { fromDate: query.from, toDate: query.to, index, limit: PAGE })).catch(() => []),
   ]);
 
   const locations = new Map(locationList.map((location) => [location.id, location]));
@@ -278,8 +287,25 @@ export const composeLiveSilaMeTracker = async (query: SilaTrackerQuery): Promise
     };
   };
 
+  // One tracker row per ITO / stock-count / adjustment document (not per ledger line). Prefer OUT.
+  const seenDocs = new Set<string>();
+  const collapsedLedger = [...ledger].sort((a, b) => {
+    const score = (line: typeof a) =>
+      (line.direction === "OUT" || line.transactionType === "TRANSFER_OUT" ? 2 : 0)
+      + (line.transactionType === "TRANSFER_OUT" ? 1 : 0);
+    return score(b) - score(a);
+  }).filter((line) => {
+    if (line.referenceType !== "ITO" && line.referenceType !== "STOCK_COUNT" && line.referenceType !== "ADJUSTMENT" && line.referenceType !== "GOODS_ISSUE") {
+      return true;
+    }
+    const key = `${line.referenceType}|${line.referenceId}`;
+    if (seenDocs.has(key)) return false;
+    seenDocs.add(key);
+    return true;
+  });
+
   const rows: SilaTrackerRow[] = [];
-  for (const line of ledger) {
+  for (const line of collapsedLedger) {
     const posting = postingByReference.get(referenceKey(line.referenceType, line.referenceId));
     const place = placeOf(locations, properties, line.locationId);
     let movement = posting?.movementType ?? "";
@@ -293,7 +319,9 @@ export const composeLiveSilaMeTracker = async (query: SilaTrackerQuery): Promise
       error = described.error;
     }
     const stages = ofLedger(posting?.status, posting?.attempts ?? 0, posting?.erpReference);
-    const transactionType = transactionTypeOf(line.referenceType, movement, line.transactionType);
+    const transactionType = line.referenceType === "STOCK_COUNT" || line.referenceType === "ADJUSTMENT"
+      ? ledgerTypeOf(line.referenceType, line.direction, line.transactionType)
+      : transactionTypeOf(line.referenceType, movement, line.transactionType);
     if (!matches(query, {
       transactionType,
       fallbackType: line.transactionType,
@@ -322,7 +350,7 @@ export const composeLiveSilaMeTracker = async (query: SilaTrackerQuery): Promise
       storageLocation: place.storage,
       sourceSystem: "SILA",
       targetSystem: api || "SAP",
-      businessReference: line.transactionNumber,
+      businessReference: (line.referenceType === "ITO" || line.referenceType === "GOODS_ISSUE") && line.referenceNumber ? line.referenceNumber : line.transactionNumber,
       receiveStatus: stages.receive,
       erpStatus: stages.erp,
       localStatus: stages.local,
@@ -398,6 +426,59 @@ export const composeLiveSilaMeTracker = async (query: SilaTrackerQuery): Promise
       erpCallAllowed: stages.erpCallAllowed,
       movementType: movement || null,
       erpPostingId: posting.id,
+    });
+  }
+
+  const openStatuses = new Set(["PENDING_APPROVAL", "APPROVED"]);
+  for (const transfer of openTransfers) {
+    if (!openStatuses.has(transfer.status)) continue;
+    if (covered.has(referenceKey("ITO", transfer.id))) continue;
+    if (!inWindow(transfer.requestedOn, query.from, query.to)) continue;
+    const from = placeOf(locations, properties, transfer.fromLocationId);
+    const to = placeOf(locations, properties, transfer.toLocationId);
+    const decided = decideTransfer(from.plant, from.storage, to.plant, to.storage, from.company, to.company);
+    const movement = decided.movement ?? "";
+    const stages = finish("SUCCESS", "NOT_STARTED", "NOT_STARTED", false, true);
+    const transactionType = transactionTypeOf("ITO", movement, "INTERNAL_TRANSFER_311");
+    if (!matches(query, {
+      transactionType,
+      fallbackType: "INTERNAL_TRANSFER_311",
+      direction: "OUTBOUND",
+      company: from.company,
+      plant: from.plant,
+      storage: from.storage,
+      integration: null,
+      stages,
+      searchIn: [transfer.itoNumber, transfer.fromLocationName, transfer.toLocationName],
+      source: "SILA",
+      target: "SAP",
+    })) continue;
+    rows.push({
+      id: `TRANSFER~${transfer.id}`,
+      source: "TRANSFER",
+      occurredOn: transfer.requestedOn,
+      transactionType,
+      dataClass: "TRANSACTION_DATA",
+      direction: "OUTBOUND",
+      companyCode: from.company,
+      propertyName: from.property,
+      plant: from.plant,
+      storageLocation: from.storage,
+      sourceSystem: "SILA",
+      targetSystem: "SAP",
+      businessReference: transfer.itoNumber,
+      receiveStatus: stages.receive,
+      erpStatus: stages.erp,
+      localStatus: stages.local,
+      overallStatus: stages.overall,
+      retryCount: 0,
+      action: stages.action,
+      reprocessFrom: stages.reprocessFrom,
+      erpCallAllowed: stages.erpCallAllowed,
+      movementType: movement || null,
+      note: transfer.status === "APPROVED"
+        ? "Approved. Waiting for dispatch: stock and SAP are not posted yet."
+        : "Waiting for approval: stock and SAP are not posted yet.",
     });
   }
 

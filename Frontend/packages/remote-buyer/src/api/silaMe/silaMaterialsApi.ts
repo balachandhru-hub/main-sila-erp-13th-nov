@@ -1,6 +1,7 @@
 import axios from "axios";
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
+import { materialParams, type SilaMaterialFilters } from "./silaInventoryApi";
 
 const BASE = "/api/v1/buyer/sila";
 
@@ -70,6 +71,7 @@ export interface SilaMaterialImportResult {
   changedRows: number;
   unchangedRows: number;
   priceChanges: number;
+  locationAssignments?: number;
   conversions: number;
   fileErrors: string[];
   rows: SilaMaterialImportRow[];
@@ -158,13 +160,9 @@ export const decidePriceChange = (priceChangeId: string, approve: boolean, comme
 export const downloadMaterialTemplate = (): Promise<void> =>
   download(`${BASE}/materials/excel/template`, {}, "material-template.xlsx", "Could not download the template.");
 
-export const exportMaterials = (search: string, priceStatus: string, inventoryOnly: boolean): Promise<void> =>
-  download(
-    `${BASE}/materials/excel/export`,
-    { search: search.trim() || undefined, priceStatus: priceStatus || undefined, inventoryOnly: inventoryOnly || undefined },
-    "materials.xlsx",
-    "Could not export the materials.",
-  );
+/** Exports every authorized material that matches the filters; no filters exports all of them (not just the visible page). */
+export const exportMaterials = (filters: SilaMaterialFilters = {}): Promise<void> =>
+  download(`${BASE}/materials/excel/export`, materialParams(filters), "materials.xlsx", "Could not export the materials.");
 
 const upload = (path: string, file: File, fallback: string): Promise<SilaMaterialImportResult> => {
   const form = new FormData();
@@ -196,3 +194,25 @@ export const pullMaterialsFromErp = async (companyCode: string): Promise<SilaMat
   );
   return { ...result, failures: list(result.failures) };
 };
+
+export interface SilaApprover {
+  userId: string;
+  name: string;
+  email?: string | null;
+  roleName?: string | null;
+}
+
+/** MATERIAL_PRICE | RECIPE: the document types whose pending approval level can be handed to another approver. */
+export type SilaReassignReference = "MATERIAL_PRICE" | "RECIPE";
+
+export const getApprovalApprovers = async (referenceType: SilaReassignReference): Promise<SilaApprover[]> =>
+  list(await call(
+    () => axiosInstance.get<SilaApprover[]>("/api/v1/buyer/sila/approvals/approvers", { params: { referenceType } }),
+    "Could not load the approvers.",
+  ));
+
+export const reassignApproval = (referenceType: SilaReassignReference, referenceId: string, newApproverId: string): Promise<unknown> =>
+  call(
+    () => axiosInstance.post("/api/v1/buyer/sila/approvals/reassign", { referenceType, referenceId, newApproverId }),
+    "Could not reassign the approval.",
+  );

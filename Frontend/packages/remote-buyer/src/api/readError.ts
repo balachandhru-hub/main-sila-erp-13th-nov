@@ -89,6 +89,13 @@ export const readError = (error: unknown, fallback: string): string => {
     if (typeof status === "number") {
       return `${fallback} (HTTP ${status})`;
     }
+    const code = error.code;
+    if (code === "ECONNABORTED" || /timeout/i.test(error.message || "")) {
+      return `${fallback} Local AI took too long. Keep AI Setup on a small Ollama model (for example qwen2.5:1.5b-instruct) and retry.`;
+    }
+    if (/network error/i.test(error.message || "")) {
+      return `${fallback} The browser lost the API connection (often a long Local AI run). Confirm Ollama is running on http://127.0.0.1:11434 and retry.`;
+    }
     if (error.message) return `${fallback} (${error.message})`;
     return fallback;
   }

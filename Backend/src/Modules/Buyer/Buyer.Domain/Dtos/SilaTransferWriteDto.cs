@@ -17,6 +17,18 @@ namespace Buyer.Domain.Dtos
         /// REGULAR) when it is not stocked there yet.
         /// </summary>
         public bool AddToLocation { get; set; }
+
+        /// <summary>
+        /// When true, reject create if source and destination SAP plants differ (311 Storage Location Transfer only).
+        /// </summary>
+        public bool RequireSamePlant { get; set; }
+
+        /// <summary>Name of the person requesting (or sending) the stock; optional.</summary>
+        public string? RequestedForName { get; set; }
+
+        /// <summary>Name of the person who will receive the stock; optional.</summary>
+        public string? ReceivingPersonName { get; set; }
+
         public List<SilaTransferLineWriteDto> Items { get; set; } = new();
     }
 }

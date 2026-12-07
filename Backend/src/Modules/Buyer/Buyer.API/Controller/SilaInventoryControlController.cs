@@ -42,8 +42,10 @@ namespace Buyer.API.Controllers
         [SwaggerResponse(200, type: typeof(SilaInventoryDashboardDto))]
         public async Task<IActionResult> Dashboard(
             [FromQuery] Guid? propertyId, [FromQuery] Guid? locationId, [FromQuery] string? locationType, [FromQuery] string? materialGroup,
-            [FromQuery] DateTime? businessDate = null)
+            [FromQuery] string? locationIds = null, [FromQuery] string? propertyIds = null, [FromQuery] DateTime? businessDate = null)
         {
+            List<Guid>? selected = ParseIds(locationIds);
+            List<Guid>? selectedProperties = ParseIds(propertyIds);
             _logger.LogDebug($"Fetching inventory dashboard. PropertyId: {propertyId}, LocationId: {locationId}, LocationType: {locationType}");
             SilaInventoryDashboardDto result = await _mediator.Send(new GetSilaInventoryDashboardQuery
             {
@@ -52,12 +54,35 @@ namespace Buyer.API.Controllers
                 RoleId = GetRoleId(),
                 PropertyId = propertyId,
                 LocationId = locationId,
+                LocationIds = selected,
+                PropertyIds = selectedProperties,
                 LocationType = locationType,
                 MaterialGroup = materialGroup,
                 BusinessDate = businessDate
             });
             _logger.LogDebug($"Inventory dashboard fetched. Replenishment: {result.Replenishment.Count}");
             return Ok(result);
+        }
+
+        internal static List<Guid>? ParseIds(string? csv)
+        {
+            if (string.IsNullOrWhiteSpace(csv))
+            {
+                return null;
+            }
+
+            List<Guid> ids = new List<Guid>();
+            foreach (string part in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!Guid.TryParse(part, out Guid id))
+                {
+                    throw new SharedKernel.ExceptionHandler.BadRequestCustomException("Invalid location selection.", "Send ids separated by commas.");
+                }
+
+                ids.Add(id);
+            }
+
+            return ids;
         }
 
         [HttpPost]

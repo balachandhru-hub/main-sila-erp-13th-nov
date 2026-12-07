@@ -16,6 +16,7 @@ namespace Buyer.Infrastructure.Repository
         private readonly string _dbConnectionString;
         private IRecipeFamilyRepository? _recipeFamily;
         private IRecipeCategoryRepository? _recipeCategory;
+        private IGoodsIssueCostCenterRepository? _goodsIssueCostCenter;
         private ISilaApprovalStepRepository? _silaApprovalStep;
         private IPosSourceRepository? _posSource;
         private IPosOutletMappingRepository? _posOutletMapping;
@@ -27,10 +28,17 @@ namespace Buyer.Infrastructure.Repository
         private ILocationMaterialThresholdRepository? _locationMaterialThreshold;
         private ISilaSupplierRepository? _silaSupplier;
         private ICompanyCodeMasterRepository? _companyCodeMaster;
+        private ISilaPlantRepository? _silaPlant;
+        private ISilaLocationLookupRepository? _silaLocationLookup;
         private IInvoiceExtractionRepository? _invoiceExtraction;
         private ISilaOcrConfigurationRepository? _silaOcrConfiguration;
         private IRecipeSubstitutionProposalRepository? _recipeSubstitutionProposal;
+        private IApprovedIngredientSubstitutionRepository? _approvedIngredientSubstitution;
+        private IIngredientSwapRecordRepository? _ingredientSwapRecord;
+        private ILocationIngredientSwapSettingsRepository? _locationIngredientSwapSettings;
         private IStockCountPhotoRepository? _stockCountPhoto;
+        private IInventoryEvidenceRepository? _inventoryEvidence;
+        private ISilaUserPreferenceRepository? _silaUserPreference;
         private ISilaDocumentSequenceRepository? _silaDocumentSequence;
         private IMaterialUomConversionRepository? _materialUomConversion;
         private IInventoryLocationRepository? _inventoryLocation;
@@ -70,6 +78,97 @@ namespace Buyer.Infrastructure.Repository
         private IMenuPosMappingRepository? _menuPosMapping;
         private IPmsDemandSnapshotRepository? _pmsDemandSnapshot;
         private IMenuEngineeringSettingsRepository? _menuEngineeringSettings;
+        private IRecipeLegacyBatchRepository? _recipeLegacyBatch;
+        private IRecipeLegacyRecipeRepository? _recipeLegacyRecipe;
+        private IRecipeLegacyMaterialMapRepository? _recipeLegacyMaterialMap;
+        private IRecipeLegacyImageRepository? _recipeLegacyImage;
+        private ISilaUserPurchasingProfileRepository? _silaUserPurchasingProfile;
+        private ISilaUserPoFlexConfigRepository? _silaUserPoFlexConfig;
+        private ISilaUserPoFlexParamRepository? _silaUserPoFlexParam;
+        private ISilaUserPoFlexConditionRepository? _silaUserPoFlexCondition;
+        private ISilaVoicePoSessionRepository? _silaVoicePoSession;
+        private ISilaVoicePoTurnRepository? _silaVoicePoTurn;
+        private ISilaCulinaryAiConfigurationRepository? _silaCulinaryAiConfiguration;
+        private ISilaCulinaryRecipeDraftRepository? _silaCulinaryRecipeDraft;
+        private ISilaCulinaryRecipeRevisionRepository? _silaCulinaryRecipeRevision;
+        private ISilaCulinaryAiUsageLogRepository? _silaCulinaryAiUsageLog;
+        private ISilaCulinaryMaterialMappingRepository? _silaCulinaryMaterialMapping;
+        private ISilaCulinaryMaterialMappingHistoryRepository? _silaCulinaryMaterialMappingHistory;
+        private ISilaCulinaryMaterialAliasRepository? _silaCulinaryMaterialAlias;
+        private ISilaCulinaryMaterialFeedbackRepository? _silaCulinaryMaterialFeedback;
+        private ISilaCulinaryMaterialIndexStateRepository? _silaCulinaryMaterialIndexState;
+        private ISilaCulinaryMaterialRequestRepository? _silaCulinaryMaterialRequest;
+        private ISilaCulinaryMaterialRequestLinkRepository? _silaCulinaryMaterialRequestLink;
+        private ISilaCulinaryMaterialRequestHistoryRepository? _silaCulinaryMaterialRequestHistory;
+        private ISilaCulinaryCostingSnapshotRepository? _silaCulinaryCostingSnapshot;
+        private ISilaCulinaryRecipeLifecycleRepository? _silaCulinaryRecipeLifecycle;
+        private ISilaCulinaryEventRepository? _silaCulinaryEvent;
+        private ISilaCulinaryEventSessionRepository? _silaCulinaryEventSession;
+        private ISilaCulinaryEventTemplateRepository? _silaCulinaryEventTemplate;
+        private ISilaCulinaryMenuRepository? _silaCulinaryMenu;
+        private ISilaCulinaryMenuLineRepository? _silaCulinaryMenuLine;
+        private ISilaCulinaryEventRevisionRepository? _silaCulinaryEventRevision;
+        private ISilaCulinaryMrpRunRepository? _silaCulinaryMrpRun;
+        private ISilaCulinaryMrpLineRepository? _silaCulinaryMrpLine;
+        private ISilaCulinaryMrpExceptionRepository? _silaCulinaryMrpException;
+        private ISilaCulinaryMrpScenarioRepository? _silaCulinaryMrpScenario;
+        private ISilaCulinaryMrpSnapshotRepository? _silaCulinaryMrpSnapshot;
+        private ISilaCulinaryProcurementPlanRepository? _silaCulinaryProcurementPlan;
+        private ISilaCulinaryProcurementLineRepository? _silaCulinaryProcurementLine;
+        private ISilaCulinaryStockReservationRepository? _silaCulinaryStockReservation;
+        private ISilaCulinaryProcurementAllocationRepository? _silaCulinaryProcurementAllocation;
+        private ISilaCulinaryProcurementExceptionRepository? _silaCulinaryProcurementException;
+        private ISilaCulinaryProcurementScenarioRepository? _silaCulinaryProcurementScenario;
+        private ISilaCulinaryFinancialConfigRepository? _silaCulinaryFinancialConfig;
+        private ISilaCulinaryEventFinancialPlanRepository? _silaCulinaryEventFinancialPlan;
+        private ISilaCulinaryEventRevenueLineRepository? _silaCulinaryEventRevenueLine;
+        private ISilaCulinaryEventExpenseLineRepository? _silaCulinaryEventExpenseLine;
+        private ISilaCulinaryFinancialExceptionRepository? _silaCulinaryFinancialException;
+        private ISilaCulinaryFinancialScenarioRepository? _silaCulinaryFinancialScenario;
+        private ISilaCulinaryAnalyticsConfigRepository? _silaCulinaryAnalyticsConfig;
+        private ISilaCulinarySimulationRepository? _silaCulinarySimulation;
+        private ISilaCulinaryOptimizationJobRepository? _silaCulinaryOptimizationJob;
+        private ISilaCulinaryRecommendationRepository? _silaCulinaryRecommendation;
+        private ISilaCulinaryWasteRecordRepository? _silaCulinaryWasteRecord;
+        private ISilaCulinaryAnalyticsAuditRepository? _silaCulinaryAnalyticsAudit;
+        private ISilaCulinaryKitchenRepository? _silaCulinaryKitchen;
+        private ISilaCulinaryWorkstationRepository? _silaCulinaryWorkstation;
+        private ISilaCulinaryEquipmentRepository? _silaCulinaryEquipment;
+        private ISilaCulinaryStaffAssignmentRepository? _silaCulinaryStaffAssignment;
+        private ISilaCulinaryProductionDemandRepository? _silaCulinaryProductionDemand;
+        private ISilaCulinaryProductionPlanRepository? _silaCulinaryProductionPlan;
+        private ISilaCulinaryProductionPlanLineRepository? _silaCulinaryProductionPlanLine;
+        private ISilaCulinaryProductionPlanVersionRepository? _silaCulinaryProductionPlanVersion;
+        private ISilaCulinaryProductionOrderRepository? _silaCulinaryProductionOrder;
+        private ISilaCulinaryProductionOrderIngredientRepository? _silaCulinaryProductionOrderIngredient;
+        private ISilaCulinaryProductionBatchRepository? _silaCulinaryProductionBatch;
+        private ISilaCulinaryProductionTaskRepository? _silaCulinaryProductionTask;
+        private ISilaCulinaryProductionPickingLineRepository? _silaCulinaryProductionPickingLine;
+        private ISilaCulinaryProductionMaterialIssueRefRepository? _silaCulinaryProductionMaterialIssueRef;
+        private ISilaCulinaryProductionQualityCheckpointRepository? _silaCulinaryProductionQualityCheckpoint;
+        private ISilaCulinaryProductionQualityResultRepository? _silaCulinaryProductionQualityResult;
+        private ISilaCulinaryProductionExceptionRepository? _silaCulinaryProductionException;
+        private ISilaCulinaryProductionDispatchRepository? _silaCulinaryProductionDispatch;
+        private ISilaCulinaryProductionAuditRepository? _silaCulinaryProductionAudit;
+        private ISilaCulinaryReconciliationConfigRepository? _silaCulinaryReconciliationConfig;
+        private ISilaCulinaryProductionConsumptionRepository? _silaCulinaryProductionConsumption;
+        private ISilaCulinaryAdditionalMaterialRequestRepository? _silaCulinaryAdditionalMaterialRequest;
+        private ISilaCulinaryMaterialReturnRepository? _silaCulinaryMaterialReturn;
+        private ISilaCulinaryMaterialIssueReversalRepository? _silaCulinaryMaterialIssueReversal;
+        private ISilaCulinaryWasteEventRepository? _silaCulinaryWasteEvent;
+        private ISilaCulinaryFoodLeftoverRepository? _silaCulinaryFoodLeftover;
+        private ISilaCulinaryWasteDisposalRepository? _silaCulinaryWasteDisposal;
+        private ISilaCulinaryProductionOutputConfirmationRepository? _silaCulinaryProductionOutputConfirmation;
+        private ISilaCulinaryPortionSampleRepository? _silaCulinaryPortionSample;
+        private ISilaCulinaryProductionReconciliationRepository? _silaCulinaryProductionReconciliation;
+        private ISilaCulinaryProductionReconciliationLineRepository? _silaCulinaryProductionReconciliationLine;
+        private ISilaCulinaryLaborAllocationRepository? _silaCulinaryLaborAllocation;
+        private ISilaCulinaryCentralKitchenAllocationRepository? _silaCulinaryCentralKitchenAllocation;
+        private ISilaCulinaryBuffetReconciliationRepository? _silaCulinaryBuffetReconciliation;
+        private ISilaCulinaryEventClosureRepository? _silaCulinaryEventClosure;
+        private ISilaCulinaryErpReconciliationRefRepository? _silaCulinaryErpReconciliationRef;
+        private ISilaCulinaryHistoricalLearningSnapshotRepository? _silaCulinaryHistoricalLearningSnapshot;
+        private ISilaCulinaryReconciliationAuditRepository? _silaCulinaryReconciliationAudit;
         private IBuyerBusinessProfileRepository _buyerBusinessProfileRepository;
         private IBuyerCategoryRepository _buyerCategoryRepository;
         private IAssetRepository _assetRepository;
@@ -1229,6 +1328,15 @@ namespace Buyer.Infrastructure.Repository
             }
         }
 
+        public IGoodsIssueCostCenterRepository GoodsIssueCostCenter
+        {
+            get
+            {
+                _goodsIssueCostCenter ??= new GoodsIssueCostCenterRepository(_context);
+                return _goodsIssueCostCenter;
+            }
+        }
+
         public ISilaApprovalStepRepository SilaApprovalStep
         {
             get
@@ -1319,6 +1427,24 @@ namespace Buyer.Infrastructure.Repository
             }
         }
 
+        public ISilaPlantRepository SilaPlant
+        {
+            get
+            {
+                _silaPlant ??= new SilaPlantRepository(_context);
+                return _silaPlant;
+            }
+        }
+
+        public ISilaLocationLookupRepository SilaLocationLookup
+        {
+            get
+            {
+                _silaLocationLookup ??= new SilaLocationLookupRepository(_context);
+                return _silaLocationLookup;
+            }
+        }
+
         public ICompanyCodeMasterRepository CompanyCodeMaster
         {
             get
@@ -1352,6 +1478,51 @@ namespace Buyer.Infrastructure.Repository
             {
                 _recipeSubstitutionProposal ??= new RecipeSubstitutionProposalRepository(_context);
                 return _recipeSubstitutionProposal;
+            }
+        }
+
+        public IInventoryEvidenceRepository InventoryEvidence
+        {
+            get
+            {
+                _inventoryEvidence ??= new InventoryEvidenceRepository(_context);
+                return _inventoryEvidence;
+            }
+        }
+
+        public ISilaUserPreferenceRepository SilaUserPreference
+        {
+            get
+            {
+                _silaUserPreference ??= new SilaUserPreferenceRepository(_context);
+                return _silaUserPreference;
+            }
+        }
+
+        public IApprovedIngredientSubstitutionRepository ApprovedIngredientSubstitution
+        {
+            get
+            {
+                _approvedIngredientSubstitution ??= new ApprovedIngredientSubstitutionRepository(_context);
+                return _approvedIngredientSubstitution;
+            }
+        }
+
+        public IIngredientSwapRecordRepository IngredientSwapRecord
+        {
+            get
+            {
+                _ingredientSwapRecord ??= new IngredientSwapRecordRepository(_context);
+                return _ingredientSwapRecord;
+            }
+        }
+
+        public ILocationIngredientSwapSettingsRepository LocationIngredientSwapSettings
+        {
+            get
+            {
+                _locationIngredientSwapSettings ??= new LocationIngredientSwapSettingsRepository(_context);
+                return _locationIngredientSwapSettings;
             }
         }
 
@@ -1426,6 +1597,522 @@ namespace Buyer.Infrastructure.Repository
                 return _menuEngineeringSettings;
             }
         }
+
+        public IRecipeLegacyBatchRepository RecipeLegacyBatch
+        {
+            get
+            {
+                _recipeLegacyBatch ??= new RecipeLegacyBatchRepository(_context);
+                return _recipeLegacyBatch;
+            }
+        }
+
+        public IRecipeLegacyRecipeRepository RecipeLegacyRecipe
+        {
+            get
+            {
+                _recipeLegacyRecipe ??= new RecipeLegacyRecipeRepository(_context);
+                return _recipeLegacyRecipe;
+            }
+        }
+
+        public IRecipeLegacyMaterialMapRepository RecipeLegacyMaterialMap
+        {
+            get
+            {
+                _recipeLegacyMaterialMap ??= new RecipeLegacyMaterialMapRepository(_context);
+                return _recipeLegacyMaterialMap;
+            }
+        }
+
+        public IRecipeLegacyImageRepository RecipeLegacyImage
+        {
+            get
+            {
+                _recipeLegacyImage ??= new RecipeLegacyImageRepository(_context);
+                return _recipeLegacyImage;
+            }
+        }
+
+        public ISilaUserPurchasingProfileRepository SilaUserPurchasingProfile
+        {
+            get
+            {
+                _silaUserPurchasingProfile ??= new SilaUserPurchasingProfileRepository(_context);
+                return _silaUserPurchasingProfile;
+            }
+        }
+
+        public ISilaUserPoFlexConfigRepository SilaUserPoFlexConfig
+        {
+            get
+            {
+                _silaUserPoFlexConfig ??= new SilaUserPoFlexConfigRepository(_context);
+                return _silaUserPoFlexConfig;
+            }
+        }
+
+        public ISilaUserPoFlexParamRepository SilaUserPoFlexParam
+        {
+            get
+            {
+                _silaUserPoFlexParam ??= new SilaUserPoFlexParamRepository(_context);
+                return _silaUserPoFlexParam;
+            }
+        }
+
+        public ISilaUserPoFlexConditionRepository SilaUserPoFlexCondition
+        {
+            get
+            {
+                _silaUserPoFlexCondition ??= new SilaUserPoFlexConditionRepository(_context);
+                return _silaUserPoFlexCondition;
+            }
+        }
+
+        public ISilaVoicePoSessionRepository SilaVoicePoSession
+        {
+            get
+            {
+                _silaVoicePoSession ??= new SilaVoicePoSessionRepository(_context);
+                return _silaVoicePoSession;
+            }
+        }
+
+        public ISilaVoicePoTurnRepository SilaVoicePoTurn
+        {
+            get
+            {
+                _silaVoicePoTurn ??= new SilaVoicePoTurnRepository(_context);
+                return _silaVoicePoTurn;
+            }
+        }
+
+        public ISilaCulinaryAiConfigurationRepository SilaCulinaryAiConfiguration
+        {
+            get
+            {
+                _silaCulinaryAiConfiguration ??= new SilaCulinaryAiConfigurationRepository(_context);
+                return _silaCulinaryAiConfiguration;
+            }
+        }
+
+        public ISilaCulinaryRecipeDraftRepository SilaCulinaryRecipeDraft
+        {
+            get
+            {
+                _silaCulinaryRecipeDraft ??= new SilaCulinaryRecipeDraftRepository(_context);
+                return _silaCulinaryRecipeDraft;
+            }
+        }
+
+        public ISilaCulinaryRecipeRevisionRepository SilaCulinaryRecipeRevision
+        {
+            get
+            {
+                _silaCulinaryRecipeRevision ??= new SilaCulinaryRecipeRevisionRepository(_context);
+                return _silaCulinaryRecipeRevision;
+            }
+        }
+
+        public ISilaCulinaryAiUsageLogRepository SilaCulinaryAiUsageLog
+        {
+            get
+            {
+                _silaCulinaryAiUsageLog ??= new SilaCulinaryAiUsageLogRepository(_context);
+                return _silaCulinaryAiUsageLog;
+            }
+        }
+
+        public ISilaCulinaryMaterialMappingRepository SilaCulinaryMaterialMapping
+        {
+            get
+            {
+                _silaCulinaryMaterialMapping ??= new SilaCulinaryMaterialMappingRepository(_context);
+                return _silaCulinaryMaterialMapping;
+            }
+        }
+
+        public ISilaCulinaryMaterialMappingHistoryRepository SilaCulinaryMaterialMappingHistory
+        {
+            get
+            {
+                _silaCulinaryMaterialMappingHistory ??= new SilaCulinaryMaterialMappingHistoryRepository(_context);
+                return _silaCulinaryMaterialMappingHistory;
+            }
+        }
+
+        public ISilaCulinaryMaterialAliasRepository SilaCulinaryMaterialAlias
+        {
+            get
+            {
+                _silaCulinaryMaterialAlias ??= new SilaCulinaryMaterialAliasRepository(_context);
+                return _silaCulinaryMaterialAlias;
+            }
+        }
+
+        public ISilaCulinaryMaterialFeedbackRepository SilaCulinaryMaterialFeedback
+        {
+            get
+            {
+                _silaCulinaryMaterialFeedback ??= new SilaCulinaryMaterialFeedbackRepository(_context);
+                return _silaCulinaryMaterialFeedback;
+            }
+        }
+
+        public ISilaCulinaryMaterialIndexStateRepository SilaCulinaryMaterialIndexState
+        {
+            get
+            {
+                _silaCulinaryMaterialIndexState ??= new SilaCulinaryMaterialIndexStateRepository(_context);
+                return _silaCulinaryMaterialIndexState;
+            }
+        }
+
+        public ISilaCulinaryMaterialRequestRepository SilaCulinaryMaterialRequest
+        {
+            get
+            {
+                _silaCulinaryMaterialRequest ??= new SilaCulinaryMaterialRequestRepository(_context);
+                return _silaCulinaryMaterialRequest;
+            }
+        }
+
+        public ISilaCulinaryMaterialRequestLinkRepository SilaCulinaryMaterialRequestLink
+        {
+            get
+            {
+                _silaCulinaryMaterialRequestLink ??= new SilaCulinaryMaterialRequestLinkRepository(_context);
+                return _silaCulinaryMaterialRequestLink;
+            }
+        }
+
+        public ISilaCulinaryMaterialRequestHistoryRepository SilaCulinaryMaterialRequestHistory
+        {
+            get
+            {
+                _silaCulinaryMaterialRequestHistory ??= new SilaCulinaryMaterialRequestHistoryRepository(_context);
+                return _silaCulinaryMaterialRequestHistory;
+            }
+        }
+
+        public ISilaCulinaryCostingSnapshotRepository SilaCulinaryCostingSnapshot
+        {
+            get
+            {
+                _silaCulinaryCostingSnapshot ??= new SilaCulinaryCostingSnapshotRepository(_context);
+                return _silaCulinaryCostingSnapshot;
+            }
+        }
+
+        public ISilaCulinaryRecipeLifecycleRepository SilaCulinaryRecipeLifecycle
+        {
+            get
+            {
+                _silaCulinaryRecipeLifecycle ??= new SilaCulinaryRecipeLifecycleRepository(_context);
+                return _silaCulinaryRecipeLifecycle;
+            }
+        }
+
+        public ISilaCulinaryEventRepository SilaCulinaryEvent
+        {
+            get
+            {
+                _silaCulinaryEvent ??= new SilaCulinaryEventRepository(_context);
+                return _silaCulinaryEvent;
+            }
+        }
+
+        public ISilaCulinaryEventSessionRepository SilaCulinaryEventSession
+        {
+            get
+            {
+                _silaCulinaryEventSession ??= new SilaCulinaryEventSessionRepository(_context);
+                return _silaCulinaryEventSession;
+            }
+        }
+
+        public ISilaCulinaryEventTemplateRepository SilaCulinaryEventTemplate
+        {
+            get
+            {
+                _silaCulinaryEventTemplate ??= new SilaCulinaryEventTemplateRepository(_context);
+                return _silaCulinaryEventTemplate;
+            }
+        }
+
+        public ISilaCulinaryMenuRepository SilaCulinaryMenu
+        {
+            get
+            {
+                _silaCulinaryMenu ??= new SilaCulinaryMenuRepository(_context);
+                return _silaCulinaryMenu;
+            }
+        }
+
+        public ISilaCulinaryMenuLineRepository SilaCulinaryMenuLine
+        {
+            get
+            {
+                _silaCulinaryMenuLine ??= new SilaCulinaryMenuLineRepository(_context);
+                return _silaCulinaryMenuLine;
+            }
+        }
+
+        public ISilaCulinaryEventRevisionRepository SilaCulinaryEventRevision
+        {
+            get
+            {
+                _silaCulinaryEventRevision ??= new SilaCulinaryEventRevisionRepository(_context);
+                return _silaCulinaryEventRevision;
+            }
+        }
+
+        public ISilaCulinaryMrpRunRepository SilaCulinaryMrpRun
+        {
+            get
+            {
+                _silaCulinaryMrpRun ??= new SilaCulinaryMrpRunRepository(_context);
+                return _silaCulinaryMrpRun;
+            }
+        }
+
+        public ISilaCulinaryMrpLineRepository SilaCulinaryMrpLine
+        {
+            get
+            {
+                _silaCulinaryMrpLine ??= new SilaCulinaryMrpLineRepository(_context);
+                return _silaCulinaryMrpLine;
+            }
+        }
+
+        public ISilaCulinaryMrpExceptionRepository SilaCulinaryMrpException
+        {
+            get
+            {
+                _silaCulinaryMrpException ??= new SilaCulinaryMrpExceptionRepository(_context);
+                return _silaCulinaryMrpException;
+            }
+        }
+
+        public ISilaCulinaryMrpScenarioRepository SilaCulinaryMrpScenario
+        {
+            get
+            {
+                _silaCulinaryMrpScenario ??= new SilaCulinaryMrpScenarioRepository(_context);
+                return _silaCulinaryMrpScenario;
+            }
+        }
+
+        public ISilaCulinaryMrpSnapshotRepository SilaCulinaryMrpSnapshot
+        {
+            get
+            {
+                _silaCulinaryMrpSnapshot ??= new SilaCulinaryMrpSnapshotRepository(_context);
+                return _silaCulinaryMrpSnapshot;
+            }
+        }
+
+        public ISilaCulinaryProcurementPlanRepository SilaCulinaryProcurementPlan
+        {
+            get
+            {
+                _silaCulinaryProcurementPlan ??= new SilaCulinaryProcurementPlanRepository(_context);
+                return _silaCulinaryProcurementPlan;
+            }
+        }
+
+        public ISilaCulinaryProcurementLineRepository SilaCulinaryProcurementLine
+        {
+            get
+            {
+                _silaCulinaryProcurementLine ??= new SilaCulinaryProcurementLineRepository(_context);
+                return _silaCulinaryProcurementLine;
+            }
+        }
+
+        public ISilaCulinaryStockReservationRepository SilaCulinaryStockReservation
+        {
+            get
+            {
+                _silaCulinaryStockReservation ??= new SilaCulinaryStockReservationRepository(_context);
+                return _silaCulinaryStockReservation;
+            }
+        }
+
+        public ISilaCulinaryProcurementAllocationRepository SilaCulinaryProcurementAllocation
+        {
+            get
+            {
+                _silaCulinaryProcurementAllocation ??= new SilaCulinaryProcurementAllocationRepository(_context);
+                return _silaCulinaryProcurementAllocation;
+            }
+        }
+
+        public ISilaCulinaryProcurementExceptionRepository SilaCulinaryProcurementException
+        {
+            get
+            {
+                _silaCulinaryProcurementException ??= new SilaCulinaryProcurementExceptionRepository(_context);
+                return _silaCulinaryProcurementException;
+            }
+        }
+
+        public ISilaCulinaryProcurementScenarioRepository SilaCulinaryProcurementScenario
+        {
+            get
+            {
+                _silaCulinaryProcurementScenario ??= new SilaCulinaryProcurementScenarioRepository(_context);
+                return _silaCulinaryProcurementScenario;
+            }
+        }
+
+        public ISilaCulinaryFinancialConfigRepository SilaCulinaryFinancialConfig
+        {
+            get
+            {
+                _silaCulinaryFinancialConfig ??= new SilaCulinaryFinancialConfigRepository(_context);
+                return _silaCulinaryFinancialConfig;
+            }
+        }
+
+        public ISilaCulinaryEventFinancialPlanRepository SilaCulinaryEventFinancialPlan
+        {
+            get
+            {
+                _silaCulinaryEventFinancialPlan ??= new SilaCulinaryEventFinancialPlanRepository(_context);
+                return _silaCulinaryEventFinancialPlan;
+            }
+        }
+
+        public ISilaCulinaryEventRevenueLineRepository SilaCulinaryEventRevenueLine
+        {
+            get
+            {
+                _silaCulinaryEventRevenueLine ??= new SilaCulinaryEventRevenueLineRepository(_context);
+                return _silaCulinaryEventRevenueLine;
+            }
+        }
+
+        public ISilaCulinaryEventExpenseLineRepository SilaCulinaryEventExpenseLine
+        {
+            get
+            {
+                _silaCulinaryEventExpenseLine ??= new SilaCulinaryEventExpenseLineRepository(_context);
+                return _silaCulinaryEventExpenseLine;
+            }
+        }
+
+        public ISilaCulinaryFinancialExceptionRepository SilaCulinaryFinancialException
+        {
+            get
+            {
+                _silaCulinaryFinancialException ??= new SilaCulinaryFinancialExceptionRepository(_context);
+                return _silaCulinaryFinancialException;
+            }
+        }
+
+        public ISilaCulinaryFinancialScenarioRepository SilaCulinaryFinancialScenario
+        {
+            get
+            {
+                _silaCulinaryFinancialScenario ??= new SilaCulinaryFinancialScenarioRepository(_context);
+                return _silaCulinaryFinancialScenario;
+            }
+        }
+
+        public ISilaCulinaryAnalyticsConfigRepository SilaCulinaryAnalyticsConfig
+        {
+            get
+            {
+                _silaCulinaryAnalyticsConfig ??= new SilaCulinaryAnalyticsConfigRepository(_context);
+                return _silaCulinaryAnalyticsConfig;
+            }
+        }
+
+        public ISilaCulinarySimulationRepository SilaCulinarySimulation
+        {
+            get
+            {
+                _silaCulinarySimulation ??= new SilaCulinarySimulationRepository(_context);
+                return _silaCulinarySimulation;
+            }
+        }
+
+        public ISilaCulinaryOptimizationJobRepository SilaCulinaryOptimizationJob
+        {
+            get
+            {
+                _silaCulinaryOptimizationJob ??= new SilaCulinaryOptimizationJobRepository(_context);
+                return _silaCulinaryOptimizationJob;
+            }
+        }
+
+        public ISilaCulinaryRecommendationRepository SilaCulinaryRecommendation
+        {
+            get
+            {
+                _silaCulinaryRecommendation ??= new SilaCulinaryRecommendationRepository(_context);
+                return _silaCulinaryRecommendation;
+            }
+        }
+
+        public ISilaCulinaryWasteRecordRepository SilaCulinaryWasteRecord
+        {
+            get
+            {
+                _silaCulinaryWasteRecord ??= new SilaCulinaryWasteRecordRepository(_context);
+                return _silaCulinaryWasteRecord;
+            }
+        }
+
+        public ISilaCulinaryAnalyticsAuditRepository SilaCulinaryAnalyticsAudit
+        {
+            get
+            {
+                _silaCulinaryAnalyticsAudit ??= new SilaCulinaryAnalyticsAuditRepository(_context);
+                return _silaCulinaryAnalyticsAudit;
+            }
+        }
+
+        public ISilaCulinaryKitchenRepository SilaCulinaryKitchen { get => _silaCulinaryKitchen ??= new SilaCulinaryKitchenRepository(_context); }
+        public ISilaCulinaryWorkstationRepository SilaCulinaryWorkstation { get => _silaCulinaryWorkstation ??= new SilaCulinaryWorkstationRepository(_context); }
+        public ISilaCulinaryEquipmentRepository SilaCulinaryEquipment { get => _silaCulinaryEquipment ??= new SilaCulinaryEquipmentRepository(_context); }
+        public ISilaCulinaryStaffAssignmentRepository SilaCulinaryStaffAssignment { get => _silaCulinaryStaffAssignment ??= new SilaCulinaryStaffAssignmentRepository(_context); }
+        public ISilaCulinaryProductionDemandRepository SilaCulinaryProductionDemand { get => _silaCulinaryProductionDemand ??= new SilaCulinaryProductionDemandRepository(_context); }
+        public ISilaCulinaryProductionPlanRepository SilaCulinaryProductionPlan { get => _silaCulinaryProductionPlan ??= new SilaCulinaryProductionPlanRepository(_context); }
+        public ISilaCulinaryProductionPlanLineRepository SilaCulinaryProductionPlanLine { get => _silaCulinaryProductionPlanLine ??= new SilaCulinaryProductionPlanLineRepository(_context); }
+        public ISilaCulinaryProductionPlanVersionRepository SilaCulinaryProductionPlanVersion { get => _silaCulinaryProductionPlanVersion ??= new SilaCulinaryProductionPlanVersionRepository(_context); }
+        public ISilaCulinaryProductionOrderRepository SilaCulinaryProductionOrder { get => _silaCulinaryProductionOrder ??= new SilaCulinaryProductionOrderRepository(_context); }
+        public ISilaCulinaryProductionOrderIngredientRepository SilaCulinaryProductionOrderIngredient { get => _silaCulinaryProductionOrderIngredient ??= new SilaCulinaryProductionOrderIngredientRepository(_context); }
+        public ISilaCulinaryProductionBatchRepository SilaCulinaryProductionBatch { get => _silaCulinaryProductionBatch ??= new SilaCulinaryProductionBatchRepository(_context); }
+        public ISilaCulinaryProductionTaskRepository SilaCulinaryProductionTask { get => _silaCulinaryProductionTask ??= new SilaCulinaryProductionTaskRepository(_context); }
+        public ISilaCulinaryProductionPickingLineRepository SilaCulinaryProductionPickingLine { get => _silaCulinaryProductionPickingLine ??= new SilaCulinaryProductionPickingLineRepository(_context); }
+        public ISilaCulinaryProductionMaterialIssueRefRepository SilaCulinaryProductionMaterialIssueRef { get => _silaCulinaryProductionMaterialIssueRef ??= new SilaCulinaryProductionMaterialIssueRefRepository(_context); }
+        public ISilaCulinaryProductionQualityCheckpointRepository SilaCulinaryProductionQualityCheckpoint { get => _silaCulinaryProductionQualityCheckpoint ??= new SilaCulinaryProductionQualityCheckpointRepository(_context); }
+        public ISilaCulinaryProductionQualityResultRepository SilaCulinaryProductionQualityResult { get => _silaCulinaryProductionQualityResult ??= new SilaCulinaryProductionQualityResultRepository(_context); }
+        public ISilaCulinaryProductionExceptionRepository SilaCulinaryProductionException { get => _silaCulinaryProductionException ??= new SilaCulinaryProductionExceptionRepository(_context); }
+        public ISilaCulinaryProductionDispatchRepository SilaCulinaryProductionDispatch { get => _silaCulinaryProductionDispatch ??= new SilaCulinaryProductionDispatchRepository(_context); }
+        public ISilaCulinaryProductionAuditRepository SilaCulinaryProductionAudit { get => _silaCulinaryProductionAudit ??= new SilaCulinaryProductionAuditRepository(_context); }
+        public ISilaCulinaryReconciliationConfigRepository SilaCulinaryReconciliationConfig { get => _silaCulinaryReconciliationConfig ??= new SilaCulinaryReconciliationConfigRepository(_context); }
+        public ISilaCulinaryProductionConsumptionRepository SilaCulinaryProductionConsumption { get => _silaCulinaryProductionConsumption ??= new SilaCulinaryProductionConsumptionRepository(_context); }
+        public ISilaCulinaryAdditionalMaterialRequestRepository SilaCulinaryAdditionalMaterialRequest { get => _silaCulinaryAdditionalMaterialRequest ??= new SilaCulinaryAdditionalMaterialRequestRepository(_context); }
+        public ISilaCulinaryMaterialReturnRepository SilaCulinaryMaterialReturn { get => _silaCulinaryMaterialReturn ??= new SilaCulinaryMaterialReturnRepository(_context); }
+        public ISilaCulinaryMaterialIssueReversalRepository SilaCulinaryMaterialIssueReversal { get => _silaCulinaryMaterialIssueReversal ??= new SilaCulinaryMaterialIssueReversalRepository(_context); }
+        public ISilaCulinaryWasteEventRepository SilaCulinaryWasteEvent { get => _silaCulinaryWasteEvent ??= new SilaCulinaryWasteEventRepository(_context); }
+        public ISilaCulinaryFoodLeftoverRepository SilaCulinaryFoodLeftover { get => _silaCulinaryFoodLeftover ??= new SilaCulinaryFoodLeftoverRepository(_context); }
+        public ISilaCulinaryWasteDisposalRepository SilaCulinaryWasteDisposal { get => _silaCulinaryWasteDisposal ??= new SilaCulinaryWasteDisposalRepository(_context); }
+        public ISilaCulinaryProductionOutputConfirmationRepository SilaCulinaryProductionOutputConfirmation { get => _silaCulinaryProductionOutputConfirmation ??= new SilaCulinaryProductionOutputConfirmationRepository(_context); }
+        public ISilaCulinaryPortionSampleRepository SilaCulinaryPortionSample { get => _silaCulinaryPortionSample ??= new SilaCulinaryPortionSampleRepository(_context); }
+        public ISilaCulinaryProductionReconciliationRepository SilaCulinaryProductionReconciliation { get => _silaCulinaryProductionReconciliation ??= new SilaCulinaryProductionReconciliationRepository(_context); }
+        public ISilaCulinaryProductionReconciliationLineRepository SilaCulinaryProductionReconciliationLine { get => _silaCulinaryProductionReconciliationLine ??= new SilaCulinaryProductionReconciliationLineRepository(_context); }
+        public ISilaCulinaryLaborAllocationRepository SilaCulinaryLaborAllocation { get => _silaCulinaryLaborAllocation ??= new SilaCulinaryLaborAllocationRepository(_context); }
+        public ISilaCulinaryCentralKitchenAllocationRepository SilaCulinaryCentralKitchenAllocation { get => _silaCulinaryCentralKitchenAllocation ??= new SilaCulinaryCentralKitchenAllocationRepository(_context); }
+        public ISilaCulinaryBuffetReconciliationRepository SilaCulinaryBuffetReconciliation { get => _silaCulinaryBuffetReconciliation ??= new SilaCulinaryBuffetReconciliationRepository(_context); }
+        public ISilaCulinaryEventClosureRepository SilaCulinaryEventClosure { get => _silaCulinaryEventClosure ??= new SilaCulinaryEventClosureRepository(_context); }
+        public ISilaCulinaryErpReconciliationRefRepository SilaCulinaryErpReconciliationRef { get => _silaCulinaryErpReconciliationRef ??= new SilaCulinaryErpReconciliationRefRepository(_context); }
+        public ISilaCulinaryHistoricalLearningSnapshotRepository SilaCulinaryHistoricalLearningSnapshot { get => _silaCulinaryHistoricalLearningSnapshot ??= new SilaCulinaryHistoricalLearningSnapshotRepository(_context); }
+        public ISilaCulinaryReconciliationAuditRepository SilaCulinaryReconciliationAudit { get => _silaCulinaryReconciliationAudit ??= new SilaCulinaryReconciliationAuditRepository(_context); }
 
         public bool Save()
         {

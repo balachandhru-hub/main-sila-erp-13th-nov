@@ -10,6 +10,9 @@ namespace Buyer.Application.Features.Shared
         public List<ItemBuyerMaster> ChangedMaterials { get; set; } = new();
         public List<MaterialUomConversion> NewConversions { get; set; } = new();
         public List<MaterialUomConversion> UpdatedConversions { get; set; } = new();
+        /// <summary>Storage location to the materials the import adds to it (or reactivates there).</summary>
+        public Dictionary<Guid, HashSet<Guid>> StockingByLocation { get; set; } = new();
+        public int LocationAssignments => StockingByLocation.Values.Sum(x => x.Count);
         public List<SilaMaterialExcelRow> PriceRows { get; set; } = new();
         /// <summary>Materials of the file by code (case-insensitive).</summary>
         public Dictionary<string, ItemBuyerMaster> Materials { get; set; } = new(StringComparer.OrdinalIgnoreCase);

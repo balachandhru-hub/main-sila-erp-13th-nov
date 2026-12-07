@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using Buyer.Domain.Dtos;
 using Buyer.Domain.Entities;
 
 namespace Buyer.Application.Features.Shared
@@ -6,7 +7,8 @@ namespace Buyer.Application.Features.Shared
     /// <summary>
     /// The material Excel file: sheet "Materials" (one row per material, keyed by MaterialCode) and sheet "Conversions"
     /// (MaterialCode, FromUom, Factor, ToUom). Description, BaseUom and ApprovedUnitPrice are for reading only; a value in
-    /// NewUnitPrice requests a price change (approval), it never overwrites the approved price.
+    /// NewUnitPrice requests a price change (approval), it never overwrites the approved price. Plant and StorageLocation hold
+    /// semicolon separated codes (1050;1060 and FJ01;FL01); an import adds the material to those locations and never removes one.
     /// </summary>
     public static class SilaMaterialExcel
     {
@@ -20,13 +22,17 @@ namespace Buyer.Application.Features.Shared
         {
             "MaterialCode", "Description", "BaseUom", "Barcode", "InventoryItem", "InventoryType", "BatchManaged", "ExpiryManaged",
             "ShelfLifeDays", "SerialManaged", "StandardPrice", "MovingAveragePrice", "ApprovedUnitPrice", "NewUnitPrice", "Currency",
-            "PriceUom", "EffectiveFrom", "PriceReason"
+            "PriceUom", "EffectiveFrom", "PriceReason", "Plant", "StorageLocation", "ProductCategory", "ProductType",
+            "MaterialGroup", "MaterialGroupDescription", "ProductTypeDescription", "ProductCategoryDescription"
         };
 
         public static readonly string[] ConversionColumns = { "MaterialCode", "FromUom", "Factor", "ToUom" };
 
         /// <summary>The template (headers only) or the export of the given materials and their conversions.</summary>
-        public static byte[] Build(List<ItemBuyerMaster> materials, Dictionary<Guid, List<MaterialUomConversion>> conversions)
+        public static byte[] Build(
+            List<ItemBuyerMaster> materials,
+            Dictionary<Guid, List<MaterialUomConversion>> conversions,
+            Dictionary<Guid, List<SilaMaterialLocationDto>>? stocking = null)
         {
             using XLWorkbook workbook = new XLWorkbook();
             IXLWorksheet sheet = workbook.Worksheets.Add(MATERIALS_SHEET);
@@ -48,6 +54,18 @@ namespace Buyer.Application.Features.Shared
                 SetNumber(sheet.Cell(row, 12), material.MovingAveragePrice);
                 SetNumber(sheet.Cell(row, 13), material.UnitCost);
                 sheet.Cell(row, 15).Value = material.Currency ?? string.Empty;
+                sheet.Cell(row, 21).Value = material.ProductCategory ?? string.Empty;
+                sheet.Cell(row, 22).Value = material.ProductType ?? string.Empty;
+                sheet.Cell(row, 23).Value = material.MaterialGroup ?? string.Empty;
+                sheet.Cell(row, 24).Value = material.MaterialGroupDescription ?? string.Empty;
+                sheet.Cell(row, 25).Value = material.ProductTypeDescription ?? SilaProductClassifier.DescribeType(material.ProductType) ?? string.Empty;
+                sheet.Cell(row, 26).Value = material.ProductCategoryDescription ?? string.Empty;
+                if (stocking != null && stocking.TryGetValue(material.Id, out List<SilaMaterialLocationDto>? locations))
+                {
+                    sheet.Cell(row, 19).Value = SilaMaterialStocking.JoinList(locations.Select(x => x.PlantCode));
+                    sheet.Cell(row, 20).Value = SilaMaterialStocking.JoinList(locations.Select(x => x.LocationCode));
+                }
+
                 row++;
             }
 

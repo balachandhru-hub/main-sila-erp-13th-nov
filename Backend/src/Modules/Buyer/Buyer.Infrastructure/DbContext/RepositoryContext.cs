@@ -116,6 +116,7 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<Invoice> Invoice { get; set; }
         public DbSet<RecipeFamily> RecipeFamily { get; set; }
         public DbSet<RecipeCategory> RecipeCategory { get; set; }
+        public DbSet<GoodsIssueCostCenter> GoodsIssueCostCenter { get; set; }
         public DbSet<SilaApprovalStep> SilaApprovalStep { get; set; }
         public DbSet<PosSource> PosSource { get; set; }
         public DbSet<PosOutletMapping> PosOutletMapping { get; set; }
@@ -128,10 +129,17 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<LocationMaterialThreshold> LocationMaterialThreshold { get; set; }
         public DbSet<SilaSupplier> SilaSupplier { get; set; }
         public DbSet<CompanyCodeMaster> CompanyCodeMaster { get; set; }
+        public DbSet<SilaPlant> SilaPlant { get; set; }
+        public DbSet<SilaLocationLookup> SilaLocationLookup { get; set; }
         public DbSet<InvoiceExtraction> InvoiceExtraction { get; set; }
         public DbSet<SilaOcrConfiguration> SilaOcrConfiguration { get; set; }
         public DbSet<RecipeSubstitutionProposal> RecipeSubstitutionProposal { get; set; }
+        public DbSet<ApprovedIngredientSubstitution> ApprovedIngredientSubstitution { get; set; }
+        public DbSet<IngredientSwapRecord> IngredientSwapRecord { get; set; }
+        public DbSet<LocationIngredientSwapSettings> LocationIngredientSwapSettings { get; set; }
         public DbSet<StockCountPhoto> StockCountPhoto { get; set; }
+        public DbSet<InventoryEvidence> InventoryEvidence { get; set; }
+        public DbSet<SilaUserPreference> SilaUserPreference { get; set; }
         public DbSet<SilaDocumentSequence> SilaDocumentSequence { get; set; }
         public DbSet<InvoiceItem> InvoiceItem { get; set; }
         public DbSet<CreditMemo> CreditMemo { get; set; }
@@ -144,6 +152,118 @@ namespace Buyer.Infrastructure.DbContext
         public DbSet<MenuPosMapping> MenuPosMapping { get; set; }
         public DbSet<PmsDemandSnapshot> PmsDemandSnapshot { get; set; }
         public DbSet<MenuEngineeringSettings> MenuEngineeringSettings { get; set; }
+        public DbSet<MenuItemVersion> MenuItemVersion { get; set; }
+        public DbSet<MenuEngineeringScenario> MenuEngineeringScenario { get; set; }
+        public DbSet<MenuEngineeringApprovalHistory> MenuEngineeringApprovalHistory { get; set; }
+        public DbSet<MenuDemandOverride> MenuDemandOverride { get; set; }
+        public DbSet<MenuEngineeringConfigHistory> MenuEngineeringConfigHistory { get; set; }
+        public DbSet<MenuEngineeringAgentRun> MenuEngineeringAgentRun { get; set; }
+        public DbSet<MenuEngineeringRecommendation> MenuEngineeringRecommendation { get; set; }
+        public DbSet<MenuEngineeringProactiveAlert> MenuEngineeringProactiveAlert { get; set; }
+        public DbSet<MenuEngineeringLearningOutcome> MenuEngineeringLearningOutcome { get; set; }
+        public DbSet<MenuEngineeringModelEvaluation> MenuEngineeringModelEvaluation { get; set; }
+        public DbSet<MenuEngineeringAiFeedback> MenuEngineeringAiFeedback { get; set; }
+        public DbSet<MenuEngineeringTwinSnapshot> MenuEngineeringTwinSnapshot { get; set; }
+        public DbSet<MenuEngineeringTwinSimulationRun> MenuEngineeringTwinSimulationRun { get; set; }
+        public DbSet<MenuEngineeringModelDriftEvent> MenuEngineeringModelDriftEvent { get; set; }
+        public DbSet<MenuEngineeringBusinessEvent> MenuEngineeringBusinessEvent { get; set; }
+        public DbSet<MenuEngineeringAgentAutonomyPolicy> MenuEngineeringAgentAutonomyPolicy { get; set; }
+        public DbSet<MenuEngineeringActionPlan> MenuEngineeringActionPlan { get; set; }
+        public DbSet<MenuEngineeringActionItem> MenuEngineeringActionItem { get; set; }
+        public DbSet<MenuEngineeringRealizedBenefit> MenuEngineeringRealizedBenefit { get; set; }
+        public DbSet<MenuEngineeringExecutiveBriefing> MenuEngineeringExecutiveBriefing { get; set; }
+        public DbSet<MenuEngineeringIntegrationMonitorEvent> MenuEngineeringIntegrationMonitorEvent { get; set; }
+        public DbSet<RecipeLegacyBatch> RecipeLegacyBatch { get; set; }
+        public DbSet<RecipeLegacyRecipe> RecipeLegacyRecipe { get; set; }
+        public DbSet<RecipeLegacyMaterialMap> RecipeLegacyMaterialMap { get; set; }
+        public DbSet<RecipeLegacyImage> RecipeLegacyImage { get; set; }
+        public DbSet<SilaUserPurchasingProfile> SilaUserPurchasingProfile { get; set; }
+        public DbSet<SilaUserPoFlexConfig> SilaUserPoFlexConfig { get; set; }
+        public DbSet<SilaUserPoFlexParam> SilaUserPoFlexParam { get; set; }
+        public DbSet<SilaUserPoFlexCondition> SilaUserPoFlexCondition { get; set; }
+        public DbSet<SilaVoicePoSession> SilaVoicePoSession { get; set; }
+        public DbSet<SilaVoicePoTurn> SilaVoicePoTurn { get; set; }
+        public DbSet<SilaCulinaryAiConfiguration> SilaCulinaryAiConfiguration { get; set; }
+        public DbSet<SilaCulinaryRecipeDraft> SilaCulinaryRecipeDraft { get; set; }
+        public DbSet<SilaCulinaryRecipeRevision> SilaCulinaryRecipeRevision { get; set; }
+        public DbSet<SilaCulinaryAiUsageLog> SilaCulinaryAiUsageLog { get; set; }
+        public DbSet<SilaCulinaryMaterialMapping> SilaCulinaryMaterialMapping { get; set; }
+        public DbSet<SilaCulinaryMaterialMappingHistory> SilaCulinaryMaterialMappingHistory { get; set; }
+        public DbSet<SilaCulinaryMaterialAlias> SilaCulinaryMaterialAlias { get; set; }
+        public DbSet<SilaCulinaryMaterialFeedback> SilaCulinaryMaterialFeedback { get; set; }
+        public DbSet<SilaCulinaryMaterialIndexState> SilaCulinaryMaterialIndexState { get; set; }
+        public DbSet<SilaCulinaryMaterialRequest> SilaCulinaryMaterialRequest { get; set; }
+        public DbSet<SilaCulinaryMaterialRequestLink> SilaCulinaryMaterialRequestLink { get; set; }
+        public DbSet<SilaCulinaryMaterialRequestHistory> SilaCulinaryMaterialRequestHistory { get; set; }
+        public DbSet<SilaCulinaryCostingSnapshot> SilaCulinaryCostingSnapshot { get; set; }
+        public DbSet<SilaCulinaryRecipeLifecycle> SilaCulinaryRecipeLifecycle { get; set; }
+        public DbSet<SilaCulinaryEvent> SilaCulinaryEvent { get; set; }
+        public DbSet<SilaCulinaryEventSession> SilaCulinaryEventSession { get; set; }
+        public DbSet<SilaCulinaryEventTemplate> SilaCulinaryEventTemplate { get; set; }
+        public DbSet<SilaCulinaryMenu> SilaCulinaryMenu { get; set; }
+        public DbSet<SilaCulinaryMenuLine> SilaCulinaryMenuLine { get; set; }
+        public DbSet<SilaCulinaryEventRevision> SilaCulinaryEventRevision { get; set; }
+        public DbSet<SilaCulinaryMrpRun> SilaCulinaryMrpRun { get; set; }
+        public DbSet<SilaCulinaryMrpLine> SilaCulinaryMrpLine { get; set; }
+        public DbSet<SilaCulinaryMrpException> SilaCulinaryMrpException { get; set; }
+        public DbSet<SilaCulinaryMrpScenario> SilaCulinaryMrpScenario { get; set; }
+        public DbSet<SilaCulinaryMrpSnapshot> SilaCulinaryMrpSnapshot { get; set; }
+        public DbSet<SilaCulinaryProcurementPlan> SilaCulinaryProcurementPlan { get; set; }
+        public DbSet<SilaCulinaryProcurementLine> SilaCulinaryProcurementLine { get; set; }
+        public DbSet<SilaCulinaryStockReservation> SilaCulinaryStockReservation { get; set; }
+        public DbSet<SilaCulinaryProcurementAllocation> SilaCulinaryProcurementAllocation { get; set; }
+        public DbSet<SilaCulinaryProcurementException> SilaCulinaryProcurementException { get; set; }
+        public DbSet<SilaCulinaryProcurementScenario> SilaCulinaryProcurementScenario { get; set; }
+        public DbSet<SilaCulinaryFinancialConfig> SilaCulinaryFinancialConfig { get; set; }
+        public DbSet<SilaCulinaryEventFinancialPlan> SilaCulinaryEventFinancialPlan { get; set; }
+        public DbSet<SilaCulinaryEventRevenueLine> SilaCulinaryEventRevenueLine { get; set; }
+        public DbSet<SilaCulinaryEventExpenseLine> SilaCulinaryEventExpenseLine { get; set; }
+        public DbSet<SilaCulinaryFinancialException> SilaCulinaryFinancialException { get; set; }
+        public DbSet<SilaCulinaryFinancialScenario> SilaCulinaryFinancialScenario { get; set; }
+        public DbSet<SilaCulinaryAnalyticsConfig> SilaCulinaryAnalyticsConfig { get; set; }
+        public DbSet<SilaCulinarySimulation> SilaCulinarySimulation { get; set; }
+        public DbSet<SilaCulinaryOptimizationJob> SilaCulinaryOptimizationJob { get; set; }
+        public DbSet<SilaCulinaryRecommendation> SilaCulinaryRecommendation { get; set; }
+        public DbSet<SilaCulinaryWasteRecord> SilaCulinaryWasteRecord { get; set; }
+        public DbSet<SilaCulinaryAnalyticsAudit> SilaCulinaryAnalyticsAudit { get; set; }
+        public DbSet<SilaCulinaryKitchen> SilaCulinaryKitchen { get; set; }
+        public DbSet<SilaCulinaryWorkstation> SilaCulinaryWorkstation { get; set; }
+        public DbSet<SilaCulinaryEquipment> SilaCulinaryEquipment { get; set; }
+        public DbSet<SilaCulinaryStaffAssignment> SilaCulinaryStaffAssignment { get; set; }
+        public DbSet<SilaCulinaryProductionDemand> SilaCulinaryProductionDemand { get; set; }
+        public DbSet<SilaCulinaryProductionPlan> SilaCulinaryProductionPlan { get; set; }
+        public DbSet<SilaCulinaryProductionPlanLine> SilaCulinaryProductionPlanLine { get; set; }
+        public DbSet<SilaCulinaryProductionPlanVersion> SilaCulinaryProductionPlanVersion { get; set; }
+        public DbSet<SilaCulinaryProductionOrder> SilaCulinaryProductionOrder { get; set; }
+        public DbSet<SilaCulinaryProductionOrderIngredient> SilaCulinaryProductionOrderIngredient { get; set; }
+        public DbSet<SilaCulinaryProductionBatch> SilaCulinaryProductionBatch { get; set; }
+        public DbSet<SilaCulinaryProductionTask> SilaCulinaryProductionTask { get; set; }
+        public DbSet<SilaCulinaryProductionPickingLine> SilaCulinaryProductionPickingLine { get; set; }
+        public DbSet<SilaCulinaryProductionMaterialIssueRef> SilaCulinaryProductionMaterialIssueRef { get; set; }
+        public DbSet<SilaCulinaryProductionQualityCheckpoint> SilaCulinaryProductionQualityCheckpoint { get; set; }
+        public DbSet<SilaCulinaryProductionQualityResult> SilaCulinaryProductionQualityResult { get; set; }
+        public DbSet<SilaCulinaryProductionException> SilaCulinaryProductionException { get; set; }
+        public DbSet<SilaCulinaryProductionDispatch> SilaCulinaryProductionDispatch { get; set; }
+        public DbSet<SilaCulinaryProductionAudit> SilaCulinaryProductionAudit { get; set; }
+        public DbSet<SilaCulinaryReconciliationConfig> SilaCulinaryReconciliationConfig { get; set; }
+        public DbSet<SilaCulinaryProductionConsumption> SilaCulinaryProductionConsumption { get; set; }
+        public DbSet<SilaCulinaryAdditionalMaterialRequest> SilaCulinaryAdditionalMaterialRequest { get; set; }
+        public DbSet<SilaCulinaryMaterialReturn> SilaCulinaryMaterialReturn { get; set; }
+        public DbSet<SilaCulinaryMaterialIssueReversal> SilaCulinaryMaterialIssueReversal { get; set; }
+        public DbSet<SilaCulinaryWasteEvent> SilaCulinaryWasteEvent { get; set; }
+        public DbSet<SilaCulinaryFoodLeftover> SilaCulinaryFoodLeftover { get; set; }
+        public DbSet<SilaCulinaryWasteDisposal> SilaCulinaryWasteDisposal { get; set; }
+        public DbSet<SilaCulinaryProductionOutputConfirmation> SilaCulinaryProductionOutputConfirmation { get; set; }
+        public DbSet<SilaCulinaryPortionSample> SilaCulinaryPortionSample { get; set; }
+        public DbSet<SilaCulinaryProductionReconciliation> SilaCulinaryProductionReconciliation { get; set; }
+        public DbSet<SilaCulinaryProductionReconciliationLine> SilaCulinaryProductionReconciliationLine { get; set; }
+        public DbSet<SilaCulinaryLaborAllocation> SilaCulinaryLaborAllocation { get; set; }
+        public DbSet<SilaCulinaryCentralKitchenAllocation> SilaCulinaryCentralKitchenAllocation { get; set; }
+        public DbSet<SilaCulinaryBuffetReconciliation> SilaCulinaryBuffetReconciliation { get; set; }
+        public DbSet<SilaCulinaryEventClosure> SilaCulinaryEventClosure { get; set; }
+        public DbSet<SilaCulinaryErpReconciliationRef> SilaCulinaryErpReconciliationRef { get; set; }
+        public DbSet<SilaCulinaryHistoricalLearningSnapshot> SilaCulinaryHistoricalLearningSnapshot { get; set; }
+        public DbSet<SilaCulinaryReconciliationAudit> SilaCulinaryReconciliationAudit { get; set; }
 
 
         protected override void OnModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder)
@@ -305,6 +425,8 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<RecipeFamily>().HasIndex(a => new { a.BuyerId, a.Code }).IsUnique();
             _ = modelBuilder.Entity<RecipeCategory>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<RecipeCategory>().HasIndex(a => new { a.BuyerId, a.Code }).IsUnique();
+            _ = modelBuilder.Entity<GoodsIssueCostCenter>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<GoodsIssueCostCenter>().HasIndex(a => new { a.BuyerId, a.PropertyId, a.Scope, a.StorageLocationCode }).IsUnique();
             _ = modelBuilder.Entity<SilaApprovalStep>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<SilaApprovalStep>().HasIndex(a => new { a.ReferenceType, a.ReferenceId, a.Version });
             _ = modelBuilder.Entity<SilaApprovalStep>().HasIndex(a => new { a.UserId, a.Status });
@@ -332,14 +454,64 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<SilaSupplier>().HasIndex(a => new { a.BuyerId, a.SupplierCode }).IsUnique();
             _ = modelBuilder.Entity<CompanyCodeMaster>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<CompanyCodeMaster>().HasIndex(a => new { a.BuyerId, a.Code }).IsUnique();
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => new { a.BuyerId, a.PlantCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaPlant>().HasIndex(a => a.CompanyCodeId);
+            _ = modelBuilder.Entity<SilaLocationLookup>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaLocationLookup>().HasIndex(a => new { a.BuyerId, a.Kind, a.Code }).IsUnique();
             _ = modelBuilder.Entity<InvoiceExtraction>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<InvoiceExtraction>().HasIndex(a => new { a.InvoiceId, a.Attempt });
             _ = modelBuilder.Entity<SilaOcrConfiguration>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<SilaOcrConfiguration>().HasIndex(a => a.BuyerId).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryAiConfiguration>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryAiConfiguration>().HasIndex(a => a.BuyerId).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryRecipeDraft>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryRecipeDraft>().HasIndex(a => new { a.BuyerId, a.DraftReference }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryRecipeDraft>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryRecipeRevision>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryRecipeRevision>().HasIndex(a => new { a.DraftId, a.RevisionNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryAiUsageLog>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryAiUsageLog>().HasIndex(a => new { a.BuyerId, a.DateCreated });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialMapping>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialMapping>().HasIndex(a => new { a.BuyerId, a.DraftId, a.IngredientTempRef }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialMapping>().HasIndex(a => new { a.BuyerId, a.MappingStatus });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialMappingHistory>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialMappingHistory>().HasIndex(a => new { a.BuyerId, a.DraftId, a.IngredientTempRef });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialAlias>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialAlias>().HasIndex(a => new { a.BuyerId, a.NormalizedAlias, a.PropertyId });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialAlias>().HasIndex(a => new { a.BuyerId, a.ApprovalStatus });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialFeedback>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialFeedback>().HasIndex(a => new { a.BuyerId, a.FeedbackType });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialIndexState>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialIndexState>().HasIndex(a => a.BuyerId).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequest>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequest>().HasIndex(a => new { a.BuyerId, a.RequestReference }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequest>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestLink>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestLink>().HasIndex(a => new { a.BuyerId, a.MaterialRequestId, a.DraftId, a.IngredientTempRef }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestHistory>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestHistory>().HasIndex(a => new { a.BuyerId, a.MaterialRequestId });
+            _ = modelBuilder.Entity<SilaCulinaryCostingSnapshot>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryCostingSnapshot>().HasIndex(a => new { a.BuyerId, a.CostingReference }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryCostingSnapshot>().HasIndex(a => new { a.BuyerId, a.DraftId });
+            _ = modelBuilder.Entity<SilaCulinaryRecipeLifecycle>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaCulinaryRecipeLifecycle>().HasIndex(a => new { a.BuyerId, a.DraftId }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryRecipeLifecycle>().HasIndex(a => new { a.BuyerId, a.ProductionRecipeId });
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => new { a.BuyerId, a.ProposalNumber }).IsUnique();
             _ = modelBuilder.Entity<RecipeSubstitutionProposal>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => new { a.BuyerId, a.OriginalMaterialId, a.ReplacementMaterialId });
+            _ = modelBuilder.Entity<ApprovedIngredientSubstitution>().HasIndex(a => new { a.BuyerId, a.ApprovalStatus });
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.SwapNumber }).IsUnique();
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<IngredientSwapRecord>().HasIndex(a => new { a.BuyerId, a.RecipeId });
+            _ = modelBuilder.Entity<LocationIngredientSwapSettings>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<LocationIngredientSwapSettings>().HasIndex(a => new { a.BuyerId, a.LocationId }).IsUnique();
             _ = modelBuilder.Entity<StockCountPhoto>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<InventoryEvidence>().HasIndex(a => new { a.BuyerId, a.ReferenceType, a.ReferenceId });
+            _ = modelBuilder.Entity<SilaUserPreference>().HasIndex(a => new { a.BuyerId, a.UserId, a.Scope }).IsUnique();
             _ = modelBuilder.Entity<SilaDocumentSequence>().HasIndex(a => a.IsActive);
             _ = modelBuilder.Entity<SilaDocumentSequence>().HasIndex(a => new { a.BuyerId, a.Prefix }).IsUnique();
             _ = modelBuilder.Entity<InternalTransferOrder>().HasIndex(a => new { a.BuyerId, a.ItoNumber }).IsUnique();
@@ -348,6 +520,28 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<StockCount>().HasIndex(a => new { a.BuyerId, a.CountNumber }).IsUnique();
             _ = modelBuilder.Entity<StockShortageEnquiry>().HasIndex(a => new { a.BuyerId, a.EnquiryNumber }).IsUnique();
             _ = modelBuilder.Entity<PosSalesBatch>().HasIndex(a => new { a.BuyerId, a.BatchNumber }).IsUnique();
+            _ = modelBuilder.Entity<RecipeLegacyBatch>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<RecipeLegacyBatch>().HasIndex(a => new { a.BuyerId, a.BatchNumber }).IsUnique();
+            _ = modelBuilder.Entity<RecipeLegacyRecipe>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<RecipeLegacyRecipe>().HasIndex(a => new { a.BuyerId, a.BatchId, a.LegacyRecipeId }).IsUnique();
+            _ = modelBuilder.Entity<RecipeLegacyRecipe>().HasIndex(a => new { a.BatchId, a.ValidationStatus });
+            _ = modelBuilder.Entity<RecipeLegacyMaterialMap>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<RecipeLegacyMaterialMap>().HasIndex(a => new { a.BatchId, a.LegacyRecipeId, a.IngredientLine });
+            _ = modelBuilder.Entity<RecipeLegacyImage>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<RecipeLegacyImage>().HasIndex(a => new { a.BatchId, a.Status });
+            _ = modelBuilder.Entity<SilaUserPurchasingProfile>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaUserPurchasingProfile>().HasIndex(a => new { a.BuyerId, a.UserId, a.Status });
+            _ = modelBuilder.Entity<SilaUserPurchasingProfile>().HasIndex(a => new { a.BuyerId, a.UserId, a.IsDefault });
+            _ = modelBuilder.Entity<SilaUserPoFlexConfig>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaUserPoFlexConfig>().HasIndex(a => new { a.BuyerId, a.UserId, a.ConfigType, a.Status });
+            _ = modelBuilder.Entity<SilaUserPoFlexParam>().HasIndex(a => a.ConfigId);
+            _ = modelBuilder.Entity<SilaUserPoFlexCondition>().HasIndex(a => a.ConfigId);
+            _ = modelBuilder.Entity<SilaVoicePoSession>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaVoicePoSession>().HasIndex(a => new { a.BuyerId, a.SessionNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaVoicePoSession>().HasIndex(a => new { a.BuyerId, a.UserId, a.Status });
+            _ = modelBuilder.Entity<SilaVoicePoSession>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey });
+            _ = modelBuilder.Entity<SilaVoicePoTurn>().HasIndex(a => a.IsActive);
+            _ = modelBuilder.Entity<SilaVoicePoTurn>().HasIndex(a => new { a.SessionId, a.TurnNumber }).IsUnique();
             _ = modelBuilder.Entity<GoodsReceipt>().HasIndex(a => new { a.BuyerId, a.GrnNumber }).IsUnique();
             _ = modelBuilder.Entity<InventoryTransaction>().HasIndex(a => new { a.BuyerId, a.TransactionNumber }).IsUnique();
             // SILA ME hardening: indexes for the location-scoped lists and the job lookups.
@@ -363,6 +557,7 @@ namespace Buyer.Infrastructure.DbContext
             _ = modelBuilder.Entity<PosSalesTransaction>().HasIndex(a => new { a.BuyerId, a.BusinessDate });
             _ = modelBuilder.Entity<PosSalesTransaction>().HasIndex(a => a.BatchId);
             _ = modelBuilder.Entity<PosSalesTransaction>().HasIndex(a => a.ErpPostingId);
+            _ = modelBuilder.Entity<PosSalesTransaction>().HasIndex(a => new { a.BuyerId, a.OriginalTransactionId });
             _ = modelBuilder.Entity<SilaApprovalStep>().HasIndex(a => new { a.BuyerId, a.ReferenceType, a.Status });
             _ = modelBuilder.Entity<Invoice>().HasIndex(a => new { a.BuyerId, a.Status });
             _ = modelBuilder.Entity<Invoice>().HasIndex(a => new { a.BuyerId, a.ContentHash });
@@ -387,6 +582,118 @@ namespace Buyer.Infrastructure.DbContext
 
 
 
+
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestLink>()
+                .HasOne(x => x.MaterialRequest)
+                .WithMany()
+                .HasForeignKey(x => x.MaterialRequestId)
+                .OnDelete(DeleteBehavior.NoAction);
+            _ = modelBuilder.Entity<SilaCulinaryMaterialRequestHistory>()
+                .HasOne(x => x.MaterialRequest)
+                .WithMany()
+                .HasForeignKey(x => x.MaterialRequestId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            _ = modelBuilder.Entity<SilaCulinaryEvent>().HasIndex(a => new { a.BuyerId, a.EventCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryEvent>().HasIndex(a => new { a.BuyerId, a.StartDateUtc, a.EndDateUtc });
+            _ = modelBuilder.Entity<SilaCulinaryEvent>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryEventSession>().HasIndex(a => new { a.BuyerId, a.EventId, a.SessionDateUtc });
+            _ = modelBuilder.Entity<SilaCulinaryEventTemplate>().HasIndex(a => new { a.BuyerId, a.TemplateCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMenu>().HasIndex(a => new { a.BuyerId, a.MenuCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMenu>().HasIndex(a => new { a.BuyerId, a.EventId });
+            _ = modelBuilder.Entity<SilaCulinaryMenuLine>().HasIndex(a => new { a.BuyerId, a.MenuId, a.SortOrder });
+            _ = modelBuilder.Entity<SilaCulinaryEventRevision>().HasIndex(a => new { a.BuyerId, a.EventId, a.RevisionNumber });
+            _ = modelBuilder.Entity<SilaCulinaryMrpRun>().HasIndex(a => new { a.BuyerId, a.MrpCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMrpRun>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryMrpRun>().HasIndex(a => new { a.BuyerId, a.PropertyId });
+            _ = modelBuilder.Entity<SilaCulinaryMrpLine>().HasIndex(a => new { a.BuyerId, a.MrpRunId, a.RequiredDateBucket });
+            _ = modelBuilder.Entity<SilaCulinaryMrpLine>().HasIndex(a => new { a.BuyerId, a.MaterialId });
+            _ = modelBuilder.Entity<SilaCulinaryMrpException>().HasIndex(a => new { a.BuyerId, a.MrpRunId, a.ResolutionStatus });
+            _ = modelBuilder.Entity<SilaCulinaryMrpScenario>().HasIndex(a => new { a.BuyerId, a.MrpRunId });
+            _ = modelBuilder.Entity<SilaCulinaryMrpSnapshot>().HasIndex(a => new { a.BuyerId, a.MrpRunId, a.VersionNumber });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementPlan>().HasIndex(a => new { a.BuyerId, a.PlanCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProcurementPlan>().HasIndex(a => new { a.BuyerId, a.MrpRunId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementPlan>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementLine>().HasIndex(a => new { a.BuyerId, a.ProcurementPlanId, a.MaterialCode });
+            _ = modelBuilder.Entity<SilaCulinaryStockReservation>().HasIndex(a => new { a.BuyerId, a.ReservationCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryStockReservation>().HasIndex(a => new { a.BuyerId, a.LocationId, a.MaterialId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryStockReservation>().HasIndex(a => new { a.BuyerId, a.EventId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementAllocation>().HasIndex(a => new { a.BuyerId, a.ProcurementPlanId, a.AllocationType });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementAllocation>().HasIndex(a => new { a.BuyerId, a.PurchaseOrderItemId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementAllocation>().HasIndex(a => new { a.BuyerId, a.InternalTransferOrderId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementAllocation>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementException>().HasIndex(a => new { a.BuyerId, a.ProcurementPlanId, a.ResolutionStatus });
+            _ = modelBuilder.Entity<SilaCulinaryProcurementScenario>().HasIndex(a => new { a.BuyerId, a.ProcurementPlanId });
+            _ = modelBuilder.Entity<SilaCulinaryFinancialConfig>().HasIndex(a => a.BuyerId).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryEventFinancialPlan>().HasIndex(a => new { a.BuyerId, a.PlanCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryEventFinancialPlan>().HasIndex(a => new { a.BuyerId, a.EventId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryEventFinancialPlan>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey });
+            _ = modelBuilder.Entity<SilaCulinaryEventRevenueLine>().HasIndex(a => new { a.BuyerId, a.EventFinancialPlanId });
+            _ = modelBuilder.Entity<SilaCulinaryEventExpenseLine>().HasIndex(a => new { a.BuyerId, a.EventFinancialPlanId, a.Category });
+            _ = modelBuilder.Entity<SilaCulinaryFinancialException>().HasIndex(a => new { a.BuyerId, a.EventFinancialPlanId, a.ResolutionStatus });
+            _ = modelBuilder.Entity<SilaCulinaryFinancialScenario>().HasIndex(a => new { a.BuyerId, a.EventFinancialPlanId });
+            _ = modelBuilder.Entity<SilaCulinaryAnalyticsConfig>().HasIndex(a => new { a.BuyerId, a.PropertyId }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinarySimulation>().HasIndex(a => new { a.BuyerId, a.SimulationCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryOptimizationJob>().HasIndex(a => new { a.BuyerId, a.JobCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryOptimizationJob>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryRecommendation>().HasIndex(a => new { a.BuyerId, a.RecommendationCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryRecommendation>().HasIndex(a => new { a.BuyerId, a.DeduplicationKey });
+            _ = modelBuilder.Entity<SilaCulinaryRecommendation>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<SilaCulinaryWasteRecord>().HasIndex(a => new { a.BuyerId, a.WasteNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryWasteRecord>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey });
+            _ = modelBuilder.Entity<SilaCulinaryAnalyticsAudit>().HasIndex(a => new { a.BuyerId, a.ExecutedAtUtc });
+            _ = modelBuilder.Entity<SilaCulinaryKitchen>().HasIndex(a => new { a.BuyerId, a.KitchenCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryWorkstation>().HasIndex(a => new { a.BuyerId, a.KitchenId, a.WorkstationCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryEquipment>().HasIndex(a => new { a.BuyerId, a.KitchenId, a.EquipmentCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryStaffAssignment>().HasIndex(a => new { a.BuyerId, a.KitchenId, a.UserId });
+            _ = modelBuilder.Entity<SilaCulinaryProductionDemand>().HasIndex(a => new { a.BuyerId, a.SourceDocumentKey }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionPlan>().HasIndex(a => new { a.BuyerId, a.PlanCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionOrder>().HasIndex(a => new { a.BuyerId, a.OrderNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionBatch>().HasIndex(a => new { a.BuyerId, a.BatchNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionMaterialIssueRef>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionException>().HasIndex(a => new { a.BuyerId, a.ExceptionCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionDispatch>().HasIndex(a => new { a.BuyerId, a.DispatchNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionAudit>().HasIndex(a => new { a.BuyerId, a.ExecutedAtUtc });
+            _ = modelBuilder.Entity<SilaCulinaryProductionConsumption>().HasIndex(a => new { a.BuyerId, a.ConsumptionNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionConsumption>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryAdditionalMaterialRequest>().HasIndex(a => new { a.BuyerId, a.RequestNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialReturn>().HasIndex(a => new { a.BuyerId, a.ReturnNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryMaterialIssueReversal>().HasIndex(a => new { a.BuyerId, a.ReversalNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryWasteEvent>().HasIndex(a => new { a.BuyerId, a.WasteCode }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryFoodLeftover>().HasIndex(a => new { a.BuyerId, a.LeftoverNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryWasteDisposal>().HasIndex(a => new { a.BuyerId, a.DisposalNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionOutputConfirmation>().HasIndex(a => new { a.BuyerId, a.ConfirmationNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryProductionReconciliation>().HasIndex(a => new { a.BuyerId, a.ReconciliationNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryEventClosure>().HasIndex(a => new { a.BuyerId, a.ClosureNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryErpReconciliationRef>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryHistoricalLearningSnapshot>().HasIndex(a => new { a.BuyerId, a.SnapshotNumber }).IsUnique();
+            _ = modelBuilder.Entity<SilaCulinaryReconciliationAudit>().HasIndex(a => new { a.BuyerId, a.ExecutedAtUtc });
+            _ = modelBuilder.Entity<MenuItemVersion>().HasIndex(a => new { a.BuyerId, a.MenuItemId, a.VersionNumber });
+            _ = modelBuilder.Entity<MenuEngineeringScenario>().HasIndex(a => new { a.BuyerId, a.MenuPlanId });
+            _ = modelBuilder.Entity<MenuEngineeringApprovalHistory>().HasIndex(a => new { a.BuyerId, a.EntityType, a.EntityId, a.ActionAtUtc });
+            _ = modelBuilder.Entity<MenuDemandOverride>().HasIndex(a => new { a.BuyerId, a.BusinessDate, a.OutletLocationId });
+            _ = modelBuilder.Entity<MenuEngineeringConfigHistory>().HasIndex(a => new { a.BuyerId, a.PropertyId, a.ConfigVersion });
+            _ = modelBuilder.Entity<MenuEngineeringAgentRun>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringRecommendation>().HasIndex(a => new { a.BuyerId, a.Status, a.Priority });
+            _ = modelBuilder.Entity<MenuEngineeringProactiveAlert>().HasIndex(a => new { a.BuyerId, a.DeduplicationKey });
+            _ = modelBuilder.Entity<MenuEngineeringLearningOutcome>().HasIndex(a => new { a.BuyerId, a.DatasetVersion, a.CapturedAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringModelEvaluation>().HasIndex(a => new { a.BuyerId, a.ModelName, a.EvaluatedAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringAiFeedback>().HasIndex(a => new { a.BuyerId, a.AgentId, a.SubmittedAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringTwinSnapshot>().HasIndex(a => new { a.BuyerId, a.SnapshotType, a.CapturedAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringTwinSnapshot>().HasIndex(a => new { a.BuyerId, a.MenuPlanId, a.VersionNumber });
+            _ = modelBuilder.Entity<MenuEngineeringTwinSimulationRun>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringTwinSimulationRun>().HasIndex(a => new { a.BuyerId, a.RunType, a.Status });
+            _ = modelBuilder.Entity<MenuEngineeringModelDriftEvent>().HasIndex(a => new { a.BuyerId, a.ModelName, a.DetectedAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringBusinessEvent>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringBusinessEvent>().HasIndex(a => new { a.BuyerId, a.ProcessingStatus, a.EffectiveAtUtc });
+            _ = modelBuilder.Entity<MenuEngineeringAgentAutonomyPolicy>().HasIndex(a => new { a.BuyerId, a.PropertyId, a.AgentId, a.ActionType }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringActionPlan>().HasIndex(a => new { a.BuyerId, a.DeduplicationKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringActionPlan>().HasIndex(a => new { a.BuyerId, a.Status });
+            _ = modelBuilder.Entity<MenuEngineeringActionItem>().HasIndex(a => new { a.BuyerId, a.IdempotencyKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringActionItem>().HasIndex(a => new { a.ActionPlanId, a.SequenceOrder });
+            _ = modelBuilder.Entity<MenuEngineeringRealizedBenefit>().HasIndex(a => new { a.BuyerId, a.DeduplicationKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringExecutiveBriefing>().HasIndex(a => new { a.BuyerId, a.DeduplicationKey }).IsUnique();
+            _ = modelBuilder.Entity<MenuEngineeringIntegrationMonitorEvent>().HasIndex(a => new { a.BuyerId, a.IntegrationType, a.CheckedAtUtc });
 
             base.OnModelCreating(modelBuilder);
 

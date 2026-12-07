@@ -1,0 +1,248 @@
+/* Inventory Studio — command-center skin (Inter / JetBrains Mono, glass cards, lens + chip switchers). */
+
+.istudio-inv-page {
+  --lic-blue: #0077be;
+  --lic-blue-soft: #e6f2fa;
+  --lic-green: #5c9b54;
+  --lic-green-soft: #edf5ec;
+  --lic-amber: #b7791f;
+  --lic-amber-soft: #fdf3e0;
+  --lic-red: #c0392b;
+  --lic-red-soft: #fdecea;
+  --lic-bg: #f8fafc;
+  --lic-ink: #0f172a;
+  --lic-muted: #64748b;
+  --lic-line: #e2e8f0;
+  --lic-obsidian: #0b1120;
+  --lic-oled: #111827;
+  --lic-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--lic-ink);
+  gap: 1.1rem;
+}
+
+.istudio-inv-page *,
+.istudio-inv-page *::before,
+.istudio-inv-page *::after {
+  box-sizing: border-box;
+}
+
+.istudio-inv-hero {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.istudio-inv-hero--compact .pstudio-hero__title {
+  margin: 0.1rem 0 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--lic-ink);
+}
+
+.istudio-inv-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.istudio-inv-groups .lic-lens {
+  flex-wrap: wrap;
+}
+
+.istudio-inv-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--lic-red);
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.lic-chip.is-on .istudio-inv-badge {
+  background: #fff;
+  color: var(--lic-blue);
+}
+
+.istudio-inv-body {
+  min-width: 0;
+}
+
+.istudio-inv-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.istudio-inv-section {
+  padding: 1.15rem 1.25rem 1.25rem;
+}
+
+.istudio-inv-section:nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.istudio-inv-section__head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+.istudio-inv-section__head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.istudio-inv-section__head p {
+  margin: 0.1rem 0 0;
+  font-size: 0.75rem;
+  color: var(--lic-muted);
+}
+
+.istudio-inv-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: 0.7rem;
+}
+
+.istudio-inv-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--lic-line);
+  border-radius: 1rem;
+  background: var(--lic-bg);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--lic-ink);
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.istudio-inv-card:hover {
+  transform: translateY(-2px);
+  border-color: #b9d9ee;
+  background: #fff;
+  box-shadow: var(--lic-shadow);
+}
+
+.istudio-inv-card__icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-bottom: 0.2rem;
+  border-radius: 0.65rem;
+  background: var(--lic-blue-soft);
+  color: var(--lic-blue);
+}
+
+.istudio-inv-card strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.istudio-inv-card__hint {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--lic-muted);
+}
+
+.istudio-inv-card__badge {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+/* Sub-function screens: command-center skin applied over the shared SILA ME components. */
+.istudio-inv-body > * {
+  font-family: inherit;
+}
+
+.istudio-inv-body .pstudio-panel,
+.istudio-inv-body .srec-card,
+.istudio-inv-body .sila-me-card {
+  border: 1px solid var(--lic-line);
+  border-radius: 1.4rem;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--lic-shadow);
+}
+
+.istudio-inv-body h1,
+.istudio-inv-body h2,
+.istudio-inv-body h3 {
+  font-family: inherit;
+  letter-spacing: -0.015em;
+  color: var(--lic-ink);
+}
+
+.istudio-inv-body table {
+  font-family: inherit;
+}
+
+.istudio-inv-body th {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lic-muted);
+}
+
+.istudio-inv-body td a,
+.istudio-inv-body td .sila-me-link {
+  color: var(--lic-blue);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.istudio-inv-body input,
+.istudio-inv-body select,
+.istudio-inv-body textarea {
+  font-family: inherit;
+  border-radius: 0.75rem;
+}
+
+.istudio-inv-body input:focus,
+.istudio-inv-body select:focus,
+.istudio-inv-body textarea:focus {
+  outline: none;
+  border-color: var(--lic-blue);
+  box-shadow: 0 0 0 3px rgba(0, 119, 190, 0.15);
+}
+
+@media (max-width: 900px) {
+  .istudio-inv-sections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .istudio-inv-section:nth-child(n + 3) {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .istudio-inv-groups {
+    align-items: stretch;
+  }
+
+  .istudio-inv-groups .lic-lens {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+}

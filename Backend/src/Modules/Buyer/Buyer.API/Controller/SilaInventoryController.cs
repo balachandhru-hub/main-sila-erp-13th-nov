@@ -1,9 +1,11 @@
+using Buyer.Application.Features.Commands.CreateSilaLiveStockCount;
 using Buyer.Application.Features.Commands.CreateSilaLocation;
 using Buyer.Application.Features.Commands.DeactivateSilaLocation;
 using Buyer.Application.Features.Commands.DeleteSilaMaterialConversion;
 using Buyer.Application.Features.Commands.SetSilaLocationMaterials;
 using Buyer.Application.Features.Commands.SetSilaLocationUsers;
 using Buyer.Application.Features.Commands.UpdateSilaLocation;
+using Buyer.Application.Features.Commands.SetSilaMaterialLocations;
 using Buyer.Application.Features.Commands.UpdateSilaMaterialInventory;
 using Buyer.Application.Features.Commands.UpsertSilaMaterialConversion;
 using Buyer.Application.Features.Queries.GetMySilaLocations;
@@ -15,7 +17,13 @@ using Buyer.Application.Features.Queries.GetSilaLiveInventoryDetail;
 using Buyer.Application.Features.Queries.GetSilaLocationMaterials;
 using Buyer.Application.Features.Queries.GetSilaLocations;
 using Buyer.Application.Features.Queries.GetSilaLocationUsers;
+using Buyer.Application.Features.Queries.GetSilaMaterialLocations;
+using Buyer.Application.Features.Queries.GetSilaMaterialFacets;
+using Buyer.Application.Features.Queries.GetSilaMaterialCount;
+using Buyer.Application.Features.Queries.GetSilaMaterialLookup;
 using Buyer.Application.Features.Queries.GetSilaMaterials;
+using Buyer.Application.Features.Queries.GetSilaPendingOutletRequirements;
+using Buyer.Application.Features.Shared;
 using Buyer.Domain.Dtos;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -36,11 +44,27 @@ namespace Buyer.API.Controllers
     {
         private readonly IMediator _mediator;
         private readonly ILoggerManager _logger;
+        private readonly ISilaInventoryVisionService _vision;
 
-        public SilaInventoryController(IMediator mediator, ILoggerManager logger)
+        public SilaInventoryController(IMediator mediator, ILoggerManager logger, ISilaInventoryVisionService vision)
         {
             _mediator = mediator;
             _logger = logger;
+            _vision = vision;
+        }
+
+        [HttpPost]
+        [Route("api/v1/buyer/sila/inventory/vision/bottle-level")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("AnalyzeSilaBottleLevel")]
+        [SwaggerResponse(200, type: typeof(SilaInventoryBottleVisionDto))]
+        [RequestSizeLimit(8 * 1024 * 1024)]
+        public async Task<IActionResult> AnalyzeBottleLevel(
+            IFormFile file, [FromForm] double? nominalMl, [FromForm] string? description, CancellationToken cancellationToken)
+        {
+            SilaInventoryBottleVisionDto result = await _vision.AnalyzeBottleAsync(
+                GetOrganizationId(), GetUserId(), file, nominalMl, description, cancellationToken);
+            return Ok(result);
         }
 
         [HttpGet]
@@ -225,6 +249,10 @@ namespace Buyer.API.Controllers
             [FromQuery] string? search,
             [FromQuery] bool inventoryOnly = false,
             [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null,
             [FromQuery] int index = 0,
             [FromQuery] int limit = 50)
         {
@@ -235,10 +263,92 @@ namespace Buyer.API.Controllers
                 Search = search,
                 InventoryOnly = inventoryOnly,
                 PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
+                Advanced = advanced,
                 Index = index,
                 Limit = limit
             });
             _logger.LogDebug($"Inventory materials fetched. Count: {result.Count}");
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/facets")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialFacets")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialFacetsDto))]
+        public async Task<IActionResult> MaterialFacets(
+            [FromQuery] string? search,
+            [FromQuery] bool inventoryOnly = false,
+            [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null)
+        {
+            SilaMaterialFacetsDto result = await _mediator.Send(new GetSilaMaterialFacetsQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Search = search,
+                InventoryOnly = inventoryOnly,
+                PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
+                Advanced = advanced
+            });
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/count")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialCount")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialCountDto))]
+        public async Task<IActionResult> MaterialCount(
+            [FromQuery] string? search,
+            [FromQuery] bool inventoryOnly = false,
+            [FromQuery] string? priceStatus = null,
+            [FromQuery] string? productCategory = null,
+            [FromQuery] string? productType = null,
+            [FromQuery] string? materialGroup = null,
+            [FromQuery] SilaMaterialAdvancedFilterDto? advanced = null)
+        {
+            SilaMaterialCountDto result = await _mediator.Send(new GetSilaMaterialCountQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Search = search,
+                InventoryOnly = inventoryOnly,
+                PriceStatus = priceStatus,
+                ProductCategory = productCategory,
+                ProductType = productType,
+                MaterialGroup = materialGroup,
+                Advanced = advanced
+            });
+            return Ok(result);
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/lookup")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialLookup")]
+        [SwaggerResponse(200, type: typeof(SilaMaterialLookupDto))]
+        public async Task<IActionResult> MaterialLookup(
+            [FromQuery] string field,
+            [FromQuery] string? search = null,
+            [FromQuery] int index = 0,
+            [FromQuery] int limit = 50)
+        {
+            SilaMaterialLookupDto result = await _mediator.Send(new GetSilaMaterialLookupQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                Field = field,
+                Search = search,
+                Index = index,
+                Limit = limit
+            });
             return Ok(result);
         }
 
@@ -260,6 +370,43 @@ namespace Buyer.API.Controllers
             });
             _logger.LogDebug($"Material inventory fields updated. MaterialId: {materialId}");
             return Ok(Success(materialId, "Material updated."));
+        }
+
+        [HttpGet]
+        [Route("api/v1/buyer/sila/materials/{materialId}/locations")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaMaterialLocations")]
+        [SwaggerResponse(200, type: typeof(List<SilaMaterialLocationDto>))]
+        public async Task<IActionResult> MaterialLocations([FromRoute] Guid materialId)
+        {
+            _logger.LogDebug($"Fetching material storage locations. MaterialId: {materialId}");
+            List<SilaMaterialLocationDto> result = await _mediator.Send(new GetSilaMaterialLocationsQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                MaterialId = materialId
+            });
+            _logger.LogDebug($"Material storage locations fetched. Count: {result.Count}");
+            return Ok(result);
+        }
+
+        [HttpPut]
+        [Route("api/v1/buyer/sila/materials/{materialId}/locations")]
+        [ApiAuthorization(Name = "MANAGE_SILA_LOCATION")]
+        [SwaggerOperation("SetSilaMaterialLocations")]
+        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
+        public async Task<IActionResult> SetMaterialLocations([FromRoute] Guid materialId, [FromBody] SilaMaterialStockingWriteDto request)
+        {
+            _logger.LogDebug($"Saving material storage locations. MaterialId: {materialId}, Locations: {request.LocationIds?.Count}");
+            int changed = await _mediator.Send(new SetSilaMaterialLocationsCommand
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                MaterialId = materialId,
+                Request = request
+            });
+            _logger.LogDebug($"Material storage locations saved. MaterialId: {materialId}, Changed: {changed}");
+            return Ok(Success(materialId, "Plants and storage locations saved."));
         }
 
         [HttpPut]
@@ -308,9 +455,18 @@ namespace Buyer.API.Controllers
         [SwaggerOperation("GetSilaLiveInventory")]
         [SwaggerResponse(200, type: typeof(List<SilaLiveInventoryRowDto>))]
         public async Task<IActionResult> LiveInventory(
-            [FromQuery] string? search, [FromQuery] Guid? locationId, [FromQuery] int index = 0, [FromQuery] int limit = 20)
+            [FromQuery] string? search,
+            [FromQuery] Guid? locationId,
+            [FromQuery] string? health = null,
+            [FromQuery] int index = 0,
+            [FromQuery] int limit = 20,
+            [FromQuery] string? productClass = null,
+            [FromQuery] bool allLocations = false,
+            [FromQuery] bool includeOthers = false,
+            [FromQuery] string? locationIds = null,
+            [FromQuery] string? propertyIds = null)
         {
-            _logger.LogDebug($"Searching live inventory. Search: {search}, LocationId: {locationId}, Index: {index}");
+            _logger.LogDebug($"Searching live inventory. Search: {search}, LocationId: {locationId}, Health: {health}, Index: {index}, Class: {productClass}");
             List<SilaLiveInventoryRowDto> result = await _mediator.Send(new GetSilaLiveInventoryQuery
             {
                 OrganizationId = GetOrganizationId(),
@@ -318,6 +474,12 @@ namespace Buyer.API.Controllers
                 RoleId = GetRoleId(),
                 Search = search,
                 LocationId = locationId,
+                Health = health,
+                ProductClass = productClass,
+                AllLocations = allLocations,
+                IncludeOthers = includeOthers,
+                LocationIds = SilaInventoryControlController.ParseIds(locationIds),
+                PropertyIds = SilaInventoryControlController.ParseIds(propertyIds),
                 Index = index,
                 Limit = limit
             });
@@ -344,6 +506,28 @@ namespace Buyer.API.Controllers
                 CurrentLocationId = currentLocationId
             });
             _logger.LogDebug($"Live inventory of a material fetched. Locations: {result.Locations.Count}");
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Live Inventory stock count: adjust book stock to physical qty and queue SAP 701 (surplus) or 702 (shortage).
+        /// </summary>
+        [HttpPost]
+        [Route("api/v1/buyer/sila/inventory/live-stock-count")]
+        [ApiAuthorization(Name = "MANAGE_SILA_STOCK_COUNT")]
+        [SwaggerOperation("CreateSilaLiveStockCount")]
+        [SwaggerResponse(200, type: typeof(SilaLiveStockCountResultDto))]
+        public async Task<IActionResult> LiveStockCount([FromBody] SilaLiveStockCountWriteDto request)
+        {
+            _logger.LogDebug($"Live stock count. LocationId: {request.LocationId}, MaterialId: {request.MaterialId}, Physical: {request.PhysicalQty}");
+            SilaLiveStockCountResultDto result = await _mediator.Send(new CreateSilaLiveStockCountCommand
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                Request = request
+            });
+            _logger.LogDebug($"Live stock count saved. AdjustmentId: {result.AdjustmentId}, Movement: {result.MovementType}");
             return Ok(result);
         }
 
@@ -395,6 +579,37 @@ namespace Buyer.API.Controllers
                 LocationId = locationId
             });
             _logger.LogDebug($"Inventory home fetched. LocationId: {result.LocationId}");
+            return Ok(result);
+        }
+
+        /// <summary>Pending Weekly Bucket / Wishlist outlet requirements for demand-based ITO from Live Inventory.</summary>
+        [HttpGet]
+        [Route("api/v1/buyer/sila/inventory/pending-requirements")]
+        [ApiAuthorization(Name = "VIEW_SILA_INVENTORY")]
+        [SwaggerOperation("GetSilaPendingOutletRequirements")]
+        [SwaggerResponse(200, type: typeof(SilaPendingOutletRequirementsDto))]
+        public async Task<IActionResult> PendingRequirements(
+            [FromQuery] Guid? destinationOutletId,
+            [FromQuery] Guid? weeklyBucketId,
+            [FromQuery] Guid? wishlistId,
+            [FromQuery] Guid? materialId,
+            [FromQuery] Guid? sourceLocationId,
+            [FromQuery] bool countOnly = false)
+        {
+            _logger.LogDebug("Fetching pending outlet requirements for ITO.");
+            SilaPendingOutletRequirementsDto result = await _mediator.Send(new GetSilaPendingOutletRequirementsQuery
+            {
+                OrganizationId = GetOrganizationId(),
+                UserId = GetUserId(),
+                RoleId = GetRoleId(),
+                DestinationOutletId = destinationOutletId,
+                WeeklyBucketId = weeklyBucketId,
+                WishlistId = wishlistId,
+                MaterialId = materialId,
+                SourceLocationId = sourceLocationId?.ToString(),
+                CountOnly = countOnly
+            });
+            _logger.LogDebug($"Pending outlet requirements fetched. Count: {result.Count}");
             return Ok(result);
         }
 

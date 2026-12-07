@@ -22,6 +22,20 @@ namespace Buyer.Application.Features.Shared
         private const int MAX_CODE = 40;
         private const int MAX_NAME = 200;
         private const int MAX_ACCOUNT = 40;
+        private const int MAX_STORAGE_CODE = 20;
+
+        /// <summary>A storage location code is the ERP code: upper case, no spaces and no colon, at most 20 characters.</summary>
+        public static string NormalizeStorageCode(string? code)
+        {
+            string value = (code ?? string.Empty).Trim().ToUpperInvariant();
+            if (value.Length == 0 || value.Length > MAX_STORAGE_CODE || value.Any(char.IsWhiteSpace) || value.Contains(':'))
+            {
+                throw new BadRequestCustomException("Storage location code is not valid.",
+                    $"Enter a code of at most {MAX_STORAGE_CODE} characters without spaces or colons.");
+            }
+
+            return value;
+        }
 
         /// <summary>The properties, outlets and locations of the buyer a location write is checked against.</summary>
         public static async Task<SilaLocationContext> LoadContextAsync(IRepositoryWrapper repository, Guid buyerId, CancellationToken cancellationToken)
@@ -74,7 +88,8 @@ namespace Buyer.Application.Features.Shared
         /// The rules of a location write, without database calls. A location belongs to a property of the buyer. A VENUE
         /// groups stores and outlets of its property and holds no stock (no transfers, no sales). A STORE or OUTLET may sit
         /// in a venue of the same property. An OUTLET points at an outlet of the same property (one location per outlet);
-        /// a STORE has a store category; the location code is unique per buyer. Null when the write is valid.
+        /// a STORE has a store category; an OUTLET under a parent location may leave the outlet empty; the location code is
+        /// unique per buyer. Null when the write is valid.
         /// </summary>
         public static SilaLocationIssue? Check(SilaLocationWriteDto request, Guid? currentLocationId, SilaLocationContext context)
         {
@@ -135,18 +150,26 @@ namespace Buyer.Application.Features.Shared
                 return typeIssue;
             }
 
-            if (request.ParentLocationId != null)
+            if (current != null
+                && current.LocationType != Common.SILA_LOCATION_VENUE
+                && request.PropertyId != current.PropertyId
+                && context.Locations.Any(x => x.IsActive && x.ParentLocationId == current.Id))
             {
-                InventoryLocation? parent = context.Locations.FirstOrDefault(x => x.Id == request.ParentLocationId && x.IsActive);
-                if (parent == null || parent.LocationType != Common.SILA_LOCATION_VENUE || parent.Id == currentLocationId)
-                {
-                    return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Parent venue not found.", "Select an active VENUE location as the parent, or no parent.");
-                }
+                return SilaLocationIssue.Of(SilaLocationIssue.CONFLICT, "The location has child locations.",
+                    "Move the child locations to another parent before changing the property of this location.");
+            }
 
-                if (parent.PropertyId != request.PropertyId)
-                {
-                    return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Venue of another property.", "Select a venue of the same property as the location.");
-                }
+            SilaLocationIssue? parentIssue = SilaLocationConfiguration.CheckParent(
+                request.ParentLocationId, request.PropertyId, currentLocationId, context.Locations);
+            if (parentIssue != null)
+            {
+                return parentIssue;
+            }
+
+            SilaLocationIssue? generalIssue = SilaLocationConfiguration.CheckGeneral(request);
+            if (generalIssue != null)
+            {
+                return generalIssue;
             }
 
             // The code stays unique also against deactivated locations (database unique index).
@@ -183,6 +206,7 @@ namespace Buyer.Application.Features.Shared
 
             location.InventoryEnabled = request.InventoryEnabled ?? location.InventoryEnabled ?? true;
             location.ConsumptionEnabled = request.ConsumptionEnabled ?? location.ConsumptionEnabled ?? true;
+            SilaLocationConfiguration.Apply(location, request);
         }
 
         /// <summary>The response rows of the locations, with property name, outlet name and user count.</summary>
@@ -206,6 +230,12 @@ namespace Buyer.Application.Features.Shared
                 : await repository.InventoryLocation
                     .FindByCondition(x => x.BuyerId == buyerId && parentIds.Contains(x.Id))
                     .ToDictionaryAsync(x => x.Id, x => x.LocationName, cancellationToken);
+            List<Guid> plantIds = properties.Values.Where(x => x.PlantId != null).Select(x => x.PlantId!.Value).Distinct().ToList();
+            List<SilaPlant> plantRows = plantIds.Count == 0
+                ? new List<SilaPlant>()
+                : await repository.SilaPlant.FindByCondition(x => x.BuyerId == buyerId && plantIds.Contains(x.Id)).ToListAsync(cancellationToken);
+            Dictionary<Guid, string> plantNames = plantRows.ToDictionary(x => x.Id, x => x.PlantName);
+            Dictionary<Guid, Guid> plantCompanies = plantRows.ToDictionary(x => x.Id, x => x.CompanyCodeId);
             List<Guid> mappedLocationIds = await repository.InventoryLocationUserMapping
                 .FindByCondition(x => locationIds.Contains(x.LocationId) && x.IsActive)
                 .Select(x => x.LocationId)
@@ -240,7 +270,37 @@ namespace Buyer.Application.Features.Shared
                     ConsumptionEnabled = x.ConsumptionEnabled ?? true,
                     Status = x.IsActive ? STATUS_ACTIVE : STATUS_INACTIVE,
                     CompanyCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? property) ? property.CompanyCode : null,
-                    PlantCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantProperty) ? plantProperty.PlantCode : null
+                    PlantCode = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantProperty) ? plantProperty.PlantCode : null,
+                    ShortName = x.ShortName,
+                    LocationCategory = x.LocationCategory,
+                    BusinessUnit = x.BusinessUnit,
+                    LocationManager = x.LocationManager,
+                    ContactPerson = x.ContactPerson,
+                    ContactDetails = x.ContactDetails,
+                    Address = x.Address,
+                    TimeZone = x.TimeZone,
+                    OperatingCalendar = x.OperatingCalendar,
+                    OpeningTime = x.OpeningTime,
+                    ClosingTime = x.ClosingTime,
+                    EffectiveFrom = x.EffectiveFrom,
+                    EffectiveTo = x.EffectiveTo,
+                    PurchasingOrganization = x.PurchasingOrganization,
+                    PurchasingGroup = x.PurchasingGroup,
+                    Department = x.Department,
+                    ControllingArea = x.ControllingArea,
+                    ValuationArea = x.ValuationArea,
+                    DefaultCurrency = x.DefaultCurrency,
+                    LocationTypeCode = x.LocationTypeCode,
+                    ManagerUserId = x.ManagerUserId,
+                    ManagerUserType = x.ManagerUserType,
+                    ContactUserId = x.ContactUserId,
+                    ContactUserType = x.ContactUserType,
+                    PhysicalAddress = x.PhysicalAddress,
+                    FieldOrigins = SilaOrganizationDefaults.ReadOrigins(x.FieldOrigins),
+                    PlantId = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantRefProperty) ? plantRefProperty.PlantId : null,
+                    PlantName = properties.TryGetValue(x.PropertyId, out BuyerProperty? plantNameProperty) && plantNameProperty.PlantId != null && plantNames.TryGetValue(plantNameProperty.PlantId.Value, out string? plantName) ? plantName : null,
+                    CompanyCodeId = properties.TryGetValue(x.PropertyId, out BuyerProperty? companyRefProperty) && companyRefProperty.PlantId != null && plantCompanies.TryGetValue(companyRefProperty.PlantId.Value, out Guid companyId) ? companyId : null,
+                    HasNestedParent = x.ParentLocationId != null
                 })
                 .ToList();
         }
@@ -307,7 +367,8 @@ namespace Buyer.Application.Features.Shared
             request.StoreCategory = null;
             if (request.OutletId == null || request.OutletId == Guid.Empty)
             {
-                return SilaLocationIssue.Of(SilaLocationIssue.BAD_REQUEST, "Outlet is required.", "Select the outlet this location stands for.");
+                request.OutletId = null;
+                return null;
             }
 
             BuyerOutlet? outlet = context.Outlets.FirstOrDefault(x => x.Id == request.OutletId);

@@ -54,5 +54,106 @@ namespace Buyer.Domain.Entities
 
         /// <summary>Recipe / POS consumption is posted here. Null (rows before the parity release) means enabled.</summary>
         public bool? ConsumptionEnabled { get; set; }
+
+        // Location Master 2.0 - general information (all optional; rows saved before it keep working unchanged)
+        [MaxLength(40)]
+        public string? ShortName { get; set; }
+
+        [MaxLength(60)]
+        public string? LocationCategory { get; set; }
+
+        [MaxLength(60)]
+        public string? BusinessUnit { get; set; }
+
+        [MaxLength(120)]
+        public string? LocationManager { get; set; }
+
+        [MaxLength(120)]
+        public string? ContactPerson { get; set; }
+
+        [MaxLength(200)]
+        public string? ContactDetails { get; set; }
+
+        [MaxLength(300)]
+        public string? Address { get; set; }
+
+        /// <summary>IANA or Windows time zone id of the location, e.g. Asia/Dubai.</summary>
+        [MaxLength(60)]
+        public string? TimeZone { get; set; }
+
+        [MaxLength(60)]
+        public string? OperatingCalendar { get; set; }
+
+        /// <summary>HH:mm, 24 hour clock, in the location time zone.</summary>
+        [MaxLength(5)]
+        public string? OpeningTime { get; set; }
+
+        [MaxLength(5)]
+        public string? ClosingTime { get; set; }
+
+        public DateTime? EffectiveFrom { get; set; }
+
+        public DateTime? EffectiveTo { get; set; }
+
+        // Location Master 2.0 - capabilities. Null means "not decided here": the effective value is inherited from the
+        // parent location, otherwise derived from the legacy flags by SilaLocationConfiguration.
+        public bool? ReceivingEnabled { get; set; }
+
+        public bool? ProcurementEnabled { get; set; }
+
+        public bool? GoodsIssueEnabled { get; set; }
+
+        public bool? RecipeEnabled { get; set; }
+
+        public bool? MenuEngineeringEnabled { get; set; }
+
+        public bool? ProductionEnabled { get; set; }
+
+        public bool? PosEnabled { get; set; }
+
+        public bool? WasteManagementEnabled { get; set; }
+
+        public bool? AiIntelligenceEnabled { get; set; }
+
+        // Location Master 2.0 - organization assignment beyond company code / plant / storage location / cost and profit center
+        [MaxLength(20)]
+        public string? PurchasingOrganization { get; set; }
+
+        [MaxLength(20)]
+        public string? PurchasingGroup { get; set; }
+
+        [MaxLength(60)]
+        public string? Department { get; set; }
+
+        [MaxLength(20)]
+        public string? ControllingArea { get; set; }
+
+        [MaxLength(20)]
+        public string? ValuationArea { get; set; }
+
+        [MaxLength(3)]
+        public string? DefaultCurrency { get; set; }
+
+        // Location Master 2.1 - location type template, User Master references and field origins (all optional)
+        [MaxLength(40)]
+        public string? LocationTypeCode { get; set; }
+
+        public Guid? ManagerUserId { get; set; }
+
+        [MaxLength(20)]
+        public string? ManagerUserType { get; set; }
+
+        public Guid? ContactUserId { get; set; }
+
+        [MaxLength(20)]
+        public string? ContactUserType { get; set; }
+
+        /// <summary>The postal or delivery address, kept apart from the generated organizational <see cref="Address"/>.</summary>
+        [MaxLength(300)]
+        public string? PhysicalAddress { get; set; }
+
+        /// <summary>JSON map of field to origin: DEFAULT, INHERITED or MANUAL.</summary>
+        [MaxLength(1000)]
+        public string? FieldOrigins { get; set; }
     }
 }

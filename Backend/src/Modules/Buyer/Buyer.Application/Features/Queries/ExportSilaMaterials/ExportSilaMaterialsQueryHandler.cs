@@ -1,4 +1,5 @@
 using Buyer.Application.Features.Shared;
+using Buyer.Domain.Dtos;
 using Buyer.Domain.Entities;
 using MaterialEntity = Buyer.Domain.Entities.ItemBuyerMaster;
 using Buyer.Infrastructure.Contracts.IRepository;
@@ -39,22 +40,10 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
                 throw new BadRequestCustomException("Unknown price status.", "Filter by APPROVED, MISSING or PENDING_APPROVAL.");
             }
 
-            IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
-            if (request.InventoryOnly)
-            {
-                query = query.Where(x => x.IsInventoryItem);
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.Search))
-            {
-                string term = request.Search.Trim();
-                query = query.Where(x =>
-                    (x.MaterialCode != null && x.MaterialCode.Contains(term)) ||
-                    (x.Description != null && x.Description.Contains(term)) ||
-                    (x.Barcode != null && x.Barcode == term));
-            }
-
-            query = SilaMaterialRules.FilterByPriceStatus(query, _repository, buyer.Id, priceStatus);
+            IQueryable<MaterialEntity> query = SilaMaterialQueryFilters.Base(
+                _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
+            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup, request.Advanced);
+            query = SilaMaterialQueryFilters.Advanced(query, _repository, buyer.Id, request.Advanced);
             int total = await query.CountAsync(cancellationToken);
             if (total > SilaMaterialExcel.MAX_ROWS)
             {
@@ -67,7 +56,9 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
             List<MaterialEntity> materials = await query.OrderBy(x => x.MaterialCode).ToListAsync(cancellationToken);
             Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(
                 _repository, materials.Select(x => x.Id), cancellationToken);
-            byte[] file = SilaMaterialExcel.Build(materials, conversions);
+            Dictionary<Guid, List<SilaMaterialLocationDto>> stocking = await SilaMaterialStocking.GetStockingAsync(
+                _repository, buyer.Id, materials.Select(x => x.Id), cancellationToken);
+            byte[] file = SilaMaterialExcel.Build(materials, conversions, stocking);
 
             _logger.LogInfo($"Materials exported. Rows: {materials.Count}, BuyerId: {buyer.Id}");
             return file;

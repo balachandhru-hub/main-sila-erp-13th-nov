@@ -58,5 +58,48 @@ namespace Buyer.Domain.Entities
 
         // SILA ME parity: the recipe version (the active version at matching) whose ingredients were consumed.
         public int? RecipeVersion { get; set; }
+
+        /// <summary>SALE (default), RETURN or VOID. RETURN/VOID restore stock with Z01 and must reference the original sale.</summary>
+        [MaxLength(20)]
+        public string TransactionType { get; set; } = "SALE";
+
+        /// <summary>Original POS transaction id for RETURN/VOID. Required for controlled reversal.</summary>
+        [MaxLength(100)]
+        public string? OriginalTransactionId { get; set; }
+
+        /// <summary>Original POS line number for RETURN/VOID when the file supplies one.</summary>
+        public int? OriginalLineId { get; set; }
+
+        public string? PosLineId { get; set; }
+
+        public Guid? PropertyId { get; set; }
+
+        public DateTime? TransactionTimestampUtc { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? GrossSellingPrice { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? DiscountAmount { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? TaxAmount { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? NetRevenue { get; set; }
+
+        public bool IsVoid { get; set; }
+
+        public bool IsRefund { get; set; }
+
+        public bool IsComplimentary { get; set; }
+
+        public string? ModifierCode { get; set; }
+
+        public string? ComboReference { get; set; }
+
+        public string? MealPeriod { get; set; }
+
+        public Guid? MenuItemId { get; set; }
     }
 }

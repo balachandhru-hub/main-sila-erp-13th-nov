@@ -164,7 +164,7 @@ namespace Buyer.Application.Features.Shared
             };
         }
 
-        private List<MaterialUomConversion> ConversionsOf(Guid materialId)
+        public List<MaterialUomConversion> ConversionsOf(Guid materialId)
         {
             return _conversions.TryGetValue(materialId, out List<MaterialUomConversion>? list) ? list : new List<MaterialUomConversion>();
         }

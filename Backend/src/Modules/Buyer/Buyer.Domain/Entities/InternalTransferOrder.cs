@@ -49,11 +49,29 @@ namespace Buyer.Domain.Entities
 
         public string? Comment { get; set; }
 
+        /// <summary>Name of the person the stock is requested for / who is sending it (free text, optional).</summary>
+        public string? RequestedForName { get; set; }
+
+        /// <summary>Name of the person who receives the stock at the destination (free text, optional).</summary>
+        public string? ReceivingPersonName { get; set; }
+
         public ICollection<InternalTransferOrderItem> Items { get; set; } = new List<InternalTransferOrderItem>();
 
         // SILA ME release 2
         public bool AlreadyCollected { get; set; }
 
         public string? DisputeReason { get; set; }
+
+        /// <summary>Last successful SAP material document for the original 311 posting (number or number/year).</summary>
+        public string? SapMaterialDocument { get; set; }
+
+        /// <summary>Aggregate reversal status when a 312 has been requested or posted.</summary>
+        public string? ReversalStatus { get; set; }
+
+        public string? ReversalReason { get; set; }
+
+        public Guid? ReversedBy { get; set; }
+
+        public DateTime? ReversedOn { get; set; }
     }
 }

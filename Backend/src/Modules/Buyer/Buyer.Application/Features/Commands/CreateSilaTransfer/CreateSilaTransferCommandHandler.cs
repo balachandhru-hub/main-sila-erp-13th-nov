@@ -44,6 +44,12 @@ namespace Buyer.Application.Features.Commands.CreateSilaTransfer
                 throw new ForBiddenCustomException("No access to these locations.", "Request transfers for a location you are assigned to.");
             }
 
+            if (request.Request.RequireSamePlant
+                || request.Request.Items.Any(x => x.WeeklyBucketItemId != null || x.WishlistItemId != null))
+            {
+                await SilaTransferDemand.EnsureSamePlant311Async(_repository, _logger, from, to);
+            }
+
             InternalTransferOrder transfer = new InternalTransferOrder
             {
                 Id = Guid.NewGuid(),
@@ -54,12 +60,16 @@ namespace Buyer.Application.Features.Commands.CreateSilaTransfer
                 ToLocationId = to.Id,
                 Status = Common.SILA_ITO_PENDING_APPROVAL,
                 Reason = request.Request.Reason?.Trim(),
+                RequestedForName = SilaTransferRules.PersonName(request.Request.RequestedForName),
+                ReceivingPersonName = SilaTransferRules.PersonName(request.Request.ReceivingPersonName),
                 RequiredBy = request.Request.RequiredBy,
                 RequestedBy = request.UserId,
                 IsActive = true
             };
             (List<InternalTransferOrderItem> items, Dictionary<Guid, ItemBuyerMaster> _) = await SilaTransferRules.BuildItemsAsync(
                 _repository, _logger, buyer.Id, transfer.Id, request.Request.Items, cancellationToken);
+            await SilaTransferDemand.AttachDemandAndValidateAsync(
+                _repository, _logger, buyer.Id, items, request.Request.Items, cancellationToken);
 
             _repository.InternalTransferOrder.Create(transfer);
             foreach (InternalTransferOrderItem item in items)

@@ -55,13 +55,21 @@ namespace Buyer.Application.Features.Shared
                     ShelfLifeDays = Whole(Number(cells, columns, "SHELFLIFEDAYS", row.Errors), "SHELFLIFEDAYS", row.Errors),
                     SerialManaged = Flag(cells, columns, "SERIALMANAGED", row.Errors),
                     StandardPrice = Number(cells, columns, "STANDARDPRICE", row.Errors),
-                    MovingAveragePrice = Number(cells, columns, "MOVINGAVERAGEPRICE", row.Errors)
+                    MovingAveragePrice = Number(cells, columns, "MOVINGAVERAGEPRICE", row.Errors),
+                    ProductCategory = Text(cells, columns, "PRODUCTCATEGORY"),
+                    ProductType = Text(cells, columns, "PRODUCTTYPE"),
+                    MaterialGroupDescription = Text(cells, columns, "MATERIALGROUPDESCRIPTION"),
+                    ProductTypeDescription = Text(cells, columns, "PRODUCTTYPEDESCRIPTION"),
+                    ProductCategoryDescription = Text(cells, columns, "PRODUCTCATEGORYDESCRIPTION")
                 };
                 row.NewUnitPrice = Number(cells, columns, "NEWUNITPRICE", row.Errors);
                 row.Currency = Text(cells, columns, "CURRENCY")?.ToUpperInvariant();
                 row.PriceUom = Text(cells, columns, "PRICEUOM")?.ToUpperInvariant();
                 row.PriceReason = Text(cells, columns, "PRICEREASON");
                 row.EffectiveFrom = Date(cells, columns, "EFFECTIVEFROM", row.Errors);
+                row.HasLocationColumns = columns.ContainsKey("PLANT") || columns.ContainsKey("STORAGELOCATION");
+                row.Plants = SilaMaterialStocking.SplitList(Cell(cells, columns, "PLANT"));
+                row.StorageLocations = SilaMaterialStocking.SplitList(Cell(cells, columns, "STORAGELOCATION"));
                 materials.Add(row);
             }
 

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EmptyState, Loader, PageHeader, Pagination } from "@vosox/shared-ui";
+import { EmptyState, Loader, PageHeader, Pagination, toastService } from "@vosox/shared-ui";
+import { FileSpreadsheet } from "lucide-react";
+import { downloadTransfersExcel } from "../../../api/silaMe/silaReportsApi";
 import { getLocations, getMyLocations, type SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import SilaSearchableSelect from "../SilaSearchableSelect";
 import {
@@ -18,6 +20,8 @@ import "./SilaMovements.css";
 interface SilaTransfersProps {
   /** Shows the "To approve" tab and the approve / reject / dispatch actions. */
   canApprove: boolean;
+  /** Opens this transfer detail when Inventory Transactions deep-links an ITO row. */
+  initialTransferId?: string | null;
 }
 
 const TABS: { key: SilaTransferTab; label: string; approverOnly?: boolean }[] = [
@@ -39,7 +43,7 @@ const EMPTY_TEXT: Record<SilaTransferTab, string> = {
 };
 
 /** Internal transfer orders between the locations of one property. */
-const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove }) => {
+const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove, initialTransferId = null }) => {
   const [tab, setTab] = useState<SilaTransferTab>("mine");
   const [rows, setRows] = useState<SilaTransferListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,9 +52,10 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove }) => {
   const [myLocationIds, setMyLocationIds] = useState<string[]>([]);
   const [locationsError, setLocationsError] = useState<string | null>(null);
   const [form, setForm] = useState<"standard" | "quick" | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialTransferId);
   const [filters, setFilters] = useState<SilaTransferFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,6 +72,10 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove }) => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (initialTransferId) setOpenId(initialTransferId);
+  }, [initialTransferId]);
 
   // Locations for the new-transfer forms.
   useEffect(() => {
@@ -102,6 +111,23 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove }) => {
     setPage(1);
   };
 
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      await downloadTransfersExcel({
+        fromDate: filters.fromDate || undefined,
+        toDate: filters.toDate || undefined,
+        mode: filters.mode || undefined,
+        fromLocationId: filters.fromLocationId || undefined,
+        toLocationId: filters.toLocationId || undefined,
+      });
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not download the transfers.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const closeForm = useCallback(() => setForm(null), []);
   const closeDetail = useCallback(() => setOpenId(null), []);
 
@@ -121,6 +147,9 @@ const SilaTransfers: React.FC<SilaTransfersProps> = ({ canApprove }) => {
         description="One internal transfer order (ITO) for every location relationship. Standard and quick transfers share the same document and ledger."
         actions={
           <div className="sila-btn-group">
+            <button type="button" className="sila-btn sila-btn--secondary" disabled={exporting} onClick={exportExcel} title="Download the transfers as an Excel sheet">
+              <FileSpreadsheet size={15} aria-hidden /> {exporting ? "Preparing..." : "Excel"}
+            </button>
             <button
               type="button"
               className="sila-btn sila-btn--secondary"

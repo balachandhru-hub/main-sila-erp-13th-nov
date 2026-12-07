@@ -14,6 +14,11 @@ using SharedKernel.LoggerServices;
 using Buyer.Application.Services;
 using Buyer.Application.Services.Integration;
 using Buyer.Application.Features.Queries.GetOrganizationProfile;
+using Buyer.Application.Features.Shared;
+using Buyer.Application.Features.Shared.MenuEngineering;
+using Buyer.Application.Features.Shared.MenuEngineering.Ai;
+using Buyer.Application.Features.Shared.MenuEngineering.Autonomous;
+using Buyer.Application.Features.Shared.MenuEngineering.Twin;
 using Buyer.Infrastructure.Contracts.IRepository;
 using Buyer.Infrastructure.Repository;
 using Buyer.Application.Contracts;
@@ -150,12 +155,33 @@ namespace Buyer.API.Extensions
             _ = services.AddScoped<IUserContext, UserContext>();
             _ = services.AddScoped<IMetadataApiClient, MetadataApiClient>();
             _ = services.AddScoped<IIdentityApiClient, IdentityApiClient>();
+            _ = services.AddScoped<ISilaOrganizationService, SilaOrganizationService>();
             _ = services.AddScoped<ISupplierApiClient, SupplierApiClient>();
             _ = services.AddScoped<ISupplierSalesOrderClient, SupplierApiClient>();
             _ = services.AddScoped<IBuyerPurchaseDocumentGateway, BuyerPurchaseDocumentGateway>();
             _ = services.AddScoped<IAesEncryption, AesEncryption>();
             _ = services.AddScoped<IStockInHandProvider, ErpStockInHandProvider>();
-            _ = services.AddControllers();
+            _ = services.AddScoped<ISilaCulinaryAiProviderGateway, SilaCulinaryAiProviderGateway>();
+            _ = services.AddScoped<ISilaCulinaryRecipeService, SilaCulinaryRecipeService>();
+            _ = services.AddScoped<ISilaInventoryVisionService, SilaInventoryVisionService>();
+            _ = services.AddScoped<ISilaCulinaryMaterialService, SilaCulinaryMaterialService>();
+            _ = services.AddScoped<ISilaCulinaryLifecycleService, SilaCulinaryLifecycleService>();
+            _ = services.AddScoped<ISilaCulinaryEventMenuService, SilaCulinaryEventMenuService>();
+            _ = services.AddScoped<ISilaCulinaryMrpService, SilaCulinaryMrpService>();
+            _ = services.AddScoped<ISilaCulinaryProcurementService, SilaCulinaryProcurementService>();
+            _ = services.AddScoped<ISilaCulinaryFinancialService, SilaCulinaryFinancialService>();
+            _ = services.AddScoped<ISilaCulinaryAnalyticsService, SilaCulinaryAnalyticsService>();
+            _ = services.AddScoped<ISilaCulinaryProductionService, SilaCulinaryProductionService>();
+            _ = services.AddScoped<ISilaCulinaryReconciliationService, SilaCulinaryReconciliationService>();
+            _ = services.AddScoped<IMenuEngineeringStudioService, MenuEngineeringStudioService>();
+            _ = services.AddScoped<IMenuEngineeringAiOrchestratorService, MenuEngineeringAiOrchestratorService>();
+            _ = services.AddScoped<IMenuEngineeringDigitalTwinService, MenuEngineeringDigitalTwinService>();
+            _ = services.AddScoped<IMenuEngineeringAutonomousService, MenuEngineeringAutonomousService>();
+            _ = services.AddControllers().AddJsonOptions(options =>
+            {
+                // Empty JSON strings must not 400 Guid? model binding (PO flex write payloads).
+                options.JsonSerializerOptions.Converters.Add(new Buyer.Domain.Serialization.EmptyStringNullableGuidConverter());
+            });
 
         }
 
@@ -169,6 +195,19 @@ namespace Buyer.API.Extensions
             _ = services.AddScoped<IIntegrationCredentialProtector, IntegrationCredentialProtector>();
             _ = services.AddScoped<IIntegrationHttpExecutor, IntegrationHttpExecutor>();
             _ = services.AddHttpClient(IntegrationConstants.HTTP_CLIENT_INTEGRATIONS);
+            _ = services.AddHttpClient(Common.HTTP_CLIENT_VOICE_ENGINE, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(60);
+            });
+            _ = services.AddHttpClient(Common.HTTP_CLIENT_CULINARY_AI, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(30);
+            });
+            _ = services.AddHttpClient(Common.HTTP_CLIENT_CULINARY_ENGINE, client =>
+            {
+                // Must exceed Local Ollama generate/refine budgets (FE axios 210s).
+                client.Timeout = TimeSpan.FromSeconds(210);
+            });
             _ = services.AddHttpClient(Common.HTTP_CLIENT_OCR, client =>
             {
                 client.BaseAddress = new Uri(config[Common.OCR_SERVICE_URL]!.TrimEnd('/') + "/");
@@ -237,6 +276,13 @@ namespace Buyer.API.Extensions
                     .ForJob(posSalesPullJobKey)
                     .WithIdentity($"{nameof(PosSalesPullJob)}Trigger")
                     .WithCronSchedule(config[Common.SCHEDULER_POS_PULL_CRON]!));
+
+                JobKey meAutonomousJobKey = new JobKey(nameof(MenuEngineeringAutonomousJob));
+                _ = quartz.AddJob<MenuEngineeringAutonomousJob>(options => options.WithIdentity(meAutonomousJobKey));
+                _ = quartz.AddTrigger(options => options
+                    .ForJob(meAutonomousJobKey)
+                    .WithIdentity($"{nameof(MenuEngineeringAutonomousJob)}Trigger")
+                    .WithCronSchedule(config["Scheduler:MenuEngineeringAutonomousCron"] ?? "0 0/15 * * * ?"));
             });
             _ = services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 

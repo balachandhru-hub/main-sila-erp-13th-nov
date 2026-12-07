@@ -36,22 +36,13 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
             int index = request.Index < 0 ? 0 : request.Index;
             int limit = request.Limit <= 0 ? 50 : Math.Min(request.Limit, 200);
             SilaInputRules.MaxLength(_logger, request.Search, SilaInputRules.NAME_LENGTH, "Search");
-            IQueryable<MaterialEntity> query = _repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
-            if (request.InventoryOnly)
-            {
-                query = query.Where(x => x.IsInventoryItem);
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.Search))
-            {
-                string term = request.Search.Trim();
-                query = query.Where(x =>
-                    (x.MaterialCode != null && x.MaterialCode.Contains(term)) ||
-                    (x.Description != null && x.Description.Contains(term)) ||
-                    (x.Barcode != null && x.Barcode == term));
-            }
-
-            query = SilaMaterialRules.FilterByPriceStatus(query, _repository, buyer.Id, priceStatus);
+            SilaInputRules.MaxLength(_logger, request.ProductCategory, SilaInputRules.NAME_LENGTH, "Product category");
+            SilaInputRules.MaxLength(_logger, request.ProductType, SilaInputRules.NAME_LENGTH, "Product type");
+            SilaInputRules.MaxLength(_logger, request.MaterialGroup, SilaInputRules.NAME_LENGTH, "Material group");
+            IQueryable<MaterialEntity> query = SilaMaterialQueryFilters.Base(
+                _repository, buyer.Id, request.Search, request.InventoryOnly, priceStatus);
+            query = SilaMaterialQueryFilters.ByClass(query, request.ProductCategory, request.ProductType, request.MaterialGroup, request.Advanced);
+            query = SilaMaterialQueryFilters.Advanced(query, _repository, buyer.Id, request.Advanced);
 
             List<MaterialEntity> materials = await query
                 .OrderBy(x => x.MaterialCode)
@@ -67,6 +58,15 @@ namespace Buyer.Application.Features.Queries.GetSilaMaterials
                 conversions.TryGetValue(x.Id, out List<MaterialUomConversion>? list) ? list : null,
                 pending.TryGetValue(x.Id, out MaterialPriceChange? change) ? change : null)).ToList();
             await SilaMaterialRules.ApplyApprovedPricesAsync(_repository, buyer.Id, result, cancellationToken);
+            Dictionary<Guid, List<SilaMaterialLocationDto>> stocking = await SilaMaterialStocking.GetStockingAsync(_repository, buyer.Id, ids, cancellationToken);
+            foreach (SilaMaterialDto dto in result)
+            {
+                if (stocking.TryGetValue(dto.Id, out List<SilaMaterialLocationDto>? locations))
+                {
+                    dto.StorageLocations = locations;
+                    dto.Plants = locations.Select(x => x.PlantCode).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+                }
+            }
 
             _logger.LogInfo($"Inventory materials fetched. Count: {result.Count}, BuyerId: {buyer.Id}");
             return result;

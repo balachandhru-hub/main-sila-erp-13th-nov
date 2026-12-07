@@ -37,6 +37,11 @@ namespace Buyer.Application.Features.Shared
 
         private static readonly Regex CurrencyPattern = new Regex("^[A-Z]{3}$", RegexOptions.Compiled);
 
+        public const int MAX_CATEGORY_LENGTH = 100;
+        public const int MAX_DESCRIPTION_LENGTH = 200;
+
+        private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
         /// <summary>
         /// Validates the inventory fields and, when they are valid, copies them onto the material (barcode uniqueness is
         /// checked by the caller). STOCK makes the material an inventory item; an inventory item without a type is STOCK.
@@ -77,9 +82,50 @@ namespace Buyer.Application.Features.Shared
                 errors.Add($"The barcode can have at most {MAX_BARCODE_LENGTH} characters.");
             }
 
+            string? productCategory = string.IsNullOrWhiteSpace(request.ProductCategory) ? null : request.ProductCategory.Trim();
+            string? productType = string.IsNullOrWhiteSpace(request.ProductType) ? null : request.ProductType.Trim();
+            if (productCategory?.Length > MAX_CATEGORY_LENGTH || productType?.Length > MAX_CATEGORY_LENGTH)
+            {
+                errors.Add($"Product category and product type can have at most {MAX_CATEGORY_LENGTH} characters.");
+            }
+
+            string? groupDescription = Trimmed(request.MaterialGroupDescription);
+            string? typeDescription = Trimmed(request.ProductTypeDescription);
+            string? categoryDescription = Trimmed(request.ProductCategoryDescription);
+            if (groupDescription?.Length > MAX_DESCRIPTION_LENGTH || typeDescription?.Length > MAX_DESCRIPTION_LENGTH
+                || categoryDescription?.Length > MAX_DESCRIPTION_LENGTH)
+            {
+                errors.Add($"The group, type and category descriptions can have at most {MAX_DESCRIPTION_LENGTH} characters.");
+            }
+
             if (errors.Count > 0)
             {
                 return errors;
+            }
+
+            if (groupDescription != null)
+            {
+                material.MaterialGroupDescription = groupDescription;
+            }
+
+            if (typeDescription != null)
+            {
+                material.ProductTypeDescription = typeDescription;
+            }
+
+            if (categoryDescription != null)
+            {
+                material.ProductCategoryDescription = categoryDescription;
+            }
+
+            if (productCategory != null)
+            {
+                material.ProductCategory = productCategory;
+            }
+
+            if (productType != null)
+            {
+                material.ProductType = productType;
             }
 
             material.Barcode = barcode;
@@ -190,6 +236,11 @@ namespace Buyer.Application.Features.Shared
                 PriceControl = material.StandardPrice != null ? PRICE_CONTROL_STANDARD : material.MovingAveragePrice != null ? PRICE_CONTROL_MOVING : null,
                 ValuationClass = NullIfEmpty(material.ValuationClass),
                 MaterialType = NullIfEmpty(material.ProductType),
+                ProductType = NullIfEmpty(material.ProductType),
+                ProductCategory = NullIfEmpty(material.ProductCategory),
+                MaterialGroupDescription = NullIfEmpty(material.MaterialGroupDescription),
+                ProductTypeDescription = NullIfEmpty(material.ProductTypeDescription) ?? SilaProductClassifier.DescribeType(material.ProductType),
+                ProductCategoryDescription = NullIfEmpty(material.ProductCategoryDescription) ?? NullIfEmpty(material.ProductCategory),
                 Category = NullIfEmpty(material.MaterialGroup),
                 AlternateUom = NullIfEmpty(material.AlternateUnitOfMeasure),
                 OrderUom = NullIfEmpty(material.OrderUnitOfMeasure)
