@@ -18,6 +18,10 @@ const rootNodeModules = path.resolve(__dirname, '../../node_modules');
 const localBuyerApi = (env) =>
   (env.VITE_LOCAL_BUYER_API || 'http://127.0.0.1:8004').replace(/\/$/, '');
 
+/** Local Cursor Identity.API when VITE_LOCAL_IDENTITY_API is set (see .env.local). */
+const localIdentityApi = (env) =>
+  (env.VITE_LOCAL_IDENTITY_API || '').replace(/\/$/, '');
+
 const cloudApi = (env) => env.VITE_DEV_API_PROXY || 'https://sila-api.chervicaon.com';
 
 const proxyTo = (target) => ({
@@ -40,6 +44,7 @@ const proxyTo = (target) => ({
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const buyerApi = localBuyerApi(env);
+  const identityApi = localIdentityApi(env);
   const otherApi = cloudApi(env);
 
   return {
@@ -101,8 +106,10 @@ export default defineConfig(({ command, mode }) => {
       },
       // Dev stays same-origin so the access_token cookie is not dropped as third-party.
       // The API sets Domain=.chervicaon.com; strip that so the cookie belongs to localhost.
+      // More specific paths first: local Buyer/Identity when configured, everything else → cloud.
       proxy: command === 'serve' ? {
         '/api/v1/buyer': proxyTo(buyerApi),
+        ...(identityApi ? { '/api/v1/identity': proxyTo(identityApi) } : {}),
         '/api': proxyTo(otherApi),
         '/buyermessageHub': { ...proxyTo(otherApi), ws: true },
         '/suppliermessageHub': { ...proxyTo(otherApi), ws: true },
