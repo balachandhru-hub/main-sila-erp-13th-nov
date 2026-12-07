@@ -1230,85 +1230,182 @@
   background: var(--sm-subtle);
 }
 
-/* Camera barcode scanner overlay */
-.sm-scanner {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.55);
-  padding: 1rem;
+/* Smart Recipe Builder (PWA) */
+.sm-btn--secondary {
+  background: var(--sm-surface, #fff);
+  color: var(--sm-primary, #1a4f7a);
+  border: 0.0625rem solid var(--sm-border, #c9d7e6);
 }
 
-.sm-scanner__panel {
-  width: min(100%, 28rem);
-  max-height: 92dvh;
+.sm-recipe-builder__actions {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.sm-recipe-builder__footer {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 0;
+  background: var(--sm-bg, #f4f7fb);
+}
+
+.sm-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(12, 28, 48, 0.45);
+}
+
+.sm-sheet__panel {
+  width: 100%;
+  max-height: 80vh;
   overflow: auto;
+  padding: 1rem;
+  border-radius: 1rem 1rem 0 0;
   background: #fff;
-  border-radius: 1rem 1rem 0.75rem 0.75rem;
-  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Recipe Studio PWA */
+.sm-rstudio {
+  gap: 0.85rem;
+}
+
+.sm-rstudio-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 40rem) {
+  .sm-rstudio-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.sm-rstudio-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0.0625rem solid var(--sm-border, #d7e3f0);
+  border-radius: 1rem;
+  background: #fff;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sm-rstudio-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+}
+
+.sm-rstudio-hero {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  box-shadow: 0 -0.25rem 1.25rem rgba(15, 23, 42, 0.2);
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: linear-gradient(145deg, #eef6ff, #ffffff);
+  border: 0.0625rem solid #d7e3f0;
 }
 
-.sm-scanner__frame {
-  position: relative;
-  border-radius: 0.85rem;
-  overflow: hidden;
-  background: #0f172a;
-  min-height: 12rem;
-}
-
-.sm-scanner__video {
-  display: block;
-  width: 100%;
-  max-height: 18rem;
-  object-fit: cover;
-}
-
-.sm-scanner__reticle {
-  position: absolute;
-  inset: 18% 12%;
-  border: 0.125rem solid rgba(56, 189, 248, 0.95);
-  border-radius: 0.75rem;
-  box-shadow: 0 0 0 999px rgba(15, 23, 42, 0.35);
-  pointer-events: none;
-}
-
-.sm-section__title {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-}
-
-.sm-facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.55rem 0.75rem;
+.sm-rstudio-ingredients {
+  list-style: none;
   margin: 0;
-}
-
-.sm-fact {
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.55rem;
+}
+
+.sm-rstudio-ingredient {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.65rem;
+  border-radius: 0.85rem;
+  border: 0.0625rem solid #e1ebf5;
+  background: #fff;
+}
+
+.sm-rstudio-shop {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.sm-rstudio-shop__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  width: 100%;
+  text-align: left;
+  border: 0.0625rem solid #d7e3f0;
+  border-radius: 0.85rem;
+  background: #f8fbfe;
+  padding: 0.55rem;
+}
+
+.sm-rstudio-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.sm-rstudio-main,
+.sm-rstudio-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   min-width: 0;
 }
 
-.sm-fact dt {
-  margin: 0;
-  font-size: 0.7rem;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: #64748b;
+.sm-rstudio-aside {
+  padding: 0.75rem;
+  border-radius: 1rem;
+  border: 0.0625rem solid #d7e3f0;
+  background: linear-gradient(180deg, #f7fbff, #ffffff);
 }
 
-.sm-fact dd {
-  margin: 0;
-  font-size: 0.9rem;
-  color: #0f172a;
-  word-break: break-word;
+@media (min-width: 56rem) {
+  .sm-rstudio-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(16rem, 0.85fr);
+    align-items: start;
+    gap: 1rem;
+  }
+}
+
+.sm-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sm-chip {
+  border: 0.0625rem solid #c9dceb;
+  border-radius: 999px;
+  background: #eef6ff;
+  color: #12355b;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.82rem;
+}
+
+.sm-chip.is-active {
+  background: #1f6feb;
+  border-color: #1f6feb;
+  color: #fff;
 }

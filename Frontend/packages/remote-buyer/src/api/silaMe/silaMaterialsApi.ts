@@ -1,7 +1,6 @@
 import axios from "axios";
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
-import { materialParams, type SilaMaterialFilters } from "./silaInventoryApi";
 
 const BASE = "/api/v1/buyer/sila";
 
@@ -71,7 +70,6 @@ export interface SilaMaterialImportResult {
   changedRows: number;
   unchangedRows: number;
   priceChanges: number;
-  locationAssignments?: number;
   conversions: number;
   fileErrors: string[];
   rows: SilaMaterialImportRow[];
@@ -95,6 +93,9 @@ export interface SilaMaterialErpPullResult {
   unchanged: number;
   failed: number;
   priceChanges: number;
+  descriptionsUpdated?: number;
+  descriptionsMissing?: number;
+  skippedNotFound?: number;
   failures: string[];
 }
 
@@ -160,9 +161,13 @@ export const decidePriceChange = (priceChangeId: string, approve: boolean, comme
 export const downloadMaterialTemplate = (): Promise<void> =>
   download(`${BASE}/materials/excel/template`, {}, "material-template.xlsx", "Could not download the template.");
 
-/** Exports every authorized material that matches the filters; no filters exports all of them (not just the visible page). */
-export const exportMaterials = (filters: SilaMaterialFilters = {}): Promise<void> =>
-  download(`${BASE}/materials/excel/export`, materialParams(filters), "materials.xlsx", "Could not export the materials.");
+export const exportMaterials = (search: string, priceStatus: string, inventoryOnly: boolean): Promise<void> =>
+  download(
+    `${BASE}/materials/excel/export`,
+    { search: search.trim() || undefined, priceStatus: priceStatus || undefined, inventoryOnly: inventoryOnly || undefined },
+    "materials.xlsx",
+    "Could not export the materials.",
+  );
 
 const upload = (path: string, file: File, fallback: string): Promise<SilaMaterialImportResult> => {
   const form = new FormData();
@@ -187,32 +192,114 @@ export const getMaterialErpRoute = (companyCode: string): Promise<SilaMaterialEr
     "Could not load the ERP material API.",
   );
 
-export const pullMaterialsFromErp = async (companyCode: string): Promise<SilaMaterialErpPullResult> => {
+/** Plant-first ERP pull; optional Product ID filters A_Product at SAP. Leading zeros preserved (string). */
+export const pullMaterialsFromErp = async (
+  plantCodes: string[],
+  companyCode = "",
+  productId = "",
+): Promise<SilaMaterialErpPullResult> => {
+  const trimmedProductId = productId.trim();
   const result = await call(
-    () => axiosInstance.post<SilaMaterialErpPullResult>(`${BASE}/materials/erp-pull`, { companyCode: companyCode.trim() }),
+    () => axiosInstance.post<SilaMaterialErpPullResult>(`${BASE}/materials/erp-pull`, {
+      plantCodes: plantCodes.map((code) => code.trim()).filter(Boolean),
+      companyCode: companyCode.trim() || undefined,
+      productId: trimmedProductId || undefined,
+    }),
     "Could not pull the materials from the ERP.",
   );
   return { ...result, failures: list(result.failures) };
 };
 
-export interface SilaApprover {
-  userId: string;
-  name: string;
-  email?: string | null;
-  roleName?: string | null;
+export interface SilaMaterialDetail {
+  id: string;
+  materialCode: string;
+  description: string;
+  materialGroup?: string | null;
+  baseUom: string;
+  unitCost?: number | null;
+  currency?: string | null;
+  materialType?: string | null;
+  category?: string | null;
+  valuationClass?: string | null;
+  priceControl?: string | null;
+  standardPrice?: number | null;
+  movingAveragePrice?: number | null;
+  source?: string | null;
+  companyCode?: string | null;
+  conversions: { id?: string; fromUom: string; toUom: string; factor: number }[];
+  plants: {
+    id: string;
+    plantCode: string;
+    propertyName?: string | null;
+    plantStatus?: string | null;
+    purchasingGroup?: string | null;
+    mrpType?: string | null;
+    procurementType?: string | null;
+    reorderPoint?: number | null;
+    safetyStock?: number | null;
+    lastSyncedOn?: string | null;
+  }[];
+  storageLocations: {
+    id: string;
+    plantCode: string;
+    storageLocationCode: string;
+    inventoryLocationId?: string | null;
+    silaLocationName?: string | null;
+    silaLocationType?: string | null;
+    assignmentStatus?: string | null;
+    mapped: boolean;
+    lastSyncedOn?: string | null;
+  }[];
+  inventory: {
+    inventoryLocationId?: string | null;
+    locationName?: string | null;
+    plantCode?: string | null;
+    storageLocationCode?: string | null;
+    onHandQty: number;
+    inTransitQty: number;
+    availableQty: number;
+    baseUom: string;
+    unitCost?: number | null;
+    lastMovementOn?: string | null;
+    erpSnapshotOn?: string | null;
+    erpUnrestrictedQty?: number | null;
+    stockFreshness: string;
+  }[];
+  valuation: {
+    valuationArea?: string | null;
+    priceControl?: string | null;
+    standardPrice?: number | null;
+    movingAveragePrice?: number | null;
+    approvedUnitCost?: number | null;
+    currency?: string | null;
+    valuationClass?: string | null;
+    lastValuationRefresh?: string | null;
+  };
+  integration: {
+    lastMaterialSync?: string | null;
+    lastStockSync?: string | null;
+    lastValuationSync?: string | null;
+    sourceSystem?: string | null;
+    openExceptions: number;
+    exceptionMessages: string[];
+  };
 }
 
-/** MATERIAL_PRICE | RECIPE: the document types whose pending approval level can be handed to another approver. */
-export type SilaReassignReference = "MATERIAL_PRICE" | "RECIPE";
-
-export const getApprovalApprovers = async (referenceType: SilaReassignReference): Promise<SilaApprover[]> =>
-  list(await call(
-    () => axiosInstance.get<SilaApprover[]>("/api/v1/buyer/sila/approvals/approvers", { params: { referenceType } }),
-    "Could not load the approvers.",
-  ));
-
-export const reassignApproval = (referenceType: SilaReassignReference, referenceId: string, newApproverId: string): Promise<unknown> =>
-  call(
-    () => axiosInstance.post("/api/v1/buyer/sila/approvals/reassign", { referenceType, referenceId, newApproverId }),
-    "Could not reassign the approval.",
+export const getMaterialDetail = async (materialId: string): Promise<SilaMaterialDetail> => {
+  const result = await call(
+    () => axiosInstance.get<SilaMaterialDetail>(`${BASE}/materials/${materialId}/detail`),
+    "Could not load the material detail.",
   );
+  return {
+    ...result,
+    conversions: list(result.conversions),
+    plants: list(result.plants),
+    storageLocations: list(result.storageLocations),
+    inventory: list(result.inventory),
+    valuation: result.valuation ?? {},
+    integration: {
+      ...(result.integration ?? { openExceptions: 0, exceptionMessages: [] }),
+      exceptionMessages: list(result.integration?.exceptionMessages),
+    },
+  };
+};

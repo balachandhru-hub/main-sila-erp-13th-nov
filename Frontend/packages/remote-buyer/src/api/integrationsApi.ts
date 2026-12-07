@@ -22,7 +22,7 @@ export interface IntegrationProcessType {
 export const INTEGRATION_PROCESS_TYPES: IntegrationProcessType[] = [
   { value: "POST_PO", label: "Purchase order (create in ERP)", side: "buyer", hasMapping: false, pull: "none", calledWhen: "Called when a weekly bucket is fully approved, and when a purchase order is created from a contract." },
   { value: "GET_STOCK", label: "Material stock (stock in hand)", side: "buyer", hasMapping: true, pull: "check" },
-  { value: "GET_MATERIAL", label: "Material master (read from ERP)", side: "buyer", hasMapping: true, pull: "none", calledWhen: "Called from Material Inventory ERP pull for a company code. Mapping uses Material.* fields. Not pulled by the Integration Hub scheduler." },
+  { value: "GET_MATERIAL", label: "Material master (read from ERP)", side: "buyer", hasMapping: true, pull: "none", calledWhen: "Called from Material Inventory ERP pull plant-first (ResolveIntegration: company derived from selected BuyerProperty plants, then ALL). Mapping uses Material.* fields (Material.Code required). Description is filled from API_PRODUCT_SRV/A_ProductDescription?$filter=Product eq '…' and Language eq 'EN' (ProductDescription). Header path: sap/opu/odata/sap/API_PRODUCT_SRV/A_Product. Not pulled by the Integration Hub scheduler." },
   { value: "GET_CONTRACT", label: "Contract (read from ERP)", side: "buyer", hasMapping: false, pull: "none" },
   { value: "POST_CONTRACT", label: "Contract (create in ERP)", side: "buyer", hasMapping: false, pull: "none", calledWhen: "Called when a contract is approved, signed by both parties and created. The id the ERP returns is kept as the contract's ERP contract ID." },
   { value: "POST_SUPPLIER", label: "Supplier onboarding (post to ERP)", side: "buyer", hasMapping: false, pull: "none", calledWhen: "Not called by the application yet." },
@@ -94,85 +94,53 @@ export const INVENTORY_INTEGRATION_DEFINITIONS: InventoryIntegrationDefinition[]
   },
   {
     id: "pos-update",
-    title: "POS Sales Consumption (Z02)",
+    title: "POS / stock-count update",
     kind: "erp",
-    configurationName: "S4 - Goods Issue",
-    processType: "POST_STOCK_ISSUE",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile POS_SALES_CONSUMPTION. GoodsMovementCode 03, GoodsMovementType Z02 via S4 - Goods Issue only.",
-    usedFor: "POS recipe consumption posts Z02 through the existing S4 - Goods Issue Integration Setup API.",
+    configurationName: "FIVE_POS_UPDATE",
+    processType: "UPDATE_STOCK",
+    suggestedSystem: "SAP S/4",
+    mapping: "GoodsMovementCode 03. Surplus/return Z01, shortage/consumption Z02. Quantity always positive. Plant and storage from the store or outlet.",
+    usedFor: "Approved stock-count variance and POS recipe consumption when this named UPDATE_STOCK API is active.",
   },
   {
     id: "transfer-stock",
-    title: "Storage Location Transfer (311)",
+    title: "Stock transfer (same plant)",
     kind: "erp",
     configurationName: "FIVE S4 - Transfer Stock",
-    aliases: ["S4 - Transfer Stock"],
-    processType: "POST_TRANSFER_311",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile STORAGE_LOCATION_TRANSFER. GoodsMovementCode 04, GoodsMovementType 311.",
-    usedFor: "Standard and quick internal transfers in the same plant. POS consumption does not use this API.",
+    processType: "POST_GOODS_MOVEMENT",
+    suggestedSystem: "SAP S/4",
+    mapping: "GoodsMovementCode 04, GoodsMovementType 311. Source plant/storage and receiving storage from the ITO locations.",
+    usedFor: "Standard and quick internal transfers in the same plant. SILA ledger TRANSFER_OUT then TRANSFER_IN.",
   },
   {
     id: "plant-transfer",
-    title: "Plant Transfer (301)",
+    title: "Stock transfer (plant to plant)",
     kind: "erp",
     configurationName: "FIVE S4 - Plant Transfer Stock",
-    aliases: ["S4 - Plant Transfer Stock"],
-    processType: "POST_TRANSFER_301",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile PLANT_TRANSFER. GoodsMovementCode 04, GoodsMovementType 301.",
-    usedFor: "ITO when source and destination plants differ in the same company code. POS consumption does not use this API.",
+    processType: "POST_GOODS_MOVEMENT",
+    suggestedSystem: "SAP S/4",
+    mapping: "GoodsMovementCode 04, GoodsMovementType 301. Receiving plant is named on the item.",
+    usedFor: "ITO when source and destination plants differ in the same company code.",
   },
   {
     id: "goods-issue",
-    title: "Stock Issue / Shortage (Z02)",
+    title: "Goods Issue",
     kind: "erp",
-    configurationName: "S4 - Goods Issue",
-    processType: "POST_STOCK_ISSUE",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile STOCK_ISSUE. GoodsMovementCode 03, GoodsMovementType Z02.",
-    usedFor: "SILA GOODS_ISSUE_OUT, waste/damage/spoilage, outbound adjustments, and POS sales consumption.",
+    configurationName: "FIVE S4 - Goods Issue",
+    processType: "POST_GOODS_MOVEMENT",
+    suggestedSystem: "SAP S/4",
+    mapping: "GoodsMovementCode 03, GoodsMovementType Z02. Plant and storage from the issuing location.",
+    usedFor: "SILA GOODS_ISSUE_OUT, waste/damage/spoilage, and outbound adjustments.",
   },
   {
     id: "positive-adjustment",
-    title: "Positive Stock Adjustment (Z01)",
+    title: "Positive stock adjustment",
     kind: "erp",
     configurationName: "FIVE S4 - Positive Stock Adjustment",
-    processType: "POST_POSITIVE_ADJ",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile POSITIVE_STOCK_ADJUSTMENT. GoodsMovementType Z01. Confirm GoodsMovementCode against SAP customizing.",
-    usedFor: "SILA inbound adjustments. POS return candidate pending SAP verification.",
-  },
-  {
-    id: "pos-reversal",
-    title: "POS Return / Reversal (Z01)",
-    kind: "erp",
-    configurationName: "POS_CONSUMPTION_REVERSAL",
-    processType: "POST_POS_REVERSAL",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile POS_CONSUMPTION_REVERSAL. GoodsMovementCode 03, GoodsMovementType Z01.",
-    usedFor: "Reverse POS ingredient consumption with Z01. Z03 remains unconfigured.",
-  },
-  {
-    id: "material-document-read",
-    title: "SAP Material Document Read",
-    kind: "erp",
-    configurationName: "FIVE_S4_MATERIAL_DOCUMENT_READ",
-    processType: "GET_MATERIAL_DOCUMENT",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile MATERIAL_DOCUMENT_READ. GET /A_MaterialDocumentHeader.",
-    usedFor: "Read-only reconcile of SAP material documents.",
-  },
-  {
-    id: "material-document-cancel",
-    title: "SAP Material Document Cancellation",
-    kind: "erp",
-    configurationName: "FIVE_S4_MATERIAL_DOCUMENT_CANCEL",
-    processType: "POST_MATERIAL_DOCUMENT_CANCEL",
-    suggestedSystem: "FIVE_S4_INVENTORY_MOVEMENTS",
-    mapping: "Profile MATERIAL_DOCUMENT_CANCEL. POST /Cancel with MaterialDocumentYear + MaterialDocument.",
-    usedFor: "Document cancel. GRN 102 reversal stays on FIVE S4-GRN REVERSAL.",
+    processType: "POST_GOODS_MOVEMENT",
+    suggestedSystem: "SAP S/4",
+    mapping: "GoodsMovementCode 03, GoodsMovementType Z01. Plant and storage from the location.",
+    usedFor: "SILA inbound adjustments and POS returns of stock.",
   },
   {
     id: "get-stock",
@@ -187,8 +155,9 @@ export const INVENTORY_INTEGRATION_DEFINITIONS: InventoryIntegrationDefinition[]
     title: "Material master",
     kind: "erp",
     processType: "GET_MATERIAL",
-    mapping: "Material.Code and optional description, UOM, group, price.",
-    usedFor: "Material Inventory ERP pull per company code. Not a scheduled Hub pull.",
+    suggestedSystem: "SAP S/4",
+    mapping: "Material.Code (Product), Material.BaseUom (BaseUnit), Material.MaterialGroup (ProductGroup); Description from A_ProductDescription ProductDescription (Language EN). Optional Material.Plant, Material.UnitPrice, Material.Currency, Material.MaterialType (ProductType). Header: sap/opu/odata/sap/API_PRODUCT_SRV/A_Product. Description: .../A_ProductDescription?$filter=Product eq '…' and Language eq 'EN'&$format=json. Seed: scripts/load-sila-get-material-api.sql.",
+    usedFor: "Material Inventory Pull from ERP (plant-first → company from property → ALL). Upserts ItemBuyerMaster.Description from A_ProductDescription EN; does not create stock. Alternate UOMs use MaterialUomConversion / UomConverter, not this pull.",
   },
   {
     id: "opening-stock",
@@ -215,7 +184,7 @@ export const INVENTORY_INTEGRATION_DEFINITIONS: InventoryIntegrationDefinition[]
     id: "recipe-pos",
     title: "Recipe / POS consumption",
     kind: "internal",
-    mapping: "SILA RECIPE_CONSUMPTION / GOODS_ISSUE_OUT. ERP via S4 - Goods Issue (Z02) only.",
+    mapping: "SILA RECIPE_CONSUMPTION / GOODS_ISSUE_OUT. ERP via FIVE_POS_UPDATE or FIVE S4 - Goods Issue (Z02).",
     usedFor: "POS batch processing explodes recipes. Does not deduct on import unless the approved POS process posts consumption.",
   },
   {
@@ -229,7 +198,7 @@ export const INVENTORY_INTEGRATION_DEFINITIONS: InventoryIntegrationDefinition[]
     id: "waste",
     title: "Waste / damage / spoilage",
     kind: "internal",
-    mapping: "SILA WASTE, DAMAGE, BREAKAGE, SPOILAGE, EXPIRED. ERP Z02 through S4 - Goods Issue.",
+    mapping: "SILA WASTE, DAMAGE, BREAKAGE, SPOILAGE, EXPIRED. ERP Z02 through FIVE S4 - Goods Issue.",
     usedFor: "Waste & Adjustments. No direct balance write.",
   },
   {
@@ -252,6 +221,13 @@ export const INVENTORY_INTEGRATION_DEFINITIONS: InventoryIntegrationDefinition[]
     kind: "internal",
     mapping: "SILA /sila/erp-postings/{id}/reconcile.",
     usedFor: "Manual posting reconcile. Local ERP schedulers stay PARKED. Not a live SAP stock sync.",
+  },
+  {
+    id: "stock-return-api",
+    title: "Stock return (separate SAP API)",
+    kind: "unimplemented",
+    mapping: "Not found as a named Integration type. POS returns use Z01 via FIVE_POS_UPDATE or Positive Stock Adjustment.",
+    usedFor: "No STOCK_RETURN process type in repository history.",
   },
 ];
 
@@ -351,174 +327,7 @@ export const INTEGRATION_PAYLOAD_FORMATS: { value: IntegrationPayloadFormat; lab
 ];
 
 /** Suggestions for the external system name; any other name can be typed. */
-export const INTEGRATION_SYSTEMS: string[] = ["SAP S/4", "Ariba", "FIVE_S4_INVENTORY_MOVEMENTS"];
-
-/** Shared SAP Material Document service defaults for inventory movement profiles. */
-export const SAP_INVENTORY_CONNECTION = {
-  connectionName: "FIVE_S4_INVENTORY_MOVEMENTS",
-  systemType: "SAP S/4HANA Cloud",
-  baseUrl: "https://my419951-api.s4hana.cloud.sap",
-  serviceRoot: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV",
-  protocol: "ODATA_V2",
-  contentType: "application/json",
-  accept: "application/json",
-} as const;
-
-export type SapMovementDirection = "OUT" | "IN" | "TRANSFER" | "READ" | "CANCEL";
-export type SapProfileActivationPolicy = "active_allowed" | "validation_required" | "blocked_unverified" | "unconfigured";
-
-/**
- * SILA Integration Studio SAP posting profiles.
- * Names match the inventory poster lookups (SilaInventorySap / SilaStockCountSap / SilaGrnSap).
- * Profile 4 (POS return) uses Z01 positive adjustment.
- * Z03 is intentionally absent until its SAP purpose is confirmed.
- */
-export interface SapMovementProfile {
-  id: string;
-  profileCode: string;
-  title: string;
-  configurationName: string;
-  aliases?: string[];
-  processType: string;
-  method: "GET" | "POST";
-  resourcePath: string;
-  goodsMovementCode?: string;
-  goodsMovementType?: string;
-  direction: SapMovementDirection;
-  purpose: string;
-  activationPolicy: SapProfileActivationPolicy;
-  statusNote: string;
-}
-
-export const SAP_MOVEMENT_PROFILES: SapMovementProfile[] = [
-  {
-    id: "pos-sales-consumption",
-    profileCode: "POS_SALES_CONSUMPTION",
-    title: "POS Sales Consumption",
-    configurationName: "S4 - Goods Issue",
-    processType: "POST_STOCK_ISSUE",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "03",
-    goodsMovementType: "Z02",
-    direction: "OUT",
-    purpose: "POS ingredient consumption after recipe explosion",
-    activationPolicy: "active_allowed",
-    statusNote: "Uses only the existing S4 - Goods Issue Integration Setup API. Never FIVE_POS_UPDATE.",
-  },
-  {
-    id: "stock-issue",
-    profileCode: "STOCK_ISSUE",
-    title: "Stock Issue / Shortage",
-    configurationName: "S4 - Goods Issue",
-    processType: "POST_STOCK_ISSUE",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "03",
-    goodsMovementType: "Z02",
-    direction: "OUT",
-    purpose: "Inventory shortage / direct consumption / waste / POS sales consumption",
-    activationPolicy: "active_allowed",
-    statusNote: "Canonical name S4 - Goods Issue (legacy FIVE S4 - Goods Issue still resolves). POS never uses FIVE_POS_UPDATE.",
-  },
-  {
-    id: "positive-stock-adjustment",
-    profileCode: "POSITIVE_STOCK_ADJUSTMENT",
-    title: "Positive Stock Adjustment",
-    configurationName: "FIVE S4 - Positive Stock Adjustment",
-    processType: "POST_POSITIVE_ADJ",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "03",
-    goodsMovementType: "Z01",
-    direction: "IN",
-    purpose: "Positive inventory adjustment",
-    activationPolicy: "validation_required",
-    statusNote: "GoodsMovementCode 03 matches the current poster; confirm against SAP customizing before production activation.",
-  },
-  {
-    id: "pos-consumption-reversal",
-    profileCode: "POS_CONSUMPTION_REVERSAL",
-    title: "POS Return / Reversal",
-    configurationName: "POS_CONSUMPTION_REVERSAL",
-    processType: "POST_POS_REVERSAL",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "03",
-    goodsMovementType: "Z01",
-    direction: "IN",
-    purpose: "Reverse POS ingredient consumption with Z01 positive adjustment",
-    activationPolicy: "active_allowed",
-    statusNote: "Uses GoodsMovementType Z01 (same family as positive stock adjustment). Cancel is not used for POS reversal.",
-  },
-  {
-    id: "storage-location-transfer",
-    profileCode: "STORAGE_LOCATION_TRANSFER",
-    title: "Storage Location Transfer",
-    configurationName: "FIVE S4 - Transfer Stock",
-    aliases: ["S4 - Transfer Stock"],
-    processType: "POST_TRANSFER_311",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "04",
-    goodsMovementType: "311",
-    direction: "TRANSFER",
-    purpose: "Same-plant storage location transfer",
-    activationPolicy: "active_allowed",
-    statusNote: "Looked up by FIVE S4 - Transfer Stock (S4 alias accepted). POS consumption uses FIVE_POS_UPDATE only.",
-  },
-  {
-    id: "plant-transfer",
-    profileCode: "PLANT_TRANSFER",
-    title: "Plant Transfer",
-    configurationName: "FIVE S4 - Plant Transfer Stock",
-    aliases: ["S4 - Plant Transfer Stock"],
-    processType: "POST_TRANSFER_301",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    goodsMovementCode: "04",
-    goodsMovementType: "301",
-    direction: "TRANSFER",
-    purpose: "Plant-to-plant stock transfer in the same company",
-    activationPolicy: "active_allowed",
-    statusNote: "Looked up by FIVE S4 - Plant Transfer Stock (S4 alias accepted). POS consumption uses FIVE_POS_UPDATE only.",
-  },
-  {
-    id: "material-document-read",
-    profileCode: "MATERIAL_DOCUMENT_READ",
-    title: "SAP Material Document Read",
-    configurationName: "FIVE_S4_MATERIAL_DOCUMENT_READ",
-    processType: "GET_MATERIAL_DOCUMENT",
-    method: "GET",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/A_MaterialDocumentHeader",
-    direction: "READ",
-    purpose: "Read / reconcile SAP material documents",
-    activationPolicy: "validation_required",
-    statusNote: "Safe read-only profile. Custom GET_MATERIAL_DOCUMENT process type.",
-  },
-  {
-    id: "material-document-cancel",
-    profileCode: "MATERIAL_DOCUMENT_CANCEL",
-    title: "SAP Material Document Cancellation",
-    configurationName: "FIVE_S4_MATERIAL_DOCUMENT_CANCEL",
-    processType: "POST_MATERIAL_DOCUMENT_CANCEL",
-    method: "POST",
-    resourcePath: "sap/opu/odata/sap/API_MATERIAL_DOCUMENT_SRV/Cancel",
-    direction: "CANCEL",
-    purpose: "Cancel an original SAP material document (MaterialDocumentYear + MaterialDocument)",
-    activationPolicy: "validation_required",
-    statusNote: "GRN reversal continues to use movement 102 via FIVE S4-GRN REVERSAL, not Cancel. CancelItem is not wired as a separate SILA poster.",
-  },
-];
-
-export const matchSapMovementProfile = (
-  profile: SapMovementProfile,
-  rows: IntegrationConfiguration[],
-): IntegrationConfiguration | undefined => {
-  const names = [profile.configurationName, ...(profile.aliases ?? [])]
-    .map((name) => name.trim().toLowerCase());
-  return rows.find((row) => names.includes(row.name.trim().toLowerCase()));
-};
+export const INTEGRATION_SYSTEMS: string[] = ["SAP S/4", "Ariba"];
 
 /** Header name used for an API key when none is entered. */
 export const INTEGRATION_DEFAULT_API_KEY_HEADER = "X-API-KEY";
@@ -762,26 +571,6 @@ export const testIntegration = async (side: IntegrationSide, configurationId: st
     return response.data;
   } catch (error: unknown) {
     throw new Error(readError(error, "The connection test could not be completed."));
-  }
-};
-
-/**
- * Copies base URL, auth, protected credentials and OData headers from a working connection onto
- * another API of the same organization. Keeps the target process type, name and request body.
- * Buyer APIs only.
- */
-export const alignIntegrationConnection = async (
-  configurationId: string,
-  sourceConfigurationId: string,
-): Promise<IntegrationConfiguration> => {
-  try {
-    const response = await axiosInstance.post<IntegrationConfiguration>(
-      `${BASE.buyer}/${configurationId}/align-connection`,
-      { sourceConfigurationId },
-    );
-    return response.data;
-  } catch (error: unknown) {
-    throw new Error(readError(error, "Could not copy the connection settings."));
   }
 };
 

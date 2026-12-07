@@ -98,13 +98,12 @@ export const StudioCover: React.FC<{
 
 export const VIEW_PREF_KEY = "sila.recipeStudio.viewMode";
 
-export type StudioViewMode = "grid" | "compact" | "list" | "pass" | "matrix";
+export type StudioViewMode = "grid" | "list";
 
 export const loadStudioViewMode = (): StudioViewMode => {
   try {
     const value = localStorage.getItem(VIEW_PREF_KEY);
-    if (value === "list" || value === "compact" || value === "pass" || value === "matrix") return value;
-    return "grid";
+    return value === "list" ? "list" : "grid";
   } catch {
     return "grid";
   }

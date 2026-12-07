@@ -1,7 +1,5 @@
-using Buyer.Application.Features.Commands.CloneSilaRecipe;
 using Buyer.Application.Features.Commands.CreateSilaRecipe;
 using Buyer.Application.Features.Commands.DeactivateSilaRecipe;
-using Buyer.Application.Features.Commands.DeleteSilaInactiveRecipe;
 using Buyer.Application.Features.Commands.DeleteSilaRecipeDraft;
 using Buyer.Application.Features.Commands.DecideSilaRecipe;
 using Buyer.Application.Features.Commands.RemoveSilaRecipePicture;
@@ -49,7 +47,6 @@ namespace Buyer.API.Controllers
         public async Task<IActionResult> Recipes(
             [FromQuery] string? status,
             [FromQuery] string? itemMode,
-            [FromQuery] string? productClass,
             [FromQuery] string? search,
             [FromQuery] Guid? familyId,
             [FromQuery] Guid? categoryId,
@@ -57,7 +54,7 @@ namespace Buyer.API.Controllers
             [FromQuery] int index = 0,
             [FromQuery] int limit = 50)
         {
-            _logger.LogDebug($"Fetching recipes. Status: {status}, ItemMode: {itemMode}, ProductClass: {productClass}, Search: {search}, Index: {index}, Limit: {limit}");
+            _logger.LogDebug($"Fetching recipes. Status: {status}, ItemMode: {itemMode}, Search: {search}, Index: {index}, Limit: {limit}");
             SilaRecipePageDto result = await _mediator.Send(new GetSilaRecipesQuery
             {
                 OrganizationId = GetOrganizationId(),
@@ -65,7 +62,6 @@ namespace Buyer.API.Controllers
                 RoleId = GetRoleId(),
                 Status = status,
                 ItemMode = itemMode,
-                ProductClass = productClass,
                 Search = search,
                 FamilyId = familyId,
                 CategoryId = categoryId,
@@ -134,52 +130,6 @@ namespace Buyer.API.Controllers
             });
             _logger.LogDebug($"Recipe updated. RecipeId: {recipeId}");
             return Ok(new SuccessResponseDto { Id = recipeId.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe saved." });
-        }
-
-        [HttpPost]
-        [Route("api/v1/buyer/sila/recipes/{recipeId}/clone")]
-        [ApiAuthorization(Name = "MANAGE_SILA_RECIPE")]
-        [SwaggerOperation("CloneSilaRecipe")]
-        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
-        public async Task<IActionResult> CloneRecipe([FromRoute] Guid recipeId, [FromBody] SilaRecipeCloneDto? request)
-        {
-            _logger.LogDebug($"Cloning recipe. RecipeId: {recipeId}");
-            SilaRecipeCloneDto body = request ?? new SilaRecipeCloneDto();
-            body.Mode = CloneSilaRecipeCommandHandler.MODE_CLONE;
-            Guid id = await _mediator.Send(new CloneSilaRecipeCommand
-            {
-                OrganizationId = GetOrganizationId(),
-                UserId = GetUserId(),
-                RoleId = GetRoleId(),
-                RecipeId = recipeId,
-                Mode = CloneSilaRecipeCommandHandler.MODE_CLONE,
-                Request = body
-            });
-            _logger.LogDebug($"Recipe cloned. SourceId: {recipeId}, NewId: {id}");
-            return Ok(new SuccessResponseDto { Id = id.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe cloned as a new draft." });
-        }
-
-        [HttpPost]
-        [Route("api/v1/buyer/sila/recipes/{recipeId}/copy")]
-        [ApiAuthorization(Name = "MANAGE_SILA_RECIPE")]
-        [SwaggerOperation("CopySilaRecipe")]
-        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
-        public async Task<IActionResult> CopyRecipe([FromRoute] Guid recipeId, [FromBody] SilaRecipeCloneDto? request)
-        {
-            _logger.LogDebug($"Copying recipe. RecipeId: {recipeId}");
-            SilaRecipeCloneDto body = request ?? new SilaRecipeCloneDto();
-            body.Mode = CloneSilaRecipeCommandHandler.MODE_COPY;
-            Guid id = await _mediator.Send(new CloneSilaRecipeCommand
-            {
-                OrganizationId = GetOrganizationId(),
-                UserId = GetUserId(),
-                RoleId = GetRoleId(),
-                RecipeId = recipeId,
-                Mode = CloneSilaRecipeCommandHandler.MODE_COPY,
-                Request = body
-            });
-            _logger.LogDebug($"Recipe copied. SourceId: {recipeId}, NewId: {id}");
-            return Ok(new SuccessResponseDto { Id = id.ToString(), StatusCode = 200, Message = "Success", Description = "Recipe copied as a new draft." });
         }
 
         [HttpPost]
@@ -282,29 +232,6 @@ namespace Buyer.API.Controllers
             });
             _logger.LogDebug($"Recipe draft deleted. RecipeId: {recipeId}");
             return Ok(new SuccessResponseDto { Id = recipeId.ToString(), StatusCode = 200, Message = "Success", Description = "Draft recipe deleted." });
-        }
-
-        /// <summary>
-        /// Permanently deletes an inactive recipe (and its ingredient / outlet-price rows). Active recipes must be deactivated first.
-        /// Uses POST (same pattern as draft/delete) so reverse proxies that block HTTP DELETE do not return 405.
-        /// </summary>
-        [HttpPost]
-        [Route("api/v1/buyer/sila/recipes/{recipeId}/inactive/delete")]
-        [ApiAuthorization(Name = "MANAGE_SILA_RECIPE")]
-        [SwaggerOperation("DeleteSilaInactiveRecipe")]
-        [SwaggerResponse(200, type: typeof(SuccessResponseDto))]
-        public async Task<IActionResult> DeleteInactiveRecipe([FromRoute] Guid recipeId)
-        {
-            _logger.LogDebug($"Permanently deleting inactive recipe. RecipeId: {recipeId}");
-            await _mediator.Send(new DeleteSilaInactiveRecipeCommand
-            {
-                OrganizationId = GetOrganizationId(),
-                UserId = GetUserId(),
-                RoleId = GetRoleId(),
-                RecipeId = recipeId
-            });
-            _logger.LogDebug($"Inactive recipe permanently deleted. RecipeId: {recipeId}");
-            return Ok(new SuccessResponseDto { Id = recipeId.ToString(), StatusCode = 200, Message = "Success", Description = "Inactive recipe permanently deleted." });
         }
 
         [HttpPost]

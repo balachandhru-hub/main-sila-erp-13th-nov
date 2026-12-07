@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Buyer.Domain.Common;
@@ -13,12 +12,9 @@ using SharedKernel.LoggerServices;
 namespace Buyer.Application.Features.Shared
 {
     /// <summary>
-    /// Applies the records of a GET_MATERIAL pull (target fields Material.*) to the material master: unknown codes become
-    /// new materials, known ones get their description and group updated, and a price that differs from the approved one
-    /// becomes a price change request (approval) — the approved price is never overwritten. The base unit of an existing
-    /// material is not changed (stock is kept in it). When the SAP Product payload includes to_Valuation /
-    /// to_ProductUnitsOfMeasure, plant valuation (S→StandardPrice, V→MovingAveragePrice ÷ PriceUnitQty), UOM conversions
-    /// and barcodes are applied. The caller saves.
+    /// Applies GET_MATERIAL pull records to Material Master (header upsert), optional plant/SLoc assignments,
+    /// material-specific UOM conversions, and valuation fields. Never overwrites approved UnitCost (price-change request).
+    /// Never mutates InventoryBalance / InventoryLedger. Never deletes materials missing from a partial pull.
     /// </summary>
     public static class SilaMaterialErpSync
     {
@@ -36,47 +32,25 @@ namespace Buyer.Application.Features.Shared
             List<JsonElement> records,
             SilaMaterialErpPullResultDto result,
             CancellationToken cancellationToken,
-            ICollection<string>? onlyCodes = null)
+            IReadOnlyCollection<string>? plantFilter = null,
+            IReadOnlyDictionary<string, string>? descriptionsByProduct = null)
         {
-            HashSet<string>? only = onlyCodes == null || onlyCodes.Count == 0
-                ? null
-                : new HashSet<string>(onlyCodes.Select(x => x.Trim().ToUpperInvariant()), StringComparer.OrdinalIgnoreCase);
-            bool updatePrices = only == null;
-            string? plantOrCompany = string.IsNullOrWhiteSpace(companyCode) || companyCode.Trim().ToUpperInvariant() == "ALL"
-                ? null
-                : companyCode.Trim();
+            HashSet<string>? plants = NormalizePlantFilter(plantFilter);
+            List<JsonElement> scoped = FilterByPlant(records, mappings, plants, result);
 
-            List<(JsonElement Record, string Code)> prepared = new List<(JsonElement, string)>();
-            int rawIndex = 0;
-            foreach (JsonElement record in records)
-            {
-                rawIndex++;
-                string code = ReadCode(mappings, record);
-                if (only != null && !only.Contains(code))
-                {
-                    continue;
-                }
-
-                if (code.Length == 0 || code.Length > MAX_CODE_LENGTH)
-                {
-                    result.Read++;
-                    Fail(result, $"Record {rawIndex}: the material code is missing or longer than {MAX_CODE_LENGTH} characters.");
-                    continue;
-                }
-
-                // Plant extract: keep only products with a valuation area for this plant/company.
-                if (plantOrCompany != null && !HasValuationForArea(record, plantOrCompany))
-                {
-                    continue;
-                }
-
-                prepared.Add((record, code));
-            }
-
-            List<string> codes = prepared.Select(x => x.Code).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            List<string> codes = scoped
+                .Select(record => IntegrationRecordReader.Read(mappings, "Material.Code", record)?.Trim())
+                .Where(code => !string.IsNullOrEmpty(code))
+                .Select(code => code!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            // Match by material code including inactive rows so a re-pull reactivates instead of
+            // creating a second Item Master id (which orphans recipe ingredients).
             Dictionary<string, ItemBuyerMaster> materials = new Dictionary<string, ItemBuyerMaster>(StringComparer.OrdinalIgnoreCase);
             foreach (ItemBuyerMaster material in await repository.ItemBuyerMaster
-                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && codes.Contains(x.MaterialCode))
+                .FindByCondition(x => x.BuyerId == buyerId && codes.Contains(x.MaterialCode))
+                .OrderByDescending(x => x.IsActive)
+                .ThenByDescending(x => x.DateUpdated)
                 .ToListAsync(cancellationToken))
             {
                 materials.TryAdd(material.MaterialCode.Trim(), material);
@@ -86,71 +60,106 @@ namespace Buyer.Application.Features.Shared
                 repository, buyerId, materials.Values.Select(x => x.Id), cancellationToken);
             ApprovalScope scope = await SilaMaterialPricing.GetScopeAsync(repository, buyerId, cancellationToken);
             bool flowExists = await FlowExistsAsync(repository, logger, buyerId, scope, cancellationToken);
-            Dictionary<Guid, List<MaterialUomConversion>> existingConversions = await LoadConversionsAsync(
-                repository, materials.Values.Select(x => x.Id), cancellationToken);
-            Dictionary<Guid, List<MaterialUomConversion>> noConversions = new Dictionary<Guid, List<MaterialUomConversion>>();
+            Dictionary<Guid, List<MaterialUomConversion>> conversionsByMaterial = await UomConverter.GetConversionsAsync(
+                repository, materials.Values.Select(x => x.Id).ToList(), cancellationToken);
+            Dictionary<string, Guid> locationByPlantSloc = await LoadLocationMapAsync(repository, buyerId, cancellationToken);
+            Dictionary<string, string> propertyByPlant = await LoadPropertyNamesAsync(repository, buyerId, cancellationToken);
+            _ = propertyByPlant;
+
+            List<MaterialPlantAssignment> plantRows = await repository.MaterialPlantAssignment
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && materials.Values.Select(m => m.Id).Contains(x.MaterialId))
+                .ToListAsync(cancellationToken);
+            Dictionary<(Guid, string), MaterialPlantAssignment> plantIndex = plantRows
+                .ToDictionary(x => (x.MaterialId, x.PlantCode.ToUpperInvariant()), x => x);
+
+            List<MaterialStorageLocationAssignment> slocRows = await repository.MaterialStorageLocationAssignment
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && materials.Values.Select(m => m.Id).Contains(x.MaterialId))
+                .ToListAsync(cancellationToken);
+            Dictionary<(Guid, string, string), MaterialStorageLocationAssignment> slocIndex = slocRows
+                .ToDictionary(x => (x.MaterialId, x.PlantCode.ToUpperInvariant(), x.StorageLocationCode.ToUpperInvariant()), x => x);
+
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string reason = $"ERP material pull, company code {companyCode}";
-            string? syncedCompanyCode = plantOrCompany;
+            string? syncedCompanyCode = string.IsNullOrWhiteSpace(companyCode) || companyCode.Trim().ToUpperInvariant() == "ALL" ? null : companyCode.Trim();
+            DateTime now = DateTime.UtcNow;
 
-            foreach ((JsonElement record, string code) in prepared)
+            int missingEnglishDescriptionNotes = 0;
+            foreach (JsonElement record in scoped)
             {
                 result.Read++;
-                if (!seen.Add(code))
+                // Preserve leading zeros on SAP Product / material codes (trim only; do not invent substitutes).
+                string code = IntegrationRecordReader.Read(mappings, "Material.Code", record)?.Trim() ?? string.Empty;
+                string codeKey = code.ToUpperInvariant();
+
+                // Description ownership: A_ProductDescription Language EN is authoritative for ERP-sourced text.
+                // Never substitute material code, material group or material type for description.
+                string? description = null;
+                // Match A_ProductDescription by exact Product (leading zeros); dictionary is case-insensitive.
+                if (descriptionsByProduct != null
+                    && (descriptionsByProduct.TryGetValue(code, out string? fromDescriptionEntity)
+                        || descriptionsByProduct.TryGetValue(codeKey, out fromDescriptionEntity)))
                 {
-                    Fail(result, $"{code}: appears more than once in the ERP response; only the first record was used.");
-                    continue;
+                    description = Clean(fromDescriptionEntity, 500);
                 }
 
-                string? description = Clean(IntegrationRecordReader.Read(mappings, "Material.Description", record), 500)
-                    ?? Clean(ReadProductDescription(record), 500);
-                string? baseUom = Clean(IntegrationRecordReader.Read(mappings, "Material.BaseUom", record), 20)?.ToUpperInvariant()
-                    ?? Clean(ReadString(record, "BaseUnit"), 20)?.ToUpperInvariant();
-                string? group = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialGroup", record), 100)
-                    ?? Clean(ReadString(record, "ProductGroup"), 100);
-                string? productType = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductType", record), 40)
-                    ?? Clean(ReadString(record, "ProductType"), 40);
-                string? productCategory = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductCategory", record), 100);
-                string? groupDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialGroupDescription", record), 200)
-                    ?? Clean(ReadString(record, "ProductGroupName"), 200);
-                string? typeDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductTypeDescription", record), 200)
-                    ?? Clean(ReadString(record, "ProductTypeName"), 200);
-                string? categoryDescription = Clean(IntegrationRecordReader.Read(mappings, "Material.ProductCategoryDescription", record), 200)
-                    ?? Clean(ReadString(record, "ProductHierarchyName"), 200);
+                if (IsBlankOrMaterialCode(description, codeKey))
+                {
+                    description = Clean(IntegrationRecordReader.Read(mappings, "Material.Description", record), 500);
+                }
 
+                if (IsBlankOrMaterialCode(description, codeKey))
+                {
+                    description = Clean(IntegrationRecordReader.ReadSapProductDescription(record), 500);
+                }
+
+                if (IsBlankOrMaterialCode(description, codeKey))
+                {
+                    description = null;
+                }
+                string? baseUom = Clean(IntegrationRecordReader.Read(mappings, "Material.BaseUom", record), 20)?.ToUpperInvariant();
+                string? group = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialGroup", record), 100);
+                string? materialType = Clean(IntegrationRecordReader.Read(mappings, "Material.MaterialType", record), 100);
                 string? priceText = IntegrationRecordReader.Read(mappings, "Material.UnitPrice", record);
                 decimal? price = IntegrationRecordReader.ParseDecimal(priceText);
                 string? currency = Clean(IntegrationRecordReader.Read(mappings, "Material.Currency", record), 3)?.ToUpperInvariant();
-                decimal? standardPrice = null;
-                decimal? movingAveragePrice = null;
-                string? valuationClass = null;
+                string? plant = Clean(IntegrationRecordReader.Read(mappings, "Material.Plant", record), 50)?.ToUpperInvariant();
+                string? plantStatus = Clean(IntegrationRecordReader.Read(mappings, "Material.PlantStatus", record), 40);
+                string? purchasingGroup = Clean(IntegrationRecordReader.Read(mappings, "Material.PurchasingGroup", record), 40);
+                string? mrpType = Clean(IntegrationRecordReader.Read(mappings, "Material.MrpType", record), 40);
+                string? procurementType = Clean(IntegrationRecordReader.Read(mappings, "Material.ProcurementType", record), 40);
+                decimal? reorderPoint = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.ReorderPoint", record));
+                decimal? safetyStock = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.SafetyStock", record));
+                string? storageLocation = Clean(IntegrationRecordReader.Read(mappings, "Material.StorageLocation", record), 50)?.ToUpperInvariant();
+                string? altUom = Clean(IntegrationRecordReader.Read(mappings, "Material.AltUom", record), 20)?.ToUpperInvariant();
+                decimal? altNum = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.AltUomNumerator", record));
+                decimal? altDen = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.AltUomDenominator", record));
+                string? valuationClass = Clean(IntegrationRecordReader.Read(mappings, "Material.ValuationClass", record), 40);
+                string? priceControl = Clean(IntegrationRecordReader.Read(mappings, "Material.PriceControl", record), 10)?.ToUpperInvariant();
+                decimal? standardPrice = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.StandardPrice", record));
+                decimal? movingAverage = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.MovingAveragePrice", record));
+                decimal? priceUnit = IntegrationRecordReader.ParseDecimal(IntegrationRecordReader.Read(mappings, "Material.PriceUnit", record));
 
-                if (TryReadPlantValuation(record, plantOrCompany, out ValuationPrice valuation))
+                if (code.Length == 0 || code.Length > MAX_CODE_LENGTH)
                 {
-                    standardPrice = valuation.StandardPrice;
-                    movingAveragePrice = valuation.MovingAveragePrice;
-                    valuationClass = valuation.ValuationClass;
-                    currency ??= valuation.Currency;
-                    // S → StandardPrice; V → MovingAveragePrice; divide by PriceUnitQty for per-1 price.
-                    decimal? raw = valuation.Procedure == "S" ? valuation.StandardPrice
-                        : valuation.Procedure == "V" ? valuation.MovingAveragePrice
-                        : valuation.StandardPrice ?? valuation.MovingAveragePrice;
-                    if (raw != null)
-                    {
-                        decimal divisor = valuation.PriceUnitQty is > 0 ? valuation.PriceUnitQty.Value : 1m;
-                        price = raw.Value / divisor;
-                    }
+                    Fail(result, $"Record {result.Read}: the material code is missing or longer than {MAX_CODE_LENGTH} characters.");
+                    continue;
                 }
 
-                if (!string.IsNullOrWhiteSpace(priceText) && price == null && !HasExpandedValuation(record))
+                string dedupeKey = $"{codeKey}|{plant ?? ""}|{storageLocation ?? ""}|{altUom ?? ""}";
+                if (!seen.Add(dedupeKey) && string.IsNullOrEmpty(plant) && string.IsNullOrEmpty(storageLocation) && string.IsNullOrEmpty(altUom))
+                {
+                    Fail(result, $"{code}: appears more than once in the ERP response; only the first header record was used.");
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(priceText) && price == null)
                 {
                     Fail(result, $"{code}: the unit price '{priceText}' is not a number.");
                     continue;
                 }
 
-                string? barcode = ReadPreferredBarcode(record, baseUom);
-
-                bool isNew = !materials.TryGetValue(code, out ItemBuyerMaster? material);
+                bool isNew = !materials.TryGetValue(codeKey, out ItemBuyerMaster? material)
+                    && !materials.TryGetValue(code, out material);
                 bool changed = false;
                 if (material == null)
                 {
@@ -160,79 +169,62 @@ namespace Buyer.Application.Features.Shared
                         continue;
                     }
 
-                    material = NewMaterial(buyerId, code, description, baseUom, group, currency);
-                    material.CompanyCode = syncedCompanyCode;
-                    material.ProductType = productType ?? string.Empty;
-                    material.ProductCategory = productCategory;
-                    material.MaterialGroupDescription = groupDescription;
-                    material.ProductTypeDescription = typeDescription;
-                    material.ProductCategoryDescription = categoryDescription;
-                    PredictMissing(material);
-                    material.ValuationClass = valuationClass ?? string.Empty;
-                    material.StandardPrice = standardPrice;
-                    material.MovingAveragePrice = movingAveragePrice;
-                    material.Barcode = barcode;
-                    if (price != null)
+                    // New ERP materials require a real ProductDescription (not code / group / type / placeholder).
+                    if (string.IsNullOrWhiteSpace(description))
                     {
-                        material.UnitCost = price;
+                        result.DescriptionsMissing++;
+                        Fail(result, $"{code}: English ProductDescription is missing from A_ProductDescription (Language eq 'EN'). Material was not created.");
+                        continue;
                     }
 
+                    material = NewMaterial(buyerId, code, description, baseUom, group, currency, materialType);
+                    material.CompanyCode = syncedCompanyCode;
+                    ApplyValuation(material, valuationClass, priceControl, standardPrice, movingAverage, priceUnit, out _);
                     repository.ItemBuyerMaster.Create(material);
-                    materials[code] = material;
-                    existingConversions[material.Id] = new List<MaterialUomConversion>();
+                    materials[codeKey] = material;
+                    conversionsByMaterial[material.Id] = new List<MaterialUomConversion>();
                 }
                 else
                 {
-                    changed = Update(material, description, group);
+                    if (!material.IsActive)
+                    {
+                        material.IsActive = true;
+                        changed = true;
+                        Note(result, $"{code}: reactivated existing Item Master row (same material code).");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(description))
+                    {
+                        // Preserve existing valid description; never overwrite with null/blank.
+                        result.DescriptionsMissing++;
+                        if (missingEnglishDescriptionNotes < 5)
+                        {
+                            Note(result, $"{code}: no English ProductDescription from A_ProductDescription; existing description preserved.");
+                        }
+                        else if (missingEnglishDescriptionNotes == 5)
+                        {
+                            Note(result, "Further materials also had no English ProductDescription; existing descriptions preserved.");
+                        }
+
+                        missingEnglishDescriptionNotes++;
+                    }
+
+                    string? previousDescription = material.Description;
+                    changed = Update(material, description, group, materialType) || changed;
+                    if (!string.IsNullOrWhiteSpace(description)
+                        && !string.Equals(previousDescription, material.Description, StringComparison.Ordinal))
+                    {
+                        result.DescriptionsUpdated++;
+                    }
                     if (syncedCompanyCode != null && material.CompanyCode != syncedCompanyCode)
                     {
                         material.CompanyCode = syncedCompanyCode;
                         changed = true;
                     }
 
-                    if (productType != null && productType != material.ProductType)
+                    if (ApplyValuation(material, valuationClass, priceControl, standardPrice, movingAverage, priceUnit, out bool valuationChanged))
                     {
-                        material.ProductType = productType;
-                        changed = true;
-                    }
-
-                    if (productCategory != null && productCategory != material.ProductCategory)
-                    {
-                        material.ProductCategory = productCategory;
-                        changed = true;
-                    }
-
-                    changed = ApplyDescriptions(material, groupDescription, typeDescription, categoryDescription) || changed;
-                    changed = PredictMissing(material) || changed;
-
-                    if (valuationClass != null && valuationClass != material.ValuationClass)
-                    {
-                        material.ValuationClass = valuationClass;
-                        changed = true;
-                    }
-
-                    if (standardPrice != null && material.StandardPrice != standardPrice)
-                    {
-                        material.StandardPrice = standardPrice;
-                        changed = true;
-                    }
-
-                    if (movingAveragePrice != null && material.MovingAveragePrice != movingAveragePrice)
-                    {
-                        material.MovingAveragePrice = movingAveragePrice;
-                        changed = true;
-                    }
-
-                    if (barcode != null && barcode != material.Barcode)
-                    {
-                        material.Barcode = barcode;
-                        changed = true;
-                    }
-
-                    if (currency != null && currency != material.Currency)
-                    {
-                        material.Currency = currency;
-                        changed = true;
+                        changed = changed || valuationChanged;
                     }
 
                     if (changed)
@@ -241,19 +233,34 @@ namespace Buyer.Application.Features.Shared
                     }
                 }
 
-                bool conversionsChanged = await ApplyConversionsAsync(
-                    repository, buyerId, material, baseUom ?? material.BaseUnitOfMeasure, record,
-                    existingConversions.TryGetValue(material.Id, out List<MaterialUomConversion>? list) ? list : new List<MaterialUomConversion>(),
-                    cancellationToken);
-                changed = changed || conversionsChanged;
+                // When Material.Plant is unmapped (typical A_Product header), still assign the plants the operator selected.
+                List<string> plantsToAssign = !string.IsNullOrEmpty(plant)
+                    ? new List<string> { plant }
+                    : plants != null
+                        ? plants.OrderBy(x => x).ToList()
+                        : new List<string>();
+
+                foreach (string assignPlant in plantsToAssign)
+                {
+                    changed |= UpsertPlant(
+                        repository, buyerId, material.Id, assignPlant, plantStatus, purchasingGroup, mrpType, procurementType, reorderPoint, safetyStock, plantIndex, now);
+                }
+
+                string? slocPlant = plant ?? (plantsToAssign.Count == 1 ? plantsToAssign[0] : null);
+                if (!string.IsNullOrEmpty(slocPlant) && !string.IsNullOrEmpty(storageLocation))
+                {
+                    changed |= await UpsertStorageLocationAsync(
+                        repository, buyerId, material, code, slocPlant, storageLocation, locationByPlantSloc, slocIndex, now, result, cancellationToken);
+                }
+
+                if (!string.IsNullOrEmpty(altUom) && !string.IsNullOrEmpty(baseUom ?? material.BaseUnitOfMeasure))
+                {
+                    string baseUnit = (baseUom ?? material.BaseUnitOfMeasure).ToUpperInvariant();
+                    changed |= UpsertUom(repository, buyerId, material.Id, baseUnit, altUom, altNum, altDen, conversionsByMaterial, result, code);
+                }
 
                 bool priceRequested = false;
-                // Zero / missing ERP prices are stored on StandardPrice / MovingAveragePrice only; UnitCost needs a positive amount.
-                if (!updatePrices)
-                {
-                    // Category / type refresh for chosen materials never touches prices.
-                }
-                else if (price != null && price.Value > 0 && price.Value != material.UnitCost)
+                if (price != null && price.Value != material.UnitCost)
                 {
                     if (pending.ContainsKey(material.Id))
                     {
@@ -261,15 +268,12 @@ namespace Buyer.Application.Features.Shared
                     }
                     else if (!flowExists)
                     {
-                        // No approval flow: write the ERP unit price onto the master (plant extract).
-                        material.UnitCost = price;
-                        repository.ItemBuyerMaster.Update(material);
-                        changed = true;
+                        Note(result, $"{code}: ERP price {price} not requested, no {Common.SILA_APPROVAL_TYPE_MATERIAL_PRICE} approval flow exists (material fields were saved).");
                     }
                     else
                     {
                         List<string> errors = SilaMaterialPricing.Validate(
-                            logger, material, noConversions, price.Value, currency, null, reason, out _, out _);
+                            logger, material, conversionsByMaterial, price.Value, currency, null, reason, out _, out _);
                         if (errors.Count > 0)
                         {
                             Note(result, $"{code}: ERP price not requested. {string.Join(" ", errors)}");
@@ -277,24 +281,10 @@ namespace Buyer.Application.Features.Shared
                         else
                         {
                             await SilaMaterialPricing.CreateAsync(
-                                repository, logger, buyerId, material, noConversions, price.Value, currency, null, null, reason, userId, scope, cancellationToken);
+                                repository, logger, buyerId, material, conversionsByMaterial, price.Value, currency, null, null, reason, userId, scope, cancellationToken);
                             priceRequested = true;
                             result.PriceChanges++;
                         }
-                    }
-                }
-                else if (price != null && price.Value > 0 && price.Value == material.UnitCost)
-                {
-                    // already aligned
-                }
-                else if (price != null && price.Value <= 0 && material.UnitCost != price)
-                {
-                    // Persist zero unit cost from ERP when master has none yet (valuation fields already saved above).
-                    if (material.UnitCost == null)
-                    {
-                        material.UnitCost = price;
-                        repository.ItemBuyerMaster.Update(material);
-                        changed = true;
                     }
                 }
 
@@ -302,256 +292,301 @@ namespace Buyer.Application.Features.Shared
             }
         }
 
-        private static string ReadCode(List<ApiFieldMapping> mappings, JsonElement record)
+        private static HashSet<string>? NormalizePlantFilter(IReadOnlyCollection<string>? plantFilter)
         {
-            string? mapped = IntegrationRecordReader.Read(mappings, "Material.Code", record)?.Trim().ToUpperInvariant();
-            if (!string.IsNullOrEmpty(mapped))
-            {
-                return mapped;
-            }
-
-            return Clean(ReadString(record, "Product"), MAX_CODE_LENGTH)?.ToUpperInvariant() ?? string.Empty;
+            if (plantFilter == null || plantFilter.Count == 0) return null;
+            HashSet<string> plants = new HashSet<string>(
+                plantFilter.Select(x => x.Trim().ToUpperInvariant()).Where(x => x.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
+            return plants.Count == 0 ? null : plants;
         }
 
-        private static async Task<Dictionary<Guid, List<MaterialUomConversion>>> LoadConversionsAsync(
-            IRepositoryWrapper repository, IEnumerable<Guid> materialIds, CancellationToken cancellationToken)
+        private static List<JsonElement> FilterByPlant(
+            List<JsonElement> records,
+            List<ApiFieldMapping> mappings,
+            HashSet<string>? plants,
+            SilaMaterialErpPullResultDto result)
         {
-            List<Guid> ids = materialIds.Distinct().ToList();
-            if (ids.Count == 0)
+            if (plants == null) return records;
+            bool hasPlantMapping = mappings.Any(x => x.TargetField.Equals("Material.Plant", StringComparison.OrdinalIgnoreCase));
+            if (!hasPlantMapping)
             {
-                return new Dictionary<Guid, List<MaterialUomConversion>>();
+                Note(result, "Plant filter requested but Material.Plant is not mapped; applying all returned header records.");
+                return records;
             }
 
-            List<MaterialUomConversion> rows = await repository.MaterialUomConversion
-                .FindByCondition(x => ids.Contains(x.MaterialId) && x.IsActive)
+            List<JsonElement> filtered = new List<JsonElement>();
+            foreach (JsonElement record in records)
+            {
+                string? plant = Clean(IntegrationRecordReader.Read(mappings, "Material.Plant", record), 50)?.ToUpperInvariant();
+                if (plant == null || plants.Contains(plant))
+                {
+                    filtered.Add(record);
+                }
+            }
+
+            return filtered;
+        }
+
+        private static async Task<Dictionary<string, Guid>> LoadLocationMapAsync(
+            IRepositoryWrapper repository, Guid buyerId, CancellationToken cancellationToken)
+        {
+            Dictionary<Guid, string> plants = (await repository.BuyerProperty
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive)
+                .ToListAsync(cancellationToken))
+                .ToDictionary(x => x.Id, x => x.PlantCode.Trim().ToUpperInvariant());
+            List<InventoryLocation> locations = await repository.InventoryLocation
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && x.StorageLocationCode != null)
                 .ToListAsync(cancellationToken);
-            return rows.GroupBy(x => x.MaterialId).ToDictionary(g => g.Key, g => g.ToList());
+            Dictionary<string, Guid> map = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+            foreach (InventoryLocation location in locations)
+            {
+                if (!plants.TryGetValue(location.PropertyId, out string? plant) || string.IsNullOrWhiteSpace(location.StorageLocationCode)) continue;
+                string key = $"{plant}|{location.StorageLocationCode.Trim().ToUpperInvariant()}";
+                map.TryAdd(key, location.Id);
+            }
+
+            return map;
         }
 
-        /// <summary>
-        /// AlternativeUnit × QuantityDenominator = BaseUnit × QuantityNumerator
-        /// → 1 AlternativeUnit = (QuantityNumerator / QuantityDenominator) BaseUnit.
-        /// </summary>
-        private static async Task<bool> ApplyConversionsAsync(
+        private static async Task<Dictionary<string, string>> LoadPropertyNamesAsync(
+            IRepositoryWrapper repository, Guid buyerId, CancellationToken cancellationToken)
+        {
+            return (await repository.BuyerProperty
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive)
+                .ToListAsync(cancellationToken))
+                .GroupBy(x => x.PlantCode.Trim().ToUpperInvariant())
+                .ToDictionary(x => x.Key, x => x.First().PropertyName, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static bool UpsertPlant(
             IRepositoryWrapper repository,
             Guid buyerId,
-            ItemBuyerMaster material,
-            string baseUom,
-            JsonElement record,
-            List<MaterialUomConversion> existing,
-            CancellationToken cancellationToken)
+            Guid materialId,
+            string plant,
+            string? plantStatus,
+            string? purchasingGroup,
+            string? mrpType,
+            string? procurementType,
+            decimal? reorderPoint,
+            decimal? safetyStock,
+            Dictionary<(Guid, string), MaterialPlantAssignment> plantIndex,
+            DateTime now)
         {
-            if (!TryGetResults(record, "to_ProductUnitsOfMeasure", out List<JsonElement> units) || units.Count == 0)
+            var key = (materialId, plant);
+            if (plantIndex.TryGetValue(key, out MaterialPlantAssignment? row))
             {
-                return false;
+                bool changed = false;
+                if (plantStatus != null && row.PlantStatus != plantStatus) { row.PlantStatus = plantStatus; changed = true; }
+                if (purchasingGroup != null && row.PurchasingGroup != purchasingGroup) { row.PurchasingGroup = purchasingGroup; changed = true; }
+                if (mrpType != null && row.MrpType != mrpType) { row.MrpType = mrpType; changed = true; }
+                if (procurementType != null && row.ProcurementType != procurementType) { row.ProcurementType = procurementType; changed = true; }
+                if (reorderPoint != null && row.ReorderPoint != reorderPoint) { row.ReorderPoint = reorderPoint; changed = true; }
+                if (safetyStock != null && row.SafetyStock != safetyStock) { row.SafetyStock = safetyStock; changed = true; }
+                row.LastSyncedOn = now;
+                row.SourceSystem = SOURCE_ERP;
+                if (changed) repository.MaterialPlantAssignment.Update(row);
+                return changed;
             }
 
-            bool changed = false;
-            string baseNorm = baseUom.Trim().ToUpperInvariant();
-            foreach (JsonElement unit in units)
+            MaterialPlantAssignment created = new MaterialPlantAssignment
             {
-                string? alt = Clean(ReadString(unit, "AlternativeUnit"), 20)?.ToUpperInvariant();
-                if (string.IsNullOrEmpty(alt) || string.Equals(alt, baseNorm, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                decimal? numerator = ReadDecimal(unit, "QuantityNumerator");
-                decimal? denominator = ReadDecimal(unit, "QuantityDenominator");
-                if (numerator is null or <= 0 || denominator is null or <= 0)
-                {
-                    continue;
-                }
-
-                decimal factor = numerator.Value / denominator.Value;
-                MaterialUomConversion? row = existing.FirstOrDefault(x =>
-                    string.Equals(x.FromUom, alt, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(x.ToUom, baseNorm, StringComparison.OrdinalIgnoreCase));
-                if (row == null)
-                {
-                    row = new MaterialUomConversion
-                    {
-                        Id = Guid.NewGuid(),
-                        BuyerId = buyerId,
-                        MaterialId = material.Id,
-                        FromUom = alt,
-                        ToUom = baseNorm,
-                        Factor = factor,
-                        IsActive = true
-                    };
-                    repository.MaterialUomConversion.Create(row);
-                    existing.Add(row);
-                    changed = true;
-                }
-                else if (row.Factor != factor)
-                {
-                    row.Factor = factor;
-                    repository.MaterialUomConversion.Update(row);
-                    changed = true;
-                }
-            }
-
-            await Task.CompletedTask;
-            return changed;
-        }
-
-        private static bool HasExpandedValuation(JsonElement record) => TryGetResults(record, "to_Valuation", out _);
-
-        private static bool HasValuationForArea(JsonElement record, string area)
-        {
-            if (!TryGetResults(record, "to_Valuation", out List<JsonElement> rows))
-            {
-                return false;
-            }
-
-            return rows.Any(row => string.Equals(ReadString(row, "ValuationArea"), area, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static bool TryReadPlantValuation(JsonElement record, string? area, out ValuationPrice valuation)
-        {
-            valuation = default;
-            if (!TryGetResults(record, "to_Valuation", out List<JsonElement> rows) || rows.Count == 0)
-            {
-                return false;
-            }
-
-            JsonElement chosen = rows[0];
-            if (!string.IsNullOrWhiteSpace(area))
-            {
-                int index = rows.FindIndex(row =>
-                    string.Equals(ReadString(row, "ValuationArea"), area, StringComparison.OrdinalIgnoreCase));
-                if (index < 0)
-                {
-                    return false;
-                }
-
-                chosen = rows[index];
-            }
-
-            string? procedure = Clean(ReadString(chosen, "InventoryValuationProcedure"), 10)?.ToUpperInvariant();
-            valuation = new ValuationPrice
-            {
-                Procedure = procedure ?? string.Empty,
-                StandardPrice = ReadDecimal(chosen, "StandardPrice"),
-                MovingAveragePrice = ReadDecimal(chosen, "MovingAveragePrice"),
-                PriceUnitQty = ReadDecimal(chosen, "PriceUnitQty"),
-                Currency = Clean(ReadString(chosen, "Currency"), 3)?.ToUpperInvariant(),
-                ValuationClass = Clean(ReadString(chosen, "ValuationClass"), 40)
+                Id = Guid.NewGuid(),
+                BuyerId = buyerId,
+                MaterialId = materialId,
+                PlantCode = plant,
+                PlantStatus = plantStatus,
+                PurchasingGroup = purchasingGroup,
+                MrpType = mrpType,
+                ProcurementType = procurementType,
+                ReorderPoint = reorderPoint,
+                SafetyStock = safetyStock,
+                LastSyncedOn = now,
+                SourceSystem = SOURCE_ERP,
+                IsActive = true
             };
+            repository.MaterialPlantAssignment.Create(created);
+            plantIndex[key] = created;
             return true;
         }
 
-        private static string? ReadProductDescription(JsonElement record)
+        private static async Task<bool> UpsertStorageLocationAsync(
+            IRepositoryWrapper repository,
+            Guid buyerId,
+            ItemBuyerMaster material,
+            string code,
+            string plant,
+            string storageLocation,
+            Dictionary<string, Guid> locationByPlantSloc,
+            Dictionary<(Guid, string, string), MaterialStorageLocationAssignment> slocIndex,
+            DateTime now,
+            SilaMaterialErpPullResultDto result,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetResults(record, "to_Description", out List<JsonElement> rows) || rows.Count == 0)
+            var key = (material.Id, plant, storageLocation);
+            string mapKey = $"{plant}|{storageLocation}";
+            Guid? locationId = locationByPlantSloc.TryGetValue(mapKey, out Guid found) ? found : null;
+            if (locationId == null)
             {
-                return null;
+                Note(result, $"{code}: SAP storage location {plant}/{storageLocation} is not mapped to a SILA location (recorded in exception worklist).");
+                await RecordUnmappedSlocAsync(repository, buyerId, material.Id, code, plant, storageLocation, cancellationToken);
             }
 
-            int enIndex = rows.FindIndex(row =>
-                string.Equals(ReadString(row, "Language"), "EN", StringComparison.OrdinalIgnoreCase));
-            return ReadString(enIndex >= 0 ? rows[enIndex] : rows[0], "ProductDescription");
+            if (slocIndex.TryGetValue(key, out MaterialStorageLocationAssignment? row))
+            {
+                bool changed = row.InventoryLocationId != locationId;
+                row.InventoryLocationId = locationId;
+                row.AssignmentStatus = locationId == null ? "UNMAPPED" : "MAPPED";
+                row.LastSyncedOn = now;
+                row.SourceSystem = SOURCE_ERP;
+                if (changed) repository.MaterialStorageLocationAssignment.Update(row);
+                return changed;
+            }
+
+            MaterialStorageLocationAssignment created = new MaterialStorageLocationAssignment
+            {
+                Id = Guid.NewGuid(),
+                BuyerId = buyerId,
+                MaterialId = material.Id,
+                PlantCode = plant,
+                StorageLocationCode = storageLocation,
+                InventoryLocationId = locationId,
+                AssignmentStatus = locationId == null ? "UNMAPPED" : "MAPPED",
+                LastSyncedOn = now,
+                SourceSystem = SOURCE_ERP,
+                IsActive = true
+            };
+            repository.MaterialStorageLocationAssignment.Create(created);
+            slocIndex[key] = created;
+            return true;
         }
 
-        private static string? ReadPreferredBarcode(JsonElement record, string? baseUom)
+        private static async Task RecordUnmappedSlocAsync(
+            IRepositoryWrapper repository,
+            Guid buyerId,
+            Guid materialId,
+            string code,
+            string plant,
+            string storageLocation,
+            CancellationToken cancellationToken)
         {
-            if (!TryGetResults(record, "to_ProductUnitsOfMeasure", out List<JsonElement> units))
+            bool exists = await repository.MaterialIntegrationException
+                .FindByCondition(x => x.BuyerId == buyerId && x.IsActive && !x.Resolved
+                    && x.ExceptionType == "UNMAPPED_STORAGE_LOCATION"
+                    && x.MaterialId == materialId
+                    && x.PlantCode == plant
+                    && x.StorageLocationCode == storageLocation)
+                .AnyAsync(cancellationToken);
+            if (exists) return;
+            repository.MaterialIntegrationException.Create(new MaterialIntegrationException
             {
-                return null;
-            }
-
-            string? baseNorm = baseUom?.Trim().ToUpperInvariant();
-            string? fallback = null;
-            foreach (JsonElement unit in units)
-            {
-                string? alt = Clean(ReadString(unit, "AlternativeUnit"), 20)?.ToUpperInvariant();
-                if (!TryGetResults(unit, "to_InternationalArticleNumber", out List<JsonElement> numbers))
-                {
-                    continue;
-                }
-
-                foreach (JsonElement number in numbers)
-                {
-                    string? ean = Clean(ReadString(number, "InternationalArticleNumber"), 40);
-                    if (string.IsNullOrEmpty(ean))
-                    {
-                        continue;
-                    }
-
-                    if (baseNorm != null && string.Equals(alt, baseNorm, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return ean;
-                    }
-
-                    fallback ??= ean;
-                }
-            }
-
-            return fallback;
+                Id = Guid.NewGuid(),
+                BuyerId = buyerId,
+                MaterialId = materialId,
+                MaterialCode = code,
+                ExceptionType = "UNMAPPED_STORAGE_LOCATION",
+                PlantCode = plant,
+                StorageLocationCode = storageLocation,
+                Message = $"SAP storage location {plant}/{storageLocation} has no SILA InventoryLocation mapping.",
+                Resolved = false,
+                IsActive = true
+            });
         }
 
-        private static bool TryGetResults(JsonElement parent, string property, out List<JsonElement> results)
+        private static bool UpsertUom(
+            IRepositoryWrapper repository,
+            Guid buyerId,
+            Guid materialId,
+            string baseUom,
+            string altUom,
+            decimal? numerator,
+            decimal? denominator,
+            Dictionary<Guid, List<MaterialUomConversion>> conversionsByMaterial,
+            SilaMaterialErpPullResultDto result,
+            string code)
         {
-            results = new List<JsonElement>();
-            if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(property, out JsonElement node))
+            if (altUom == baseUom) return false;
+            if (numerator == null || denominator == null || numerator <= 0 || denominator <= 0)
             {
+                Note(result, $"{code}: alternate UOM {altUom} skipped — numerator/denominator missing or invalid.");
                 return false;
             }
 
-            if (node.ValueKind == JsonValueKind.Array)
+            // Factor: 1 AltUom = (numerator/denominator) BaseUom — material-specific.
+            decimal factor = numerator.Value / denominator.Value;
+            if (!conversionsByMaterial.TryGetValue(materialId, out List<MaterialUomConversion>? list))
             {
-                results = node.EnumerateArray().Select(x => x.Clone()).ToList();
-                return results.Count > 0;
+                list = new List<MaterialUomConversion>();
+                conversionsByMaterial[materialId] = list;
             }
 
-            if (node.ValueKind == JsonValueKind.Object
-                && node.TryGetProperty("results", out JsonElement nested)
-                && nested.ValueKind == JsonValueKind.Array)
+            MaterialUomConversion? existing = list.FirstOrDefault(x =>
+                x.FromUom.Equals(altUom, StringComparison.OrdinalIgnoreCase)
+                && x.ToUom.Equals(baseUom, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
             {
-                results = nested.EnumerateArray().Select(x => x.Clone()).ToList();
-                return results.Count > 0;
+                if (existing.Factor == factor) return false;
+                existing.Factor = factor;
+                repository.MaterialUomConversion.Update(existing);
+                return true;
             }
 
-            return false;
-        }
-
-        private static string? ReadString(JsonElement element, string property)
-        {
-            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out JsonElement value))
+            MaterialUomConversion created = new MaterialUomConversion
             {
-                return null;
-            }
-
-            return value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString(),
-                JsonValueKind.Number => value.ToString(),
-                JsonValueKind.True => "true",
-                JsonValueKind.False => "false",
-                _ => null
+                Id = Guid.NewGuid(),
+                BuyerId = buyerId,
+                MaterialId = materialId,
+                FromUom = altUom,
+                ToUom = baseUom,
+                Factor = factor,
+                IsActive = true
             };
+            repository.MaterialUomConversion.Create(created);
+            list.Add(created);
+            return true;
         }
 
-        private static decimal? ReadDecimal(JsonElement element, string property)
+        /// <summary>Updates Standard/MovingAverage/ValuationClass only — never UnitCost (approval path).</summary>
+        private static bool ApplyValuation(
+            ItemBuyerMaster material,
+            string? valuationClass,
+            string? priceControl,
+            decimal? standardPrice,
+            decimal? movingAverage,
+            decimal? priceUnit,
+            out bool changed)
         {
-            if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out JsonElement value))
+            changed = false;
+            if (valuationClass != null && material.ValuationClass != valuationClass)
             {
-                return null;
+                material.ValuationClass = valuationClass;
+                changed = true;
             }
 
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out decimal number))
+            // Normalize when price unit &gt; 1: store per single base unit.
+            decimal divisor = priceUnit is > 0 ? priceUnit.Value : 1m;
+            if (standardPrice != null)
             {
-                return number;
+                decimal normalized = standardPrice.Value / divisor;
+                if (material.StandardPrice != normalized)
+                {
+                    material.StandardPrice = normalized;
+                    changed = true;
+                }
             }
 
-            if (value.ValueKind == JsonValueKind.String)
+            if (movingAverage != null)
             {
-                return decimal.TryParse(value.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal parsed)
-                    ? parsed
-                    : null;
+                decimal normalized = movingAverage.Value / divisor;
+                if (material.MovingAveragePrice != normalized)
+                {
+                    material.MovingAveragePrice = normalized;
+                    changed = true;
+                }
             }
 
-            return null;
+            _ = priceControl; // Informational; PriceControl on DTO is derived from which prices are set.
+            return changed;
         }
 
         private static async Task<bool> FlowExistsAsync(
@@ -568,16 +603,23 @@ namespace Buyer.Application.Features.Shared
             }
         }
 
-        private static ItemBuyerMaster NewMaterial(Guid buyerId, string code, string? description, string baseUom, string? group, string? currency)
+        private static bool IsBlankOrMaterialCode(string? value, string materialCode)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return true;
+            return value.Trim().Equals(materialCode, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static ItemBuyerMaster NewMaterial(
+            Guid buyerId, string code, string? description, string baseUom, string? group, string? currency, string? materialType)
         {
             return new ItemBuyerMaster
             {
                 Id = Guid.NewGuid(),
                 BuyerId = buyerId,
-                MaterialCode = code,
-                Description = description ?? code,
+                MaterialCode = code, // keep leading zeros from SAP Product ID
+                Description = description ?? string.Empty,
                 MaterialGroup = group ?? string.Empty,
-                ProductType = string.Empty,
+                ProductType = materialType ?? string.Empty,
                 BaseUnitOfMeasure = baseUom,
                 OrderUnitOfMeasure = baseUom,
                 AlternateUnitOfMeasure = string.Empty,
@@ -589,58 +631,13 @@ namespace Buyer.Application.Features.Shared
             };
         }
 
-        private static bool ApplyDescriptions(ItemBuyerMaster material, string? group, string? type, string? category)
+        private static bool Update(ItemBuyerMaster material, string? description, string? group, string? materialType)
         {
             bool changed = false;
-            if (group != null && group != material.MaterialGroupDescription)
-            {
-                material.MaterialGroupDescription = group;
-                changed = true;
-            }
-
-            if (type != null && type != material.ProductTypeDescription)
-            {
-                material.ProductTypeDescription = type;
-                changed = true;
-            }
-
-            if (category != null && category != material.ProductCategoryDescription)
-            {
-                material.ProductCategoryDescription = category;
-                changed = true;
-            }
-
-            return changed;
-        }
-
-        /// <summary>Fills a blank Product Category / Product Type from the material name; ERP values are never overwritten.</summary>
-        public static bool PredictMissing(ItemBuyerMaster material)
-        {
-            bool needCategory = string.IsNullOrWhiteSpace(material.ProductCategory);
-            bool needType = string.IsNullOrWhiteSpace(material.ProductType);
-            if (!needCategory && !needType)
-            {
-                return false;
-            }
-
-            (string category, string type) = SilaProductClassifier.Predict(material.Description, material.MaterialGroup);
-            if (needCategory)
-            {
-                material.ProductCategory = category;
-            }
-
-            if (needType)
-            {
-                material.ProductType = type;
-            }
-
-            return true;
-        }
-
-        private static bool Update(ItemBuyerMaster material, string? description, string? group)
-        {
-            bool changed = false;
-            if (description != null && description != material.Description)
+            // SAP-owned description: apply EN ProductDescription when present; never clear with null/blank.
+            if (!string.IsNullOrWhiteSpace(description)
+                && !IsBlankOrMaterialCode(description, material.MaterialCode ?? string.Empty)
+                && description != material.Description)
             {
                 material.Description = description;
                 changed = true;
@@ -652,23 +649,21 @@ namespace Buyer.Application.Features.Shared
                 changed = true;
             }
 
+            // Do not overwrite locally owned ProductType when ERP type is empty; only set when provided.
+            if (!string.IsNullOrWhiteSpace(materialType) && material.ProductType != materialType)
+            {
+                material.ProductType = materialType;
+                changed = true;
+            }
+
             return changed;
         }
 
         private static void CountOutcome(SilaMaterialErpPullResultDto result, bool isNew, bool changed)
         {
-            if (isNew)
-            {
-                result.New++;
-            }
-            else if (changed)
-            {
-                result.Changed++;
-            }
-            else
-            {
-                result.Unchanged++;
-            }
+            if (isNew) result.New++;
+            else if (changed) result.Changed++;
+            else result.Unchanged++;
         }
 
         private static void Fail(SilaMaterialErpPullResultDto result, string message)
@@ -677,34 +672,16 @@ namespace Buyer.Application.Features.Shared
             Note(result, message);
         }
 
-        /// <summary>A message about a record that was still applied (e.g. its price was not requested).</summary>
         private static void Note(SilaMaterialErpPullResultDto result, string message)
         {
-            if (result.Failures.Count < MAX_FAILURES)
-            {
-                result.Failures.Add(message);
-            }
+            if (result.Failures.Count < MAX_FAILURES) result.Failures.Add(message);
         }
 
         private static string? Clean(string? value, int maxLength)
         {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                return null;
-            }
-
+            if (string.IsNullOrWhiteSpace(value)) return null;
             string trimmed = value.Trim();
             return trimmed.Length > maxLength ? trimmed.Substring(0, maxLength) : trimmed;
-        }
-
-        private readonly struct ValuationPrice
-        {
-            public string Procedure { get; init; }
-            public decimal? StandardPrice { get; init; }
-            public decimal? MovingAveragePrice { get; init; }
-            public decimal? PriceUnitQty { get; init; }
-            public string? Currency { get; init; }
-            public string? ValuationClass { get; init; }
         }
     }
 }

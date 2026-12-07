@@ -1,13 +1,12 @@
 import React from "react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { formatDateTime } from "../../cart/lineFormat";
-import SilaDocLink from "../SilaDocLink";
 import { approvalEvent, costPerServing, formatCost, formatPercent, formatQty, readinessStatusBadgeClass, readinessText, recipeBadgeClass, recipeLabel } from "./recipeFormat";
 
 interface SilaRecipeTableProps {
   rows: SilaRecipeListItem[];
   onOpen: (recipeId: string) => void;
-  /** Label verb for the recipe-number link, e.g. "Open" or "Review". */
+  /** Label of the open button, e.g. "Open" or "Review". */
   openLabel?: string;
   /** Shows the approval event (CREATE / CHANGE) and version columns (recipe approvals). */
   showEvent?: boolean;
@@ -22,8 +21,8 @@ const Incomplete: React.FC = () => <span className="sila-me-flag">Incomplete</sp
  * recipe cost, cost per serving, cost % and margin (or INCOMPLETE / NO MENU PRICE), status and readiness.
  */
 const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLabel = "Open", showEvent = false, onEdit, onDelete }) => (
-  <div className="sila-studio-table-wrap">
-    <table className="sila-studio-table">
+  <div className="sila-table-wrap">
+    <table className="sila-table">
       <thead>
         <tr>
           <th scope="col">POS code</th>
@@ -52,15 +51,11 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{row.posCode || "—"}</td>
-            <td className="sila-cell-strong">
-              <SilaDocLink label={row.name} verb={openLabel} onOpen={() => onOpen(row.id)} />
-            </td>
+            <td className="sila-cell-strong">{row.name}</td>
             <td>{row.posItem || "—"}</td>
             <td>{row.servingUom}</td>
             <td className="srec-num">{formatQty(row.servingQty)}</td>
-            <td>
-              <SilaDocLink label={row.recipeCode} verb={openLabel} onOpen={() => onOpen(row.id)} />
-            </td>
+            <td>{row.recipeCode}</td>
             {showEvent && (
               <td>
                 {row.approvalEvent || approvalEvent(row.activeVersion)}
@@ -116,6 +111,14 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
             <td>{formatDateTime(row.dateUpdated ?? row.submittedOn)}</td>
             <td>
               <div className="srec-actions">
+                <button
+                  type="button"
+                  className="sila-btn sila-btn--secondary sila-btn--sm"
+                  aria-label={`${openLabel} ${row.recipeCode}`}
+                  onClick={() => onOpen(row.id)}
+                >
+                  {openLabel}
+                </button>
                 {onEdit && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL" && (
                   <button
                     type="button"
@@ -134,17 +137,6 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
                     onClick={() => onDelete(row)}
                   >
                     Delete Draft
-                  </button>
-                )}
-                {onDelete && row.status === "INACTIVE" && (
-                  <button
-                    type="button"
-                    className="sila-btn sila-btn--danger sila-btn--sm"
-                    aria-label={`Delete permanently ${row.recipeCode}`}
-                    onClick={() => onDelete(row)}
-                    data-testid="recipe-table-delete-inactive"
-                  >
-                    Delete permanently
                   </button>
                 )}
               </div>

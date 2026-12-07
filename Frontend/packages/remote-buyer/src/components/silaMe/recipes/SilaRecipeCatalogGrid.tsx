@@ -1,8 +1,6 @@
 import React from "react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
-import SilaDocLink from "../SilaDocLink";
 import { costPerServing, formatCost, formatQty, recipeBadgeClass, recipeLabel } from "./recipeFormat";
-import { formatProductClassLabel } from "./recipeHospitality";
 import SilaRecipePicture from "./SilaRecipePicture";
 
 interface SilaRecipeCatalogGridProps {
@@ -40,9 +38,7 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({ rows, can
               <button type="button" className="rstudio-card__link" onClick={() => onOpen(row.id)}>{row.name}</button>
             </h3>
             <p className="rstudio-card__meta">
-              <SilaDocLink label={row.recipeCode} verb="Open" onOpen={() => onOpen(row.id)} />
-              {row.productClass ? ` · ${formatProductClassLabel(row.productClass)}` : ""}
-              {row.recipeFormat ? ` · ${row.recipeFormat.replace(/_/g, " ")}` : ""}
+              {row.recipeCode}
               {row.category ? ` · ${row.category}` : ""}
               {row.familyName ? ` · ${row.familyName}` : ""}
               {row.posCode ? ` · POS ${row.posCode}` : ""}
@@ -63,6 +59,7 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({ rows, can
               </div>
             </div>
             <div className="rstudio-card__actions">
+              <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => onOpen(row.id)}>View</button>
               {canManage && onEdit && (
                 <button type="button" className="sila-btn sila-btn--primary sila-btn--sm" onClick={() => onEdit(row.id)}>Edit</button>
               )}

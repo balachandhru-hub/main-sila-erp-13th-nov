@@ -22,40 +22,14 @@ namespace Buyer.Application.Features.Shared
         public const string POS_BATCH = "PS";
         public const string GOODS_RECEIPT = "GR";
         public const string RECIPE = "RI";
-        /// <summary>Legacy recipe migration batch numbers (RL########).</summary>
-        public const string RECIPE_LEGACY_BATCH = "RL";
         public const string PRICE_CHANGE = "MP";
         public const string PURCHASE_REQUEST = "PR";
         public const string PHYSICAL_INVENTORY = "PI";
         public const string SUBSTITUTION = "RS";
-        public const string INGREDIENT_SWAP = "ISW";
         public const string PURCHASE_ORDER = "PO";
         public const string CREDIT_MEMO = "CM";
         public const string MENU_ITEM = "ME";
         public const string MENU_PLAN = "MN";
-        public const string VOICE_PO = "VPO";
-        public const string MATERIAL_REQUEST = "MRQ";
-        public const string STANDALONE_MATERIAL = "MAT";
-        public const string COSTING_SNAPSHOT = "CST";
-        public const string EVENT = "EVT";
-        public const string EVENT_TEMPLATE = "ETP";
-        public const string CULINARY_MENU = "MNU";
-        public const string PRODUCTION_PLAN = "PRD-PLN";
-        public const string PRODUCTION_ORDER = "PRD-ORD";
-        public const string PRODUCTION_EXCEPTION = "PRD-EXC";
-        public const string PRODUCTION_DISPATCH = "PRD-DSP";
-        public const string RECONCILIATION = "REC";
-        public const string CONSUMPTION = "CNS";
-        public const string ADDITIONAL_MATERIAL_REQUEST = "AMR";
-        public const string MATERIAL_RETURN = "MRT";
-        public const string ISSUE_REVERSAL = "MIR";
-        public const string PRODUCTION_WASTE = "WST";
-        public const string FOOD_LEFTOVER = "LFT";
-        public const string WASTE_DISPOSAL = "DSP";
-        public const string OUTPUT_CONFIRMATION = "POC";
-        public const string PRODUCTION_SETTLEMENT = "STL";
-        public const string EVENT_CLOSURE = "ECL";
-        public const string HISTORICAL_LEARNING = "HLS";
 
         private const int SEED_CANDIDATES = 50;
 
@@ -134,37 +108,12 @@ namespace Buyer.Application.Features.Shared
                 POS_BATCH => repository.PosSalesBatch.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.BatchNumber),
                 GOODS_RECEIPT => repository.GoodsReceipt.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.GrnNumber),
                 RECIPE => repository.Recipe.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RecipeCode),
-                RECIPE_LEGACY_BATCH => repository.RecipeLegacyBatch.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.BatchNumber),
                 PRICE_CHANGE => repository.MaterialPriceChange.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
                 PURCHASE_REQUEST => repository.InternalPurchaseRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
                 PHYSICAL_INVENTORY => repository.PhysicalInventoryRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
                 SUBSTITUTION => repository.RecipeSubstitutionProposal.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ProposalNumber),
-                INGREDIENT_SWAP => repository.IngredientSwapRecord.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.SwapNumber),
                 PURCHASE_ORDER => repository.PurchaseOrder.FindByCondition(x => x.BuyerId == buyerId && x.ContractId != null).Select(x => x.PoNumber),
                 CREDIT_MEMO => repository.CreditMemo.FindByCondition(x => x.BuyerId == buyerId && x.CreditMemoNumber != null).Select(x => x.CreditMemoNumber!),
-                VOICE_PO => repository.SilaVoicePoSession.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.SessionNumber),
-                MATERIAL_REQUEST => repository.SilaCulinaryMaterialRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestReference),
-                STANDALONE_MATERIAL => repository.ItemBuyerMaster.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.MaterialCode),
-                COSTING_SNAPSHOT => repository.SilaCulinaryCostingSnapshot.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.CostingReference),
-                EVENT => repository.SilaCulinaryEvent.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.EventCode),
-                EVENT_TEMPLATE => repository.SilaCulinaryEventTemplate.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.TemplateCode),
-                CULINARY_MENU => repository.SilaCulinaryMenu.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.MenuCode),
-                PRODUCTION_PLAN => repository.SilaCulinaryProductionPlan.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.PlanCode),
-                PRODUCTION_ORDER => repository.SilaCulinaryProductionOrder.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.OrderNumber),
-                PRODUCTION_EXCEPTION => repository.SilaCulinaryProductionException.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ExceptionCode),
-                PRODUCTION_DISPATCH => repository.SilaCulinaryProductionDispatch.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.DispatchNumber),
-                RECONCILIATION => repository.SilaCulinaryProductionReconciliation.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ReconciliationNumber),
-                CONSUMPTION => repository.SilaCulinaryProductionConsumption.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ConsumptionNumber),
-                ADDITIONAL_MATERIAL_REQUEST => repository.SilaCulinaryAdditionalMaterialRequest.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.RequestNumber),
-                MATERIAL_RETURN => repository.SilaCulinaryMaterialReturn.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ReturnNumber),
-                ISSUE_REVERSAL => repository.SilaCulinaryMaterialIssueReversal.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ReversalNumber),
-                PRODUCTION_WASTE => repository.SilaCulinaryWasteEvent.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.WasteCode),
-                FOOD_LEFTOVER => repository.SilaCulinaryFoodLeftover.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.LeftoverNumber),
-                WASTE_DISPOSAL => repository.SilaCulinaryWasteDisposal.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.DisposalNumber),
-                OUTPUT_CONFIRMATION => repository.SilaCulinaryProductionOutputConfirmation.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ConfirmationNumber),
-                PRODUCTION_SETTLEMENT => repository.SilaCulinaryProductionReconciliation.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ReconciliationNumber),
-                EVENT_CLOSURE => repository.SilaCulinaryEventClosure.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.ClosureNumber),
-                HISTORICAL_LEARNING => repository.SilaCulinaryHistoricalLearningSnapshot.FindByCondition(x => x.BuyerId == buyerId).Select(x => x.SnapshotNumber),
                 _ => throw new ArgumentOutOfRangeException(nameof(prefix), prefix, "Unknown SILA document number prefix.")
             };
 

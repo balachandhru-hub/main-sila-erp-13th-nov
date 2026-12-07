@@ -10,18 +10,6 @@ export { canStartRevision, writeFromDetail };
 /** DIRECT (one material) | RECIPE (several materials) | BATCH (may contain another recipe). */
 export type SilaRecipeMode = "DIRECT" | "RECIPE" | "BATCH";
 
-/** Hospitality product class (Food / Beverage / Minibar / Tobacco). */
-export type SilaProductClass = "FOOD" | "BEVERAGE" | "MINIBAR" | "TOBACCO";
-
-/** Display/format layer on top of ItemMode. */
-export type SilaRecipeFormat =
-  | "STANDARD_RECIPE"
-  | "DIRECT_ITEM"
-  | "BATCH_RECIPE"
-  | "SUB_RECIPE"
-  | "COMBO"
-  | "VARIANT_RECIPE";
-
 /** DRAFT | PENDING_APPROVAL | APPROVED | REJECTED | INACTIVE */
 export type SilaRecipeStatus = string;
 
@@ -38,10 +26,6 @@ export interface SilaRecipeListItem {
   familyName?: string | null;
   categoryId?: string | null;
   itemMode: SilaRecipeMode;
-  /** FOOD | BEVERAGE | MINIBAR | TOBACCO (inferred for legacy rows). */
-  productClass?: SilaProductClass | string;
-  recipeFormat?: SilaRecipeFormat | string;
-  subcategory?: string | null;
   servingQty: number;
   servingUom: string;
   sellingUom: string;
@@ -198,12 +182,6 @@ export interface SilaRecipeDetail
   extends Omit<SilaRecipeListItem, "ingredientCount" | "outletCount" | "dateUpdated" | "ready" | "issueCount" | "costComplete"> {
   description?: string | null;
   categoryName?: string | null;
-  trimLossPercent?: number | null;
-  cookingLossPercent?: number | null;
-  wasteFactorPercent?: number | null;
-  prepTimeMinutes?: number | null;
-  cookTimeMinutes?: number | null;
-  preparationSteps?: string | null;
   /** totalCost / servingQty of the shown version. */
   costPerServing?: number;
   /** The version shown. */
@@ -255,9 +233,6 @@ export interface SilaRecipeWrite {
   familyId?: string | null;
   categoryId?: string | null;
   itemMode: SilaRecipeMode;
-  productClass?: SilaProductClass | string | null;
-  recipeFormat?: SilaRecipeFormat | string | null;
-  subcategory?: string | null;
   servingQty: number;
   servingUom: string;
   sellingUom?: string | null;
@@ -265,12 +240,6 @@ export interface SilaRecipeWrite {
   /** POS item description (display only). */
   posItem?: string | null;
   currency?: string | null;
-  trimLossPercent?: number | null;
-  cookingLossPercent?: number | null;
-  wasteFactorPercent?: number | null;
-  prepTimeMinutes?: number | null;
-  cookTimeMinutes?: number | null;
-  preparationSteps?: string | null;
   ingredients: SilaRecipeIngredientWrite[];
   outletPrices: SilaRecipeOutletPriceWrite[];
 }
@@ -278,7 +247,6 @@ export interface SilaRecipeWrite {
 export interface SilaRecipeFilters {
   status?: string;
   itemMode?: string;
-  productClass?: string;
   search?: string;
   familyId?: string;
   categoryId?: string;
@@ -312,7 +280,6 @@ export const getRecipes = async (filters: SilaRecipeFilters = {}): Promise<SilaR
     const params: Record<string, string | number | boolean> = { index: filters.index ?? 0, limit: filters.limit ?? 50 };
     if (filters.status) params.status = filters.status;
     if (filters.itemMode) params.itemMode = filters.itemMode;
-    if (filters.productClass) params.productClass = filters.productClass;
     if (filters.search?.trim()) params.search = filters.search.trim();
     if (filters.familyId) params.familyId = filters.familyId;
     if (filters.categoryId) params.categoryId = filters.categoryId;
@@ -349,42 +316,6 @@ export const createRecipe = async (request: SilaRecipeWrite): Promise<string> =>
     throw new Error(readError(error, "Could not create the recipe."));
   }
 };
-
-export type SilaRecipeCloneMode = "CLONE" | "COPY";
-
-export interface SilaRecipeCloneRequest {
-  name?: string | null;
-  version?: number | null;
-}
-
-/**
- * Creates a new DRAFT recipe from an existing one.
- * CLONE keeps outlet menu prices; COPY clears outlet prices. Both clear POS bindings.
- */
-export const cloneRecipe = async (
-  recipeId: string,
-  mode: SilaRecipeCloneMode = "CLONE",
-  request: SilaRecipeCloneRequest = {},
-): Promise<string> => {
-  const path = mode === "COPY" ? `${BASE}/recipes/${recipeId}/copy` : `${BASE}/recipes/${recipeId}/clone`;
-  try {
-    const response = await axiosInstance.post(path, {
-      mode,
-      name: request.name ?? null,
-      version: request.version ?? null,
-    });
-    const id = readSuccessId(response.data);
-    if (!id) {
-      throw new Error(`Recipe was ${mode === "COPY" ? "copied" : "cloned"} but the server did not return a persisted id.`);
-    }
-    return id;
-  } catch (error: unknown) {
-    throw new Error(readError(error, mode === "COPY" ? "Could not copy the recipe." : "Could not clone the recipe."));
-  }
-};
-
-export const copyRecipe = async (recipeId: string, request: SilaRecipeCloneRequest = {}): Promise<string> =>
-  cloneRecipe(recipeId, "COPY", request);
 
 /** Saves a recipe; an approved or rejected recipe becomes a new draft version (the active version keeps selling). */
 export const updateRecipe = async (recipeId: string, request: SilaRecipeWrite): Promise<void> => {
@@ -452,19 +383,6 @@ export const deleteRecipeDraft = async (recipeId: string): Promise<void> => {
     await axiosInstance.post(`${BASE}/recipes/${recipeId}/draft/delete`);
   } catch (error: unknown) {
     throw new Error(readError(error, "Could not delete the draft recipe."));
-  }
-};
-
-/**
- * Permanently deletes an INACTIVE recipe (and its ingredient / outlet-price rows).
- * Server refuses any status other than INACTIVE.
- * Uses POST (same as draft/delete) so gateways that block HTTP DELETE do not return 405.
- */
-export const deleteInactiveRecipe = async (recipeId: string): Promise<void> => {
-  try {
-    await axiosInstance.post(`${BASE}/recipes/${recipeId}/inactive/delete`);
-  } catch (error: unknown) {
-    throw new Error(readError(error, "Could not permanently delete the inactive recipe."));
   }
 };
 

@@ -1,8 +1,11 @@
 /* SILA Recipe Studio — premium culinary visual identity */
 
 .rstudio-page {
-  gap: 0.85rem;
-  background: #ffffff;
+  gap: 1.25rem;
+  background:
+    radial-gradient(circle at top right, rgba(77, 163, 255, 0.08), transparent 28%),
+    radial-gradient(circle at 10% 20%, rgba(120, 210, 170, 0.1), transparent 26%),
+    #ffffff;
 }
 
 .rstudio-kicker {
@@ -26,98 +29,11 @@
   box-shadow: 0 0.5rem 1.5rem rgba(24, 72, 120, 0.06);
 }
 
-.rstudio-hero__copy {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.rstudio-hero__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1rem;
-}
-
 .rstudio-hero__title {
   margin: 0;
   font-size: clamp(1.6rem, 2.4vw, 2.2rem);
   line-height: 1.15;
   color: #12355b;
-}
-
-.rstudio-hero--compact {
-  padding: 0.95rem 1.25rem;
-}
-
-.cs2-flexi-ribbon {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  max-width: 100%;
-  padding: 0.42rem 0.9rem 0.42rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid #c7d2fe;
-  background: linear-gradient(135deg, #eef2ff 0%, #e0f2fe 100%);
-  color: #312e81;
-  font-size: 0.75rem;
-  font-weight: 800;
-  letter-spacing: 0.045em;
-  text-transform: uppercase;
-  line-height: 1.25;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.1);
-  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, background 140ms ease;
-}
-
-.cs2-flexi-ribbon:hover {
-  transform: translateY(-1px);
-  border-color: #818cf8;
-  background: linear-gradient(135deg, #e0e7ff 0%, #bae6fd 100%);
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.18);
-}
-
-.cs2-flexi-ribbon.is-open {
-  border-color: #087BB5;
-  background: #087BB5;
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.28);
-}
-
-.cs2-flexi-ribbon:focus-visible {
-  outline: 2px solid #087BB5;
-  outline-offset: 2px;
-}
-
-.cs2-flexi-ribbon__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.14rem 0.45rem;
-  border-radius: 999px;
-  background: #087BB5;
-  color: #ffffff;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-}
-
-.cs2-flexi-ribbon.is-open .cs2-flexi-ribbon__badge {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
-}
-
-.cs2-flexi-ribbon__text {
-  white-space: normal;
-  text-align: left;
-}
-
-.cs2-flexi-ribbon__chevron {
-  font-size: 0.8rem;
-  line-height: 1;
-  opacity: 0.85;
 }
 
 .rstudio-hero__sub {
@@ -164,7 +80,6 @@
 .rstudio-kpi--lavender { background: #f3efff; border-color: #ddd4ff; }
 .rstudio-kpi--amber { background: #fff6e8; border-color: #ffe0b5; }
 .rstudio-kpi--blue { background: #eef4ff; border-color: #d4e2ff; }
-.rstudio-kpi--rose { background: #fff5f4; border-color: #efd1cf; }
 
 .rstudio-cats {
   display: flex;
@@ -374,12 +289,13 @@
 
 .rstudio-detail-hero {
   display: grid;
-  grid-template-columns: minmax(12rem, 17.5rem) 1fr;
-  gap: 1.1rem;
-  padding: 1rem 1.15rem;
-  border-radius: 12px;
-  background: #dceeff;
-  border: 1px solid #a6cff1;
+  grid-template-columns: minmax(12rem, 18rem) 1fr;
+  gap: 1.25rem;
+  padding: 1rem;
+  border-radius: 1.35rem;
+  background: linear-gradient(140deg, #f5faff, #ffffff 55%, #f8fff9);
+  border: 0.0625rem solid #d9e8f7;
+  box-shadow: 0 0.55rem 1.5rem rgba(24, 72, 120, 0.07);
 }
 
 .rstudio-detail-hero__cover {
@@ -597,7 +513,7 @@
 .rstudio-review {
   position: fixed;
   inset: 0;
-  z-index: var(--sila-z-modal, 1200);
+  z-index: 40;
   display: grid;
   place-items: center;
   background: rgba(18, 53, 91, 0.35);
@@ -692,52 +608,4 @@
   color: var(--sila-me-red, #b44943);
   font-size: 0.8125rem;
   font-weight: 600;
-}
-
-.rstudio-cats--sub { margin-top: 0.35rem; }
-
-
-/* Recipe Studio Actions menu (Bulk Swap / Rules / History / Intelligence) */
-.rstudio-actions-menu {
-  position: relative;
-}
-.rstudio-actions-menu > summary {
-  list-style: none;
-  cursor: pointer;
-}
-.rstudio-actions-menu > summary::-webkit-details-marker { display: none; }
-.rstudio-actions-menu__panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.35rem);
-  z-index: 40;
-  min-width: 14rem;
-  display: grid;
-  gap: 0.15rem;
-  padding: 0.45rem;
-  border: 1px solid #d6e5f0;
-  border-radius: 0.65rem;
-  background: #fff;
-  box-shadow: 0 10px 28px rgba(23, 43, 77, 0.12);
-}
-.rstudio-actions-menu__panel button {
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 0.55rem 0.65rem;
-  border-radius: 0.45rem;
-  color: #172b4d;
-  cursor: pointer;
-  font: inherit;
-}
-.rstudio-actions-menu__panel button:hover {
-  background: #eaf4fc;
-  color: #0085c8;
-}
-
-.sila-btn--icon {
-  width: 2rem;
-  min-width: 2rem;
-  padding-inline: 0;
-  justify-content: center;
 }

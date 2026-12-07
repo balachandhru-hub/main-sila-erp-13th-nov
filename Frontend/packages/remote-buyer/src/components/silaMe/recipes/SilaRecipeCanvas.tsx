@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeftRight } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
@@ -158,16 +157,7 @@ const SortableRow: React.FC<SortableRowProps> = ({
           </>
         )}
         {line.material && (
-          <button
-            type="button"
-            className="sila-btn sila-btn--ghost sila-btn--sm sila-btn--icon"
-            disabled={locked}
-            onClick={() => onReplace(line.key)}
-            aria-label={`Swap ${code}`}
-            data-testid="recipe-canvas-swap"
-          >
-            <ArrowLeftRight size={14} aria-hidden />
-          </button>
+          <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" disabled={locked} onClick={() => onReplace(line.key)}>Replace</button>
         )}
         <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" disabled={locked} onClick={() => onDuplicate(line.key)}>Duplicate</button>
         {line.material && onUpdatePrice && line.material.priceStatus !== "PENDING_APPROVAL" && (

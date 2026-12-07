@@ -1,7 +1,6 @@
 import { FileCheckIcon, HomeIcon, LayoutGridIcon } from "@vosox/shared-ui";
 import { silaMePermissions } from "./silaMePermissions";
 import { silaHomeCapabilities, type SilaHomeCapabilities } from "./silaHomeCapabilities";
-import { isMasterDataSetupVisible, MASTER_DATA_STUDIO_NAV_KEY } from "./masterData/silaMasterDataStudioModel";
 
 /** Who is using the SILA ME add-on; decides the menu and which actions the screens offer. */
 export type SilaMeRole = "admin" | "store-manager" | "outlet-manager" | "buyer-user" | "cost-controller" | "fnb-director" | "finance-manager" | "ap-processor";
@@ -14,11 +13,6 @@ export const SILA_ME_NAV_PATHS = {
   silaDashboard: "sila-dashboard",
   silaInventoryDashboard: "sila-inventory-dashboard",
   silaLiveInventory: "sila-live-inventory",
-  silaInventoryStudio: "sila-inventory-studio",
-  silaStockHealth: "sila-stock-health",
-  silaRecipeAvailability: "sila-recipe-availability",
-  silaInventoryAnalytics: "sila-inventory-analytics",
-  silaInventoryReports: "sila-inventory-reports",
   silaTransfers: "sila-transfers",
   silaGoodsIssue: "sila-goods-issue",
   silaAdjustments: "sila-adjustments",
@@ -52,11 +46,8 @@ export const SILA_ME_NAV_PATHS = {
   silaCompanyCodes: "sila-company-codes",
   silaPoImport: "sila-po-import",
   silaQuickTransferPolicy: "sila-quick-transfer-policy",
-  silaUserPoDefaults: "sila-user-po-defaults",
   silaOcrSettings: "sila-ocr-settings",
   silaApprovalFlows: "sila-approval-flows",
-  silaMasterDataStudio: "sila-master-data-studio",
-  silaMenuStudio: "sila-menu-studio",
   silaMenuDashboard: "sila-menu-dashboard",
   silaMenuItems: "sila-menu-items",
   silaMenuPlanning: "sila-menu-planning",
@@ -104,7 +95,7 @@ const leaf = (show: boolean, key: SilaMeNavKey, label: string): NavLeaf[] => (sh
 export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabilities) => {
   const can = silaMePermissions(role);
   const home = access ?? silaHomeCapabilities(true, can);
-  const setup = isMasterDataSetupVisible(home.admin, can);
+  const setup = home.admin || can.manageLocation || can.manageMasterData;
   const entries: NavEntry[] = [
     { key: "silaDashboard", label: "SILA ME" },
     {
@@ -112,40 +103,46 @@ export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabiliti
       items: home.viewInventory ? [
         { key: "silaInventoryDashboard", label: "Dashboard" },
         { key: "silaLiveInventory", label: "Live Inventory" },
+        { key: "silaTransfers", label: "Internal Transfers" },
+        ...leaf(can.postGoodsIssue, "silaGoodsIssue", "Goods Issue"),
+        ...leaf(can.postAdjustment, "silaAdjustments", "Waste & Adjustments"),
+        { key: "silaStockCounts", label: "Stock Count" },
+        { key: "silaEnquiries", label: "Shortage & Enquiries" },
+        ...leaf(can.approveCount, "silaShortageReport", "Shortage Report"),
+        { key: "silaPhysicalInventory", label: "Physical Inventory" },
+        { key: "silaAlerts", label: "Alerts" },
+        ...leaf(home.recommendation, "silaRecommendations", "Recommendations"),
+        ...leaf(can.requestPurchase, "silaPurchaseRequests", "Purchase Requests"),
         { key: "silaTransactions", label: "Inventory Transactions" },
-        // Stock health, transfers, counts, alerts, etc. live inside Inventory Studio.
-        { key: "silaInventoryStudio", label: "Inventory Studio" },
-        { key: "silaInventoryReports", label: "Reports" },
       ] : [],
     },
     {
       label: "Menu Engineering",
-      items: (home.hasSilaMe && (can.viewMeStudio || can.viewMenuEngineering || can.manageMenuEngineering || can.manageRecipe)) ? [
-        { key: "silaMenuStudio", label: "ME Studio" },
-        ...leaf(can.viewMenuEngineering || can.manageMenuItems || can.manageMenuEngineering, "silaMenuItems", "Menu Items"),
-        ...leaf(can.viewMenuEngineering || can.createMenu || can.editDraftMenu || can.manageMenuEngineering, "silaMenuPlanning", "Menu Planning"),
-        ...leaf(can.viewMenuEngineering || can.managePortionPlans || can.manageMenuEngineering, "silaMenuPortions", "Portion Planning"),
-        ...leaf(can.viewMenuEngineering || can.manageDemandPlans || can.manageMenuEngineering, "silaMenuDemand", "Demand Planning"),
-        ...leaf(can.viewPosSales || can.viewMenuEngineering, "silaMenuPosSales", "POS Sales"),
-        ...leaf(can.managePosMapping || can.viewMenuEngineering || can.manageMenuEngineering, "silaMenuPosMapping", "POS Mapping"),
-        ...leaf(can.viewMenuPerformance || can.viewMenuEngineering, "silaMenuPerformance", "Menu Performance"),
-        ...leaf(can.viewMenuEngineering, "silaMenuConsumption", "Consumption Analysis"),
-        ...leaf(can.viewMenuCost || can.viewMenuMargin, "silaMenuCost", "Cost & Margin Analysis"),
-        ...leaf(can.generateMenuPurchaseRec || can.requestPurchase || can.viewMenuEngineering, "silaMenuRecommendations", "Purchase Recommendations"),
-        ...leaf(can.useAiMenuIntelligence || can.viewMenuEngineering, "silaMenuIntelligence", "AI Menu Intelligence"),
-        ...leaf(can.runMenuSimulation || can.viewMenuEngineering, "silaMenuWhatIf", "What-If Simulation"),
-        ...leaf(can.manageMenuSetup || setup || can.manageMenuEngineering, "silaMenuSetup", "Setup"),
+      items: (home.hasSilaMe && (can.viewMenuEngineering || can.manageMenuEngineering || can.manageRecipe)) ? [
+        { key: "silaMenuDashboard", label: "Dashboard" },
+        { key: "silaMenuItems", label: "Menu Items" },
+        { key: "silaMenuPlanning", label: "Menu Planning" },
+        { key: "silaMenuPortions", label: "Portion Planning" },
+        { key: "silaMenuDemand", label: "Demand Planning" },
+        { key: "silaMenuPosSales", label: "POS Sales" },
+        { key: "silaMenuPosMapping", label: "POS Mapping" },
+        { key: "silaMenuPerformance", label: "Menu Performance" },
+        { key: "silaMenuConsumption", label: "Consumption Analysis" },
+        { key: "silaMenuCost", label: "Cost & Margin Analysis" },
+        ...leaf(can.requestPurchase || can.viewMenuEngineering, "silaMenuRecommendations", "Purchase Recommendations"),
+        { key: "silaMenuIntelligence", label: "AI Menu Intelligence" },
+        { key: "silaMenuWhatIf", label: "What-If Simulation" },
+        ...leaf(setup || can.manageMenuEngineering, "silaMenuSetup", "Setup"),
       ] : [],
     },
     {
       label: "Recipe Management",
       items: [
-        // Recipe Studio owns catalog + former dashboard KPIs. Do not remove this entry
-        // or reintroduce a separate Recipe Dashboard nav item.
+        { key: "silaRecipeDashboard", label: "Dashboard" },
         { key: "silaRecipes", label: "Recipe Studio" },
         ...leaf(can.approveRecipe, "silaRecipeApprovals", "Recipe Approvals"),
         { key: "silaSubstitutions", label: "Ingredient Substitutions" },
-        ...leaf(can.managePos, "silaPos", "POS Studio"),
+        ...leaf(can.managePos, "silaPos", "POS Integration"),
       ],
     },
     {
@@ -167,10 +164,19 @@ export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabiliti
       label: "Setup",
       items: [
         ...(setup
-          ? [{ key: MASTER_DATA_STUDIO_NAV_KEY, label: "Master Data Studio" }]
+          ? [
+              { key: "silaLocations" as const, label: "Location Master" },
+              { key: "silaMaterials" as const, label: "Material Inventory" },
+              { key: "silaRecipeMasterData" as const, label: "Recipe Master Data" },
+              { key: "silaSuppliers" as const, label: "Suppliers" },
+              { key: "silaCompanyCodes" as const, label: "Company Codes" },
+              ...leaf(can.manageMasterData, "silaPoImport", "Purchase Order Import"),
+              ...leaf(can.manageMasterData, "silaQuickTransferPolicy", "Quick Transfer Policy"),
+              ...leaf(can.manageMasterData, "silaOcrSettings", "Invoice OCR Settings"),
+              { key: "silaApprovalFlows" as const, label: "Approval flow" },
+              ...leaf(can.manageErpPosting, "silaMeTracker", "SILA ME Transactions"),
+            ]
           : []),
-        // SILA ME Transactions live under Setup as Transaction Tracker (no Integration menu).
-        ...leaf(can.manageErpPosting, "silaMeTracker", "Transaction Tracker"),
         ...leaf(can.approvePrice, "silaPriceApprovals", "Price Approvals"),
         ...leaf(can.viewAudit, "silaAuditLog", "Audit Log"),
       ],
@@ -186,20 +192,17 @@ export const buildSilaMeNavItem = (role: SilaMeRole, access?: SilaHomeCapabiliti
 };
 
 /**
- * The SILA ME site menu while the add-on is open: purchasing exit icons near the logo, then SILA ME menus.
- * SILA ME home is labeled Dashboard (text only, no icon).
+ * The SILA ME site menu. SILA ME opens the add-on dashboard. Purchasing Dashboard returns to purchasing.
  */
 export const buildSilaMeModuleNav = (role: SilaMeRole, access?: SilaHomeCapabilities) => {
   const sections = (buildSilaMeNavItem(role, access).subItems ?? []).flatMap((entry) =>
     isSilaMeNavGroup(entry)
       ? [{ key: `sila-section-${entry.label}`, icon: <LayoutGridIcon />, label: entry.label, subItems: entry.items }]
-      : entry.key === "silaDashboard"
-        ? [{ key: entry.key, label: "Dashboard" }]
-        : [{ key: entry.key, icon: <HomeIcon />, label: entry.label }],
+      : [{ key: entry.key, icon: <HomeIcon />, label: entry.label }],
   );
   return [
-    { key: "dashboard", icon: <HomeIcon />, label: "Purchasing Home", iconOnly: true },
-    { key: "purchasing", icon: <FileCheckIcon />, label: "Purchasing Dashboard", iconOnly: true },
+    { key: "dashboard", icon: <HomeIcon />, label: "Purchasing Home" },
+    { key: "purchasing", icon: <FileCheckIcon />, label: "Purchasing Dashboard" },
     ...sections,
   ];
 };

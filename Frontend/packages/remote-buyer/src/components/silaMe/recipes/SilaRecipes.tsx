@@ -1,27 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, FileSpreadsheet, LayoutGrid, Plus, Sparkles } from "lucide-react";
-import { EmptyState, Loader, Modal, toastService } from "@vosox/shared-ui";
-import {
-  cloneRecipe,
-  deleteInactiveRecipe,
-  deleteRecipeDraft,
-  getRecipes,
-  type SilaRecipeListItem,
-} from "../../../api/silaMe/silaRecipeApi";
+import { EmptyState, Loader, Modal, Pagination, toastService } from "@vosox/shared-ui";
+import { deleteRecipeDraft, getRecipes, type SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import {
   DELETE_DRAFT_BODY,
   DELETE_DRAFT_CONFIRM_LABEL,
   DELETE_DRAFT_SUCCESS,
   DELETE_DRAFT_TITLE,
 } from "./recipeStudioDraftDelete";
-import {
-  canDeleteInactiveRecipe,
-  DELETE_INACTIVE_BODY,
-  DELETE_INACTIVE_CONFIRM_LABEL,
-  DELETE_INACTIVE_SUCCESS,
-  DELETE_INACTIVE_TITLE,
-} from "./recipeInactiveDelete";
 import {
   confirmRecipeImport,
   downloadRecipeTemplate,
@@ -32,112 +18,45 @@ import {
   type SilaRecipeDashboard,
   type SilaRecipeMaster,
 } from "../../../api/silaMe/silaRecipeToolsApi";
+import SilaRecipeCatalogGrid from "./SilaRecipeCatalogGrid";
 import SilaRecipeDetailView from "./SilaRecipeDetailView";
 import SilaRecipeExcelPanel from "./SilaRecipeExcelPanel";
-import SilaRecipeLegacyUpload from "./SilaRecipeLegacyUpload";
-import SilaRecipePosPanel, { type SilaRecipePosPanelMode } from "./SilaRecipePosPanel";
+import SilaRecipeTable from "./SilaRecipeTable";
 import SilaRecipeWorkspaceShell from "./SilaRecipeWorkspaceShell";
-import SilaSmartIngredientSwap from "./swap/SilaSmartIngredientSwap";
-import SilaBulkIngredientSwap from "./swap/SilaBulkIngredientSwap";
-import SilaIngredientIntelligencePanel from "./swap/SilaIngredientIntelligence";
-import SilaSubstitutionRulesPanel from "./swap/SilaSubstitutionRulesPanel";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
-import { PRODUCT_CLASSES } from "./recipeHospitality";
 import {
   parseSilaRecipePath,
   silaRecipeCatalogPath,
-  silaRecipeCulinaryPath,
   silaRecipeDetailPath,
   silaRecipeEditPath,
-  silaRecipeLegacyUploadPath,
   silaRecipeNewPath,
-  silaRecipeOverviewPath,
-  resolveSilaRecipeBackPath,
-  withSilaRecipeReturnTo,
-  type CulinaryWorkspaceKind,
 } from "./silaRecipeRoutes";
-import {
-  DEFAULT_CULINARY_FEATURE_FLAGS,
-  getCulinaryAiStatus,
-  type SilaCulinaryAiStatus,
-} from "../../../api/silaMe/silaCulinaryAiApi";
-import type { SilaMePermissions } from "../silaMePermissions";
-import SilaRecipeStudio2Workspaces, {
-  isCulinaryWorkspaceRoute,
-} from "./culinary/SilaRecipeStudio2Workspaces";
-import RecipeCreationStudioEntry from "./creationStudio/RecipeCreationStudioEntry";
-import { isIntelligenceFocusKind } from "./culinary/culinaryIntelligenceFocus";
-import {
-  loadStudioViewMode,
-  resolveStudioKind,
-  saveStudioViewMode,
-  StudioCover,
-} from "./recipeStudioVisuals";
-import { StudioDrawer, StudioShell } from "../studio";
-import {
-  RspActionsMenu,
-  RspButton,
-  RspCatalog,
-  RspCommandBar,
-  RspEmpty,
-  RspFilterBanner,
-  RspFooter,
-  RspHeader,
-  RspIconButton,
-  RspKpiRibbon,
-  RspMenuItem,
-  RspQuickView,
-  type RspChip,
-  type RspKpiKey,
-} from "./SilaRecipeStudioProto";
-import RspPassModeView from "./RspPassModeView";
-import RspMarginMatrixView from "./RspMarginMatrixView";
+import { loadStudioViewMode, resolveStudioKind, saveStudioViewMode, StudioCover, type StudioViewMode } from "./recipeStudioVisuals";
 import "../silaMeTheme.css";
 import "./SilaRecipes.css";
 import "./SilaRecipeStudio.css";
-import "./SilaStudioProtoTheme.css";
-import "../SilaProtoSkin.css";
 
 interface SilaRecipesProps {
   canManage: boolean;
-  /** Approvers can decide legacy migration batches and publish. */
-  canApprove?: boolean;
+  /** Reserved for later rebuild steps (Material price requests). Unused in Step 1 shell. */
   canRequestPrice?: boolean;
-  permissions?: Partial<SilaMePermissions>;
-  onNavigate?: (key: string) => void;
 }
 
 const PAGE_SIZE = 48;
-const COMPACT_PAGE_SIZE = 96;
-const ACTIVE_FILTER = "ACTIVE";
-const titleLabel = (value: string) => value.charAt(0) + value.slice(1).toLowerCase();
-
-type CatalogViewOption = "grid" | "compact" | "list" | "pass" | "matrix";
-type CatalogSortOption = "default" | "name-asc" | "cost-desc" | "cost-asc";
 
 /**
- * Recipe Studio — Unified SILA White & Blue workspace with Overview landing screen,
- * expandable 8-group Culinary Intelligence navigation, 7 pastel KPI boxes,
- * single-line filter toolbar, responsive 6/5/4/3/2/1 card catalogue, and detail/editor shells.
+ * Recipe Studio — catalog/detail + New/Edit workspace shell (Steps 1–6).
+ * Canonical URLs under /sila-recipes; SilaRecipeEditor is not mounted.
  */
-const SilaRecipes: React.FC<SilaRecipesProps> = ({
-  canManage,
-  canApprove = false,
-  canRequestPrice: _canRequestPrice = false,
-  permissions,
-  onNavigate,
-}) => {
-  const location = useLocation();
-  const { pathname, search: locationSearch, key: locationKey, state: locationState } = location;
+const SilaRecipes: React.FC<SilaRecipesProps> = ({ canManage, canRequestPrice: _canRequestPrice = false }) => {
+  const { pathname, key: locationKey } = useLocation();
   const navigate = useNavigate();
   const route = useMemo(() => parseSilaRecipePath(pathname), [pathname]);
 
   const [status, setStatus] = useState("");
   const [familyId, setFamilyId] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [productClass, setProductClass] = useState("");
   const [itemMode, setItemMode] = useState("");
-  const [sortBy, setSortBy] = useState<CatalogSortOption>("default");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -148,53 +67,24 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   const [dashboard, setDashboard] = useState<SilaRecipeDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<CatalogViewOption>(() => loadStudioViewMode());
-  const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
-  const [quickRow, setQuickRow] = useState<SilaRecipeListItem | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const closeQuickView = useCallback(() => setQuickRow(null), []);
+  const [viewMode, setViewMode] = useState<StudioViewMode>(() => loadStudioViewMode());
   const [deleteTarget, setDeleteTarget] = useState<SilaRecipeListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** Remount New shell when New is clicked again while already on /sila-recipes/new. */
   const [newShellEpoch, setNewShellEpoch] = useState(0);
-  const [aiStatus, setAiStatus] = useState<SilaCulinaryAiStatus | null>(null);
-  const [panelView, setPanelView] = useState<SilaRecipePosPanelMode | "recipes">("recipes");
-  const [showCulinaryOptions, setShowCulinaryOptions] = useState<boolean>(() =>
-    route.kind !== "overview" && isCulinaryWorkspaceRoute(route),
-  );
-  const [swapRecipe, setSwapRecipe] = useState<SilaRecipeListItem | null>(null);
-  const [studioTool, setStudioTool] = useState<"bulk-swap" | "rules" | "intelligence" | "history" | null>(null);
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
-
-  const culinaryFlags = aiStatus?.featureFlags ?? DEFAULT_CULINARY_FEATURE_FLAGS;
-  const effectiveRoute = useMemo(() => {
-    if (route.kind === "overview" && !culinaryFlags.overviewEnabled) {
-      return { kind: "list" as const };
-    }
-    return route;
-  }, [route, culinaryFlags.overviewEnabled]);
-
-  const refreshAiStatus = useCallback(() => {
-    getCulinaryAiStatus()
-      .then((res) => setAiStatus(res))
-      .catch(() => undefined);
-  }, []);
-
-  const pageSize = viewMode === "compact" ? COMPACT_PAGE_SIZE : PAGE_SIZE;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const result = await getRecipes({
-        status: status === ACTIVE_FILTER ? "" : status,
-        active: status === ACTIVE_FILTER ? true : undefined,
+        status,
         familyId,
         categoryId,
-        productClass: productClass || undefined,
         itemMode: itemMode || undefined,
         search: appliedSearch,
         index: page - 1,
-        limit: pageSize,
+        limit: PAGE_SIZE,
       });
       setRows(result.items);
       setTotal(result.total);
@@ -204,22 +94,11 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [status, familyId, categoryId, productClass, itemMode, appliedSearch, page, pageSize]);
+  }, [status, familyId, categoryId, itemMode, appliedSearch, page]);
 
   useEffect(() => {
-    if (effectiveRoute.kind === "list" && panelView === "recipes") load();
-  }, [load, effectiveRoute.kind, panelView]);
-
-  useEffect(() => {
-    if (route.kind !== "list") return;
-    const query = new URLSearchParams(locationSearch);
-    const view = query.get("view");
-    setPanelView(view === "failed-pos" || view === "posted-consumption" ? view : "recipes");
-    if (query.has("status")) {
-      setStatus(query.get("status") ?? "");
-      setPage(1);
-    }
-  }, [locationSearch, route.kind]);
+    if (route.kind === "list") load();
+  }, [load, route.kind]);
 
   useEffect(() => {
     Promise.all([getRecipeMasters("families"), getRecipeMasters("categories"), getRecipeDashboard()])
@@ -229,8 +108,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         setDashboard(dash);
       })
       .catch(() => undefined);
-    refreshAiStatus();
-  }, [refreshAiStatus]);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -240,80 +118,25 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const sortedRows = useMemo(() => {
-    if (sortBy === "default") return rows;
-    const copy = rows.slice();
-    if (sortBy === "name-asc") {
-      copy.sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sortBy === "cost-desc") {
-      copy.sort((a, b) => (b.costPerServing ?? b.totalCost) - (a.costPerServing ?? a.totalCost));
-    } else if (sortBy === "cost-asc") {
-      copy.sort((a, b) => (a.costPerServing ?? a.totalCost) - (b.costPerServing ?? b.totalCost));
-    }
-    return copy;
-  }, [rows, sortBy]);
-
   const avgCost = useMemo(() => {
     const priced = rows.filter((row) => row.costComplete && row.totalCost > 0);
     if (priced.length === 0) return null;
     return priced.reduce((sum, row) => sum + row.totalCost, 0) / priced.length;
   }, [rows]);
 
-  const goOverview = () => navigate(silaRecipeOverviewPath());
   const goCatalog = () => navigate(silaRecipeCatalogPath());
-  const goRecipeBack = (fallback: string = silaRecipeCatalogPath()) => {
-    navigate(resolveSilaRecipeBackPath(pathname, locationState, fallback));
-  };
-  const clearRecipeFilters = () => {
-    setStatus("");
-    setFamilyId("");
-    setItemMode("");
-    setProductClass("");
-    setCategoryId("");
-    setSearch("");
-    setAppliedSearch("");
-    setPage(1);
-  };
-  const openRecipesWithStatus = (nextStatus: string) => {
-    setPanelView("recipes");
-    setStatus(nextStatus);
-    setPage(1);
-    if (route.kind !== "list" || locationSearch) {
-      navigate(silaRecipeCatalogPath(nextStatus ? { status: nextStatus } : undefined), { replace: route.kind === "list" });
-    }
-  };
-  const openTotalRecipes = () => {
-    clearRecipeFilters();
-    setSortBy("default");
-    setPanelView("recipes");
-    if (route.kind !== "list" || locationSearch) navigate(silaRecipeCatalogPath(), { replace: route.kind === "list" });
-  };
-  const openPosPanel = (view: SilaRecipePosPanelMode) => {
-    setPanelView(view);
-    navigate(silaRecipeCatalogPath({ view }), { replace: route.kind === "list" });
-  };
-  const openCostRanking = () => {
-    setPanelView("recipes");
-    setSortBy("cost-desc");
-    setMode("list");
-    if (route.kind !== "list" || locationSearch) navigate(silaRecipeCatalogPath(), { replace: route.kind === "list" });
-  };
-  const toggleOverview = () => (route.kind === "overview" ? goCatalog() : goOverview());
-  const recipeReturnState = () =>
-    withSilaRecipeReturnTo(pathname, locationSearch, locationState);
-
-  const goDetail = (recipeId: string) =>
-    navigate(silaRecipeDetailPath(recipeId), { state: recipeReturnState() });
+  const goDetail = (recipeId: string) => navigate(silaRecipeDetailPath(recipeId));
   const goNew = () => {
     if (!canManage) {
       toastService.error("You do not have permission to create or edit recipes.");
       return;
     }
-    if (effectiveRoute.kind === "new") {
+    // Already on New: remount shell — do not blank, do not invent a recipe id, do not enter Edit.
+    if (route.kind === "new") {
       setNewShellEpoch((epoch) => epoch + 1);
       return;
     }
-    navigate(silaRecipeNewPath(), { replace: false, state: recipeReturnState() });
+    navigate(silaRecipeNewPath(), { replace: false });
   };
   const goEdit = (recipeId: string) => {
     if (!canManage) {
@@ -325,703 +148,285 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       toastService.error("Cannot open Edit: recipe id is missing.");
       return;
     }
-    navigate(silaRecipeEditPath(id), { state: recipeReturnState() });
+    navigate(silaRecipeEditPath(id));
   };
 
-  const cloneRecipeRow = async (row: SilaRecipeListItem) => {
-    if (!canManage) {
-      toastService.error("You do not have permission to create or edit recipes.");
-      return;
-    }
-    if (row.status === "INACTIVE") {
-      toastService.error("Inactive recipes cannot be cloned.");
-      return;
-    }
-    if (duplicatingId) return;
-    setDuplicatingId(row.id);
-    try {
-      const newId = await cloneRecipe(row.id, "CLONE");
-      toastService.success("Recipe cloned as a new draft.");
-      setQuickRow(null);
-      await load();
-      goEdit(newId);
-    } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Could not clone the recipe.");
-    } finally {
-      setDuplicatingId(null);
-    }
-  };
-
-  const setMode = (mode: CatalogViewOption) => {
+  const setMode = (mode: StudioViewMode) => {
     setViewMode(mode);
     saveStudioViewMode(mode);
-    setPage(1);
   };
 
-  const deletingInactive = canDeleteInactiveRecipe(deleteTarget?.status);
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      if (canDeleteInactiveRecipe(deleteTarget.status)) {
-        await deleteInactiveRecipe(deleteTarget.id);
-        toastService.success(DELETE_INACTIVE_SUCCESS);
-      } else {
-        await deleteRecipeDraft(deleteTarget.id);
-        toastService.success(DELETE_DRAFT_SUCCESS);
-      }
+      await deleteRecipeDraft(deleteTarget.id);
+      toastService.success(DELETE_DRAFT_SUCCESS);
       setDeleteTarget(null);
       await load();
-      if (effectiveRoute.kind !== "list") goCatalog();
+      if (route.kind !== "list") goCatalog();
     } catch (err: unknown) {
-      toastService.error(
-        err instanceof Error
-          ? err.message
-          : deletingInactive
-            ? "Could not permanently delete the inactive recipe."
-            : "Could not delete the draft recipe.",
-      );
+      toastService.error(err instanceof Error ? err.message : "Could not delete the draft recipe.");
     } finally {
       setDeleting(false);
     }
   };
 
-  const selectCulinaryRoute = (target: "list" | "legacy-upload" | CulinaryWorkspaceKind) => {
-    if (target === "menus") {
-      onNavigate?.("silaMenuStudio");
-    } else if (target === "list") {
-      goCatalog();
-    } else if (target === "legacy-upload") {
-      navigate(silaRecipeLegacyUploadPath(), { state: recipeReturnState() });
-    } else {
-      // Preserve return path when hopping between Culinary Intelligence focus tabs.
-      navigate(silaRecipeCulinaryPath(target), { state: recipeReturnState() });
-    }
-  };
-
-  const withPrototypeSkin = (node: React.ReactNode) => <div className="rsp-page rsp-skin">{node}</div>;
-
-  if (studioTool === "bulk-swap") {
-    return withPrototypeSkin(<SilaBulkIngredientSwap canManage={canManage} onBack={() => setStudioTool(null)} />);
-  }
-  if (studioTool === "rules") {
-    return withPrototypeSkin(<SilaSubstitutionRulesPanel canManage={canManage} onBack={() => setStudioTool(null)} />);
-  }
-  if (studioTool === "intelligence" || studioTool === "history") {
-    return withPrototypeSkin(
-      <SilaIngredientIntelligencePanel
-        canManage={canManage}
-        onBack={() => setStudioTool(null)}
-        onOpenSubstitutions={onNavigate ? () => onNavigate("silaSubstitutions") : undefined}
-      />,
-    );
-  }
-
-  // --- Legacy Recipe Upload (isolated migration workspace) ---
-  if (effectiveRoute.kind === "legacy-upload") {
-    return withPrototypeSkin(
-      <SilaRecipeLegacyUpload
-        canManage={canManage}
-        canApprove={canApprove}
-        onBack={goCatalog}
-        onOpenRecipe={(recipeId) => navigate(silaRecipeDetailPath(recipeId))}
-      />
-    );
-  }
-
-  // --- New Recipe: opens the same Recipe Creation Studio as AI Recipe Builder (empty manual draft) ---
-  if (effectiveRoute.kind === "new") {
+  // --- New Recipe: Recipe Studio workspace (SilaRecipeEditor not mounted) ---
+  if (route.kind === "new") {
     if (!canManage) {
-      return withPrototypeSkin(
-        <StudioShell className="sila-me srec-page rstudio-page">
+      return (
+        <div className="sila-me srec-page rstudio-page">
           <EmptyState
             variant="error"
             title="Cannot create recipe"
             description="You do not have permission to create recipes."
-            action={
-              <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goCatalog}>
-                Back to Recipe Master
-              </button>
-            }
+            action={<button type="button" className="sila-btn sila-btn--secondary" onClick={goCatalog}>Back to Recipe Catalog</button>}
           />
-        </StudioShell>
+        </div>
       );
     }
-    return withPrototypeSkin(
-      <StudioShell
-        className="sila-me srec-page rstudio-page rsp-page rsp-stack rsp-page--intelligence-focus"
-        data-testid="recipe-creation-studio-entry"
-      >
-        <RecipeCreationStudioEntry
-          shellKey={`new-recipe-studio-${locationKey}-${newShellEpoch}`}
-          onOpenWorkspace={selectCulinaryRoute}
-          onExit={goCatalog}
-        />
-      </StudioShell>
+    return (
+      <SilaRecipeWorkspaceShell
+        key={`new-recipe-shell-${locationKey}-${newShellEpoch}`}
+        mode="new"
+        onBackToCatalog={goCatalog}
+        onDraftSaved={goDetail}
+      />
     );
   }
 
-  // --- Edit Recipe: Recipe Studio workspace ---
-  if (effectiveRoute.kind === "edit") {
+  // --- Edit Recipe: Recipe Studio workspace (load/update/revision/submit in presentation) ---
+  if (route.kind === "edit") {
     if (!canManage) {
-      return withPrototypeSkin(
-        <StudioShell className="sila-me srec-page rstudio-page">
+      return (
+        <div className="sila-me srec-page rstudio-page">
           <EmptyState
             variant="error"
             title="Cannot edit recipe"
             description="You do not have permission to edit recipes."
-            action={
-              <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goCatalog}>
-                Back to Recipe Master
-              </button>
-            }
+            action={<button type="button" className="sila-btn sila-btn--secondary" onClick={goCatalog}>Back to Recipe Catalog</button>}
           />
-        </StudioShell>
+        </div>
       );
     }
-    return withPrototypeSkin(
+    return (
       <SilaRecipeWorkspaceShell
-        key={`edit-recipe-shell-${locationKey}-${effectiveRoute.recipeId}`}
+        key={`edit-recipe-shell-${locationKey}-${route.recipeId}`}
         mode="edit"
-        recipeId={effectiveRoute.recipeId}
-        onBackToCatalog={() => goRecipeBack(silaRecipeCatalogPath())}
+        recipeId={route.recipeId}
+        onBackToCatalog={goCatalog}
       />
     );
   }
 
   // --- Detail ---
-  if (effectiveRoute.kind === "detail") {
-    return withPrototypeSkin(
+  if (route.kind === "detail") {
+    return (
       <SilaRecipeDetailView
-        recipeId={effectiveRoute.recipeId}
+        recipeId={route.recipeId}
         canManage={canManage}
-        onBack={() => goRecipeBack(silaRecipeCatalogPath())}
+        onBack={goCatalog}
         onEdit={(recipe) => goEdit(recipe.id)}
         onChanged={load}
-        onOpenCreated={(id) => goEdit(id)}
       />
     );
   }
 
-  const isOverview = effectiveRoute.kind === "overview";
-  const isCulinaryRoute = isCulinaryWorkspaceRoute(effectiveRoute);
-  const isIntelligenceFocus =
-    isCulinaryRoute && isIntelligenceFocusKind(effectiveRoute.kind);
-
-  const heroSection = (
-    <RspHeader
-      title="Recipe Studio"
-      subtitle="Intelligent Culinary Workspace"
-      actions={
-        <>
-          <RspIconButton
-            label={isOverview ? "Show Recipes" : "Show Overview"}
-            active={isOverview}
-            testId="recipe-studio-overview-btn"
-            onClick={toggleOverview}
-          >
-            {isOverview ? (
-              <BookOpen size={17} strokeWidth={2} aria-hidden="true" />
-            ) : (
-              <LayoutGrid size={17} strokeWidth={2} aria-hidden="true" />
-            )}
-          </RspIconButton>
-          {culinaryFlags.culinarySuiteEnabled && (
-            <RspIconButton
-              label="Culinary Intelligence"
-              active={showCulinaryOptions}
-              expanded={showCulinaryOptions}
-              controlsId="cs2-culinary-options-panel"
-              testId="culinary-flexi-ribbon"
-              onClick={() => setShowCulinaryOptions((open) => !open)}
-            >
-              <Sparkles size={17} strokeWidth={2} aria-hidden="true" />
-            </RspIconButton>
-          )}
-          <RspActionsMenu>
-            <SilaRecipeExcelPanel
-              noun="recipe"
-              canImport={canManage}
-              menu
-              onTemplate={downloadRecipeTemplate}
-              onExport={exportRecipes}
-              onPreview={previewRecipeImport}
-              onConfirm={confirmRecipeImport}
-              onImported={load}
-            />
-            <hr className="rsp-menu__divider" />
-            <RspMenuItem tone="slate" onClick={() => setStudioTool("bulk-swap")}>
-              Bulk Ingredient Swap
-            </RspMenuItem>
-            <RspMenuItem tone="slate" onClick={() => setStudioTool("rules")}>
-              Substitution Rules
-            </RspMenuItem>
-            <RspMenuItem tone="slate" onClick={() => setStudioTool("history")}>
-              Swap History
-            </RspMenuItem>
-            <RspMenuItem tone="slate" onClick={() => setStudioTool("intelligence")}>
-              Ingredient Intelligence
-            </RspMenuItem>
-            <hr className="rsp-menu__divider" />
-            <RspMenuItem
-              testId="recipe-legacy-upload-entry"
-              tone="slate"
-              icon={<FileSpreadsheet size={14} strokeWidth={2} />}
-              onClick={() => navigate(silaRecipeLegacyUploadPath())}
-            >
-              Legacy Recipe Upload
-            </RspMenuItem>
-          </RspActionsMenu>
-          {culinaryFlags.culinarySuiteEnabled && (
-            <RspButton tone="ai" testId="recipe-ai-builder-btn" onClick={() => navigate(silaRecipeCulinaryPath("ai-planner"))}>
-              <Sparkles size={14} aria-hidden="true" />
-              <span>AI Recipe Builder</span>
-            </RspButton>
-          )}
-          <RspButton
-            tone="primary"
-            testId="recipe-new-btn"
-            disabled={!canManage}
-            title={canManage ? "Create Recipe" : "Requires MANAGE_SILA_RECIPE permission"}
-            onClick={goNew}
-          >
-            <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
-            <span>Create Recipe</span>
-          </RspButton>
-        </>
-      }
-    />
-  );
-
-  // --- Culinary Intelligence Workspaces (including default Overview landing screen) ---
-  if (isCulinaryRoute) {
-    return (
-      <StudioShell
-        className={`sila-me srec-page rstudio-page rsp-page rsp-stack${
-          isIntelligenceFocus ? " rsp-page--intelligence-focus" : ""
-        }`}
-      >
-        {!isIntelligenceFocus ? heroSection : null}
-        <SilaRecipeStudio2Workspaces
-          route={effectiveRoute}
-          flags={culinaryFlags}
-          aiStatus={aiStatus}
-          dashboard={dashboard}
-          totalCatalogCount={total}
-          permissions={permissions}
-          showOptions={!isIntelligenceFocus && showCulinaryOptions}
-          onSelectRecipeRoute={selectCulinaryRoute}
-          onNavigateGlobal={onNavigate}
-          onOpenRecipeView={(query) => navigate(silaRecipeCatalogPath(query))}
-          onRefreshAiStatus={refreshAiStatus}
-        />
-      </StudioShell>
-    );
-  }
-
-  // --- Recipe Master Catalog ---
-  const filtered = Boolean(status || familyId || categoryId || productClass || itemMode || appliedSearch);
-  const activeProductClassLabel = PRODUCT_CLASSES.find((cls) => cls.id === productClass)?.label;
-  const activeCategoryName = categories.find((cat) => cat.id === categoryId)?.name;
-
-  const toggleFilter = (setter: (value: string) => void, current: string, value: string) => {
-    setter(current === value ? "" : value);
-    setPage(1);
-  };
-  const filterChips: RspChip[] = [
-    {
-      id: "all",
-      label: "All",
-      group: "all",
-      active: !status && !familyId && !itemMode && !productClass && !categoryId,
-      onClick: () => {
-        setStatus("");
-        setFamilyId("");
-        setItemMode("");
-        setProductClass("");
-        setCategoryId("");
-        setPage(1);
-      },
-    },
-    {
-      id: "status-active",
-      label: "Active",
-      group: "status",
-      active: status === ACTIVE_FILTER,
-      onClick: () => toggleFilter(setStatus, status, ACTIVE_FILTER),
-    },
-    ...RECIPE_STATUSES.filter((code) => code !== ACTIVE_FILTER).map((code) => ({
-      id: `status-${code}`,
-      label: recipeLabel(code),
-      group: "status",
-      active: status === code,
-      onClick: () => toggleFilter(setStatus, status, code),
-    })),
-    ...[
-      { code: "RECIPE", label: "Recipe" },
-      { code: "DIRECT", label: "Direct Item" },
-      { code: "BATCH", label: "Batch" },
-    ].map(({ code, label }) => ({
-      id: `type-${code}`,
-      label,
-      group: "type",
-      active: itemMode === code,
-      onClick: () => toggleFilter(setItemMode, itemMode, code),
-    })),
-    ...families.map((family) => ({
-      id: `family-${family.id}`,
-      label: family.name,
-      group: "family",
-      active: familyId === family.id,
-      onClick: () => toggleFilter(setFamilyId, familyId, family.id),
-    })),
-  ];
-  const filterSummary = `Filtered by ${[
-    status ? (status === ACTIVE_FILTER ? "Active (selling)" : recipeLabel(status)) : "",
-    itemMode ? titleLabel(itemMode) : "",
-    familyId ? (families.find((family) => family.id === familyId)?.name ?? "Family") : "",
-    activeProductClassLabel ?? "",
-    activeCategoryName ?? "",
-    appliedSearch ? `"${appliedSearch}"` : "",
-  ]
-    .filter(Boolean)
-    .join(" • ")}`;
-  const selectKpi = (key: RspKpiKey) => {
-    switch (key) {
-      case "total":
-        return openTotalRecipes();
-      case "active":
-        return openRecipesWithStatus(ACTIVE_FILTER);
-      case "draft":
-        return openRecipesWithStatus("DRAFT");
-      case "pending":
-        return openRecipesWithStatus("PENDING_APPROVAL");
-      case "failedPos":
-        return openPosPanel("failed-pos");
-      case "consumption":
-        return openPosPanel("posted-consumption");
-      default:
-        return openCostRanking();
-    }
-  };
+  // --- Catalog ---
+  const filtered = Boolean(status || familyId || categoryId || itemMode || appliedSearch);
 
   return (
-    <StudioShell className="sila-me srec-page rstudio-page rsp-page rsp-stack">
-      {heroSection}
-
-      <SilaRecipeStudio2Workspaces
-        route={effectiveRoute}
-        flags={culinaryFlags}
-        aiStatus={aiStatus}
-        dashboard={dashboard}
-        totalCatalogCount={total}
-        permissions={permissions}
-        showOptions={showCulinaryOptions}
-        onSelectRecipeRoute={selectCulinaryRoute}
-        onNavigateGlobal={onNavigate}
-        onOpenRecipeView={(query) => navigate(silaRecipeCatalogPath(query))}
-        onRefreshAiStatus={refreshAiStatus}
-      />
-
-      <RspKpiRibbon
-        values={{
-          total: String(dashboard?.totalRecipes ?? total),
-          active: String(dashboard?.activeRecipes ?? "—"),
-          draft: String(dashboard?.draftRecipes ?? "—"),
-          pending: String(dashboard?.pendingApprovalTotal ?? "—"),
-          failedPos: String(dashboard?.failedPosSales ?? "—"),
-          consumption: String(dashboard?.consumptionPostedToday ?? "—"),
-          avgCost: avgCost == null ? "—" : formatCost(avgCost),
-        }}
-        hints={{
-          total: "Click to show every recipe",
-          failedPos: "Review failed sale lines",
-          consumption: "Review posted consumption",
-          avgCost: "Current page · ranks by cost",
-        }}
-        selected={{
-          total: panelView === "recipes" && !status && sortBy === "default",
-          active: panelView === "recipes" && status === ACTIVE_FILTER,
-          draft: panelView === "recipes" && status === "DRAFT",
-          pending: panelView === "recipes" && status === "PENDING_APPROVAL",
-          failedPos: panelView === "failed-pos",
-          consumption: panelView === "posted-consumption",
-          avgCost: panelView === "recipes" && sortBy === "cost-desc",
-        }}
-        failedPosCount={Number(dashboard?.failedPosSales ?? 0) || 0}
-        testId="recipe-studio-dashboard-kpis"
-        onSelect={selectKpi}
-      />
-
-      {panelView !== "recipes" && (
-        <SilaRecipePosPanel
-          mode={panelView}
-          onBackToRecipes={openTotalRecipes}
-          onOpenPosStudio={onNavigate ? () => onNavigate("silaPos") : undefined}
-          onOpenRecipe={goDetail}
-        />
-      )}
-
-      {panelView === "recipes" && (
-        <>
-          <RspCommandBar
-            search={search}
-            onSearch={setSearch}
-            searchRef={searchRef}
-            sort={sortBy}
-            sortOptions={[
-              { value: "default", label: "Sort: Default" },
-              { value: "name-asc", label: "Sort: Name (A–Z)" },
-              { value: "cost-desc", label: "Sort: Cost (High–Low)" },
-              { value: "cost-asc", label: "Sort: Cost (Low–High)" },
-            ]}
-            onSort={(value) => setSortBy(value as CatalogSortOption)}
-            viewMode={viewMode}
-            onViewMode={setMode}
-            chips={filterChips}
-            advancedCount={[productClass, categoryId].filter(Boolean).length}
-            testId="recipe-filter-toolbar"
-            advancedTestId="recipe-category-filters-toggle"
-            advancedExpanded={showFiltersDrawer}
-            onAdvanced={() => setShowFiltersDrawer(true)}
+    <div className="sila-me srec-page rstudio-page">
+      <header className="rstudio-hero">
+        <div className="rstudio-hero__copy">
+          <p className="rstudio-kicker">SILA Recipe Studio</p>
+          <h1 className="rstudio-hero__title">Culinary catalog &amp; recipe workspace</h1>
+          <p className="rstudio-hero__sub">
+            Browse recipes like a digital cookbook, then build ingredients from the Material Master shopping catalog.
+          </p>
+        </div>
+        <div className="rstudio-hero__actions">
+          <SilaRecipeExcelPanel
+            noun="recipe"
+            canImport={canManage}
+            onTemplate={downloadRecipeTemplate}
+            onExport={exportRecipes}
+            onPreview={previewRecipeImport}
+            onConfirm={confirmRecipeImport}
+            onImported={load}
           />
-
-          {filtered && <RspFilterBanner text={filterSummary} onReset={clearRecipeFilters} />}
-
-          <StudioDrawer
-            open={showFiltersDrawer}
-            onClose={() => setShowFiltersDrawer(false)}
-            title="Advanced Recipe Filters"
-            subtitle="Filter recipes by hospitality class and culinary category"
-            testId="recipe-category-filters"
-            width="md"
-            footer={
-              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-                <button
-                  type="button"
-                  className="sila-studio-btn sila-studio-btn--secondary"
-                  onClick={() => {
-                    setProductClass("");
-                    setCategoryId("");
-                    setPage(1);
-                  }}
-                >
-                  Reset Class &amp; Category
-                </button>
-                <button
-                  type="button"
-                  className="sila-studio-btn sila-studio-btn--primary"
-                  onClick={() => setShowFiltersDrawer(false)}
-                >
-                  Apply Filters
-                </button>
-              </div>
-            }
+          <button
+            type="button"
+            className="sila-btn sila-btn--primary"
+            onClick={goNew}
+            disabled={!canManage}
+            title={canManage ? undefined : "Requires MANAGE_SILA_RECIPE permission"}
           >
-            <div id="recipe-advanced-filters-drawer" className="srec-stack">
-              <div>
-                <h4 className="sila-studio-card__title" style={{ marginBottom: "0.5rem" }}>
-                  Hospitality Product Class
-                </h4>
-                <div className="sila-studio-chip-row" data-testid="recipe-product-class-tabs">
-                  <button
-                    type="button"
-                    className={`sila-studio-chip${!productClass ? " is-active" : ""}`}
-                    onClick={() => {
-                      setProductClass("");
-                      setCategoryId("");
-                      setPage(1);
-                    }}
-                  >
-                    <StudioCover kind="other" compact title="All" />
-                    <span>All</span>
-                  </button>
-                  {PRODUCT_CLASSES.map((cls) => (
-                    <button
-                      key={cls.id}
-                      type="button"
-                      className={`sila-studio-chip${productClass === cls.id ? " is-active" : ""}`}
-                      onClick={() => {
-                        setProductClass(cls.id);
-                        setCategoryId("");
-                        setPage(1);
-                      }}
-                    >
-                      <StudioCover kind={resolveStudioKind(cls.label, cls.id)} compact title={cls.label} />
-                      <span>{cls.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+            New recipe
+          </button>
+        </div>
+      </header>
 
-              <div>
-                <h4 className="sila-studio-card__title" style={{ marginBottom: "0.5rem" }}>
-                  Recipe Category / Subcategory
-                </h4>
-                <div className="sila-studio-chip-row">
-                  <button
-                    type="button"
-                    className={`sila-studio-chip${!categoryId ? " is-active" : ""}`}
-                    onClick={() => {
-                      setCategoryId("");
-                      setPage(1);
-                    }}
-                  >
-                    All subcategories
-                  </button>
-                  {categories
-                    .filter((category) => !productClass || !category.productClass || category.productClass === productClass)
-                    .map((category) => {
-                      const kind = resolveStudioKind(category.name, category.code);
-                      return (
-                        <button
-                          key={category.id}
-                          type="button"
-                          className={`sila-studio-chip${categoryId === category.id ? " is-active" : ""}`}
-                          onClick={() => {
-                            setCategoryId(category.id);
-                            setPage(1);
-                          }}
-                        >
-                          <StudioCover kind={kind} compact title={category.name} />
-                          <span>{category.name}</span>
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            </div>
-          </StudioDrawer>
+      <div className="rstudio-kpis">
+        <div className="rstudio-kpi rstudio-kpi--sky">
+          <span>Total recipes</span>
+          <strong>{dashboard?.totalRecipes ?? total}</strong>
+        </div>
+        <div className="rstudio-kpi rstudio-kpi--mint">
+          <span>Active</span>
+          <strong>{dashboard?.activeRecipes ?? "—"}</strong>
+        </div>
+        <div className="rstudio-kpi rstudio-kpi--lavender">
+          <span>Draft</span>
+          <strong>{dashboard?.draftRecipes ?? "—"}</strong>
+        </div>
+        <div className="rstudio-kpi rstudio-kpi--amber">
+          <span>Pending approval</span>
+          <strong>{dashboard?.pendingApprovalTotal ?? "—"}</strong>
+        </div>
+        <div className="rstudio-kpi rstudio-kpi--blue">
+          <span>Avg recipe cost (page)</span>
+          <strong>{avgCost == null ? "—" : formatCost(avgCost)}</strong>
+        </div>
+      </div>
 
-          {loading ? (
-            <Loader size={24} message="Loading Recipe Studio..." />
-          ) : error ? (
-            <EmptyState
-              variant="error"
-              title="Couldn't load recipes"
-              description={error}
-              action={
-                <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={load}>
-                  Try again
-                </button>
-              }
+      <nav className="rstudio-cats" aria-label="Recipe categories">
+        <button
+          type="button"
+          className={`rstudio-chip${!categoryId ? " is-active" : ""}`}
+          onClick={() => { setCategoryId(""); setPage(1); }}
+        >
+          <StudioCover kind="other" compact title="All" />
+          All Recipes
+        </button>
+        {categories.map((category) => {
+          const kind = resolveStudioKind(category.name, category.code);
+          return (
+            <button
+              key={category.id}
+              type="button"
+              className={`rstudio-chip${categoryId === category.id ? " is-active" : ""}`}
+              onClick={() => { setCategoryId(category.id); setPage(1); }}
+            >
+              <StudioCover kind={kind} compact title={category.name} />
+              {category.name}
+            </button>
+          );
+        })}
+      </nav>
+
+      <section className="rstudio-toolbar sila-card">
+        <div className="srec-filters srec-filters--flush">
+          <div className="sila-field srec-grow">
+            <label className="sila-label" htmlFor="srec-search">Search recipes</label>
+            <input
+              id="srec-search"
+              className="sila-input"
+              type="search"
+              placeholder="Name, code or POS"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
             />
-          ) : sortedRows.length === 0 && page === 1 ? (
-            <RspEmpty
-              title={filtered ? "No recipe matches" : "No recipes yet"}
-              hint="Create a recipe or adjust your search criteria to view your culinary catalogue."
-              action={
-                filtered ? (
-                  <RspButton tone="glass" onClick={clearRecipeFilters}>
-                    Reset filters
-                  </RspButton>
-                ) : undefined
-              }
-            />
-          ) : viewMode === "pass" ? (
-            <>
-              <RspPassModeView rows={sortedRows} onOpen={setQuickRow} />
-              <RspFooter
-                shown={sortedRows.length}
-                total={total}
-                page={page}
-                pageCount={Math.max(1, Math.ceil(total / pageSize))}
-                onPage={(next) => !loading && setPage(Math.max(1, next))}
-              />
-            </>
-          ) : viewMode === "matrix" ? (
-            <>
-              <RspMarginMatrixView rows={sortedRows} onOpen={setQuickRow} />
-              <RspFooter
-                shown={sortedRows.length}
-                total={total}
-                page={page}
-                pageCount={Math.max(1, Math.ceil(total / pageSize))}
-                onPage={(next) => !loading && setPage(Math.max(1, next))}
-              />
-            </>
-          ) : (
-            <>
-              <RspCatalog
-                rows={sortedRows}
-                viewMode={viewMode}
-                canManage={canManage}
-                onOpen={setQuickRow}
-                onEdit={(row) => goEdit(row.id)}
-                onDelete={setDeleteTarget}
-                onSwap={canManage ? setSwapRecipe : undefined}
-                onClone={canManage ? cloneRecipeRow : undefined}
-              />
-              <RspFooter
-                shown={sortedRows.length}
-                total={total}
-                page={page}
-                pageCount={Math.max(1, Math.ceil(total / pageSize))}
-                onPage={(next) => !loading && setPage(Math.max(1, next))}
-              />
-            </>
-          )}
-        </>
-      )}
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="srec-status">Status</label>
+            <select id="srec-status" className="sila-select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              <option value="">All</option>
+              {RECIPE_STATUSES.map((code) => (
+                <option key={code} value={code}>{recipeLabel(code)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="srec-family-filter">Family / cuisine</label>
+            <select id="srec-family-filter" className="sila-select" value={familyId} onChange={(e) => { setFamilyId(e.target.value); setPage(1); }}>
+              <option value="">All</option>
+              {families.map((family) => (
+                <option key={family.id} value={family.id}>{family.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="sila-field">
+            <label className="sila-label" htmlFor="srec-mode-filter">Recipe type</label>
+            <select id="srec-mode-filter" className="sila-select" value={itemMode} onChange={(e) => { setItemMode(e.target.value); setPage(1); }}>
+              <option value="">All</option>
+              <option value="RECIPE">Recipe</option>
+              <option value="DIRECT">Direct item</option>
+              <option value="BATCH">Batch</option>
+            </select>
+          </div>
+          <div className="rstudio-view-toggle" role="group" aria-label="Catalog view">
+            <button type="button" className={`sila-btn sila-btn--sm ${viewMode === "grid" ? "sila-btn--primary" : "sila-btn--secondary"}`} onClick={() => setMode("grid")}>Grid</button>
+            <button type="button" className={`sila-btn sila-btn--sm ${viewMode === "list" ? "sila-btn--primary" : "sila-btn--secondary"}`} onClick={() => setMode("list")}>List</button>
+          </div>
+        </div>
+      </section>
 
-      <RspQuickView
-        row={quickRow}
-        canManage={canManage}
-        onClose={closeQuickView}
-        onOpenFull={(row) => {
-          setQuickRow(null);
-          goDetail(row.id);
-        }}
-        onEdit={(row) => {
-          setQuickRow(null);
-          goEdit(row.id);
-        }}
-        onClone={canManage ? cloneRecipeRow : undefined}
-        onSwap={canManage ? setSwapRecipe : undefined}
-        onOpenPos={() => {
-          setQuickRow(null);
-          openPosPanel("failed-pos");
-        }}
-      />
-
-      {swapRecipe && (
-        <SilaSmartIngredientSwap
-          recipeId={swapRecipe.id}
-          recipeName={swapRecipe.name}
-          canManage={canManage}
-          onClose={() => setSwapRecipe(null)}
-          onApplied={() => {
-            setSwapRecipe(null);
-            load();
-          }}
+      {loading ? (
+        <Loader size={24} message="Loading Recipe Studio..." />
+      ) : error ? (
+        <EmptyState
+          variant="error"
+          title="Couldn't load recipes"
+          description={error}
+          action={<button type="button" className="sila-btn sila-btn--secondary" onClick={load}>Try again</button>}
         />
+      ) : rows.length === 0 && page === 1 ? (
+        <EmptyState title={filtered ? "No recipe matches" : "No recipes yet"} description="Create a recipe to start building your culinary catalog." />
+      ) : (
+        <>
+          {viewMode === "grid" ? (
+            <SilaRecipeCatalogGrid
+              rows={rows}
+              canManage={canManage}
+              onOpen={goDetail}
+              onEdit={canManage ? goEdit : undefined}
+              onDelete={canManage ? setDeleteTarget : undefined}
+            />
+          ) : (
+            <section className="sila-card">
+              <SilaRecipeTable
+                rows={rows}
+                onOpen={goDetail}
+                onEdit={canManage ? goEdit : undefined}
+                onDelete={canManage ? setDeleteTarget : undefined}
+              />
+            </section>
+          )}
+          <Pagination
+            page={page}
+            hasNext={page * PAGE_SIZE < total}
+            onPrevious={() => setPage((current) => Math.max(1, current - 1))}
+            onNext={() => setPage((current) => current + 1)}
+            disabled={loading}
+          />
+        </>
       )}
 
       <Modal
         isOpen={Boolean(deleteTarget)}
-        onClose={() => {
-          if (!deleting) setDeleteTarget(null);
-        }}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
         variant="danger"
-        headerProps={{ heading: deletingInactive ? DELETE_INACTIVE_TITLE : DELETE_DRAFT_TITLE }}
+        headerProps={{ heading: DELETE_DRAFT_TITLE }}
         footerProps={{
           secondaryButton: { text: "Cancel", onClick: () => setDeleteTarget(null), disabled: deleting },
           primaryButton: {
-            text: deletingInactive ? DELETE_INACTIVE_CONFIRM_LABEL : DELETE_DRAFT_CONFIRM_LABEL,
+            text: DELETE_DRAFT_CONFIRM_LABEL,
             loading: deleting,
             disabled: deleting,
             onClick: confirmDelete,
           },
         }}
       >
-        <p className="sila-modal-text">{deletingInactive ? DELETE_INACTIVE_BODY : DELETE_DRAFT_BODY}</p>
+        <p className="sila-modal-text">{DELETE_DRAFT_BODY}</p>
         <p className="sila-modal-text">
           <strong>{deleteTarget?.name || "—"}</strong>
           {" · "}
           {deleteTarget?.recipeCode || "—"}
         </p>
       </Modal>
-    </StudioShell>
+    </div>
   );
 };
 
