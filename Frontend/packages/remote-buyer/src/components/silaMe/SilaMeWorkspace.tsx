@@ -1,7 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type { SilaMeNavKey, SilaMeRole } from "./silaMeNav";
-import { silaRecipeDetailPath, silaRecipeNewPath } from "./recipes/silaRecipeRoutes";
 import { silaMePermissions, type SilaMePermissions } from "./silaMePermissions";
 import SilaHomeDashboard from "./SilaHomeDashboard";
 import {
@@ -12,22 +10,13 @@ import {
 } from "./silaHomeCapabilities";
 import SilaInventoryDashboard from "./inventory/SilaInventoryDashboard";
 import SilaLiveInventory from "./inventory/SilaLiveInventory";
+import SilaInventoryStudio, { inventoryStudioTabFromNav } from "./inventory/SilaInventoryStudio";
 import SilaInventoryTransactions from "./inventory/SilaInventoryTransactions";
 import SilaLocationMaster from "./inventory/SilaLocationMaster";
 import SilaMaterialInventory from "./inventory/SilaMaterialInventory";
 import SilaPurchaseRequests from "./inventory/SilaPurchaseRequests";
-import SilaRecommendations from "./purchasing/SilaRecommendations";
 import SilaQuickTransferPolicy from "./inventory/SilaQuickTransferPolicy";
-import SilaTransfers from "./movements/SilaTransfers";
-import SilaGoodsIssue from "./movements/SilaGoodsIssue";
-import SilaStockAdjustments from "./movements/SilaStockAdjustments";
-import SilaStockCounts from "./stockCount/SilaStockCounts";
-import SilaShortageEnquiries from "./stockCount/SilaShortageEnquiries";
-import SilaAlerts from "./stockCount/SilaAlerts";
-import SilaShortageReport from "./control/SilaShortageReport";
-import SilaPhysicalInventoryRequests from "./control/SilaPhysicalInventoryRequests";
 import SilaAuditLog from "./control/SilaAuditLog";
-import SilaRecipeDashboard from "./recipes/SilaRecipeDashboard";
 import SilaRecipes from "./recipes/SilaRecipes";
 import SilaRecipeApprovals from "./recipes/SilaRecipeApprovals";
 import SilaRecipeMasterData from "./recipes/SilaRecipeMasterData";
@@ -64,16 +53,33 @@ interface SilaMeWorkspaceProps {
 const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permissions, capabilities, onNavigate }) => {
   const can = permissions ?? silaMePermissions(role);
   const homeCaps = capabilities ?? silaHomeCapabilities(true, can);
-  const navigate = useNavigate();
   const [previewPersona, setPreviewPersona] = useState<SilaHomePersona>("self");
   // Screens that open a specific record in another screen pass it through here.
   const [countToOpen, setCountToOpen] = useState<string | null>(null);
   const [liveSearch, setLiveSearch] = useState<string | undefined>(undefined);
+  const [liveHealth, setLiveHealth] = useState<string | undefined>(undefined);
 
   const openCount = (stockCountId: string) => {
     setCountToOpen(stockCountId);
     onNavigate("silaStockCounts");
   };
+
+  const renderInventoryStudio = () => (
+    <SilaInventoryStudio
+      permissions={can}
+      showRecommendations={homeCaps.recommendation}
+      initialTab={inventoryStudioTabFromNav(navKey)}
+      initialCountId={countToOpen}
+      onOpenLive={(health) => {
+        setLiveHealth(health);
+        setLiveSearch(undefined);
+        onNavigate("silaLiveInventory");
+      }}
+      onOpenCount={openCount}
+      onOpenPhysicalInventory={() => onNavigate("silaInventoryStudio")}
+      readOnlyRecommendations={role === "admin" && previewPersona !== "self"}
+    />
+  );
 
   const renderContent = () => {
     switch (navKey) {
@@ -101,50 +107,51 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
           />
         );
       case "silaLiveInventory":
-        return <SilaLiveInventory canTransfer={can.manageTransfer} canRequestPurchase={can.requestPurchase} initialSearch={liveSearch} />;
-      case "silaTransactions":
-        return <SilaInventoryTransactions />;
-      case "silaTransfers":
-        return <SilaTransfers canApprove={can.approveTransfer} />;
-      case "silaGoodsIssue":
-        return <SilaGoodsIssue />;
-      case "silaAdjustments":
-        return <SilaStockAdjustments />;
-      case "silaStockCounts":
-        return <SilaStockCounts canApprove={can.approveCount} initialCountId={countToOpen} />;
-      case "silaEnquiries":
-        return <SilaShortageEnquiries canReview={can.approveCount} />;
-      case "silaShortageReport":
-        return <SilaShortageReport onOpenCount={openCount} />;
-      case "silaPhysicalInventory":
-        return <SilaPhysicalInventoryRequests canRequest={can.manageCount} canSchedule={can.approveCount} onOpenCount={openCount} />;
-      case "silaAlerts":
         return (
-          <SilaAlerts onCountRequested={openCount} onPhysicalInventoryRequested={() => onNavigate("silaPhysicalInventory")} />
-        );
-      case "silaRecommendations":
-        return (
-          <SilaRecommendations
-            readOnly={role === "admin" && previewPersona !== "self"}
-            onOpenPurchaseRequests={() => onNavigate("silaPurchaseRequests")}
+          <SilaLiveInventory
+            canTransfer={can.manageTransfer}
+            canRequestPurchase={can.requestPurchase}
+            canManageCount={can.manageCount}
+            canPostGoodsIssue={can.postGoodsIssue}
+            permissions={can}
+            initialSearch={liveSearch}
+            initialHealth={liveHealth}
+            onNavigate={onNavigate}
           />
         );
+      case "silaTransactions":
+        return <SilaInventoryTransactions />;
+      case "silaInventoryStudio":
+      case "silaStockHealth":
+      case "silaRecipeAvailability":
+      case "silaInventoryAnalytics":
+      case "silaTransfers":
+      case "silaGoodsIssue":
+      case "silaAdjustments":
+      case "silaStockCounts":
+      case "silaEnquiries":
+      case "silaShortageReport":
+      case "silaPhysicalInventory":
+      case "silaAlerts":
+      case "silaRecommendations":
+        return renderInventoryStudio();
       case "silaPurchaseRequests":
+        // Removed from Inventory menu; keep route for legacy deep links only.
         return <SilaPurchaseRequests canAddToBucket={role === "admin" || role === "store-manager"} />;
       case "silaRecipeDashboard":
+        // Legacy dashboard route — permanently folded into Recipe Studio (do not reintroduce a separate dashboard UI).
         return (
-          <SilaRecipeDashboard
-            onOpenRecipes={() => onNavigate("silaRecipes")}
-            onOpenRecipe={(recipeId) => navigate(silaRecipeDetailPath(recipeId))}
-            onOpenApprovals={can.approveRecipe ? () => onNavigate("silaRecipeApprovals") : undefined}
-            onOpenPosTransactions={can.managePos ? () => onNavigate("silaTracker") : undefined}
-            onNewRecipe={can.manageRecipe ? () => navigate(silaRecipeNewPath()) : undefined}
+          <SilaRecipes
+            canManage={can.manageRecipe}
+            canApprove={can.approveRecipe}
+            canRequestPrice={can.manageMasterData}
           />
         );
       case "silaRecipes":
         return (
           <SilaRecipes
             canManage={can.manageRecipe}
+            canApprove={can.approveRecipe}
             canRequestPrice={can.manageMasterData}
           />
         );

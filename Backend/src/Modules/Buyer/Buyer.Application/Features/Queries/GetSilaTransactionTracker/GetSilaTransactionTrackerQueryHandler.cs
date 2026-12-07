@@ -52,7 +52,6 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
                 HashSet<string> ledgerReferences = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 await AddInventoryAsync(rows, summary, ledgerReferences, buyer.Id, request, from, to, search, material, locations, cancellationToken);
                 await AddErpAsync(rows, summary, buyer.Id, request, from, to, search, material, locations, excludePos: true, ledgerReferences, cancellationToken);
-                await AddOpenTransfersAsync(rows, summary, buyer.Id, request, from, to, search, material, locations, ledgerReferences, cancellationToken);
                 await AddPosAsync(rows, summary, buyer.Id, request, from, to, search, material, locations, cancellationToken);
                 await AddRunsAsync(rows, summary, request.OrganizationId, SilaTrackerRules.SilaMeProcessTypes, request, from, to, search, locations, cancellationToken);
             }
@@ -196,10 +195,6 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             Dictionary<Guid, InternalTransferOrder> transfers = transferIds.Count == 0
                 ? new Dictionary<Guid, InternalTransferOrder>()
                 : await _repository.InternalTransferOrder.FindByCondition(x => x.BuyerId == buyerId && transferIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
-            List<Guid> issueIds = lines.Where(x => x.ReferenceType == Common.SILA_REF_GOODS_ISSUE).Select(x => x.ReferenceId).Distinct().ToList();
-            Dictionary<Guid, string> issueNumbers = issueIds.Count == 0
-                ? new Dictionary<Guid, string>()
-                : await _repository.GoodsIssue.FindByCondition(x => x.BuyerId == buyerId && issueIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.IssueNumber, cancellationToken);
             List<Guid> placeIds = lines.Select(x => x.LocationId)
                 .Concat(transfers.Values.Select(x => x.FromLocationId))
                 .Concat(transfers.Values.Select(x => x.ToLocationId))
@@ -238,9 +233,7 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
 
                 string transactionType = line.ReferenceType == Common.SILA_REF_ITO
                     ? SilaTrackerRules.TransactionTypeOfPosting(line.ReferenceType, movement)
-                    : line.ReferenceType == Common.SILA_REF_STOCK_COUNT || line.ReferenceType == Common.SILA_REF_ADJUSTMENT
-                        ? SilaTrackerRules.TransactionTypeOfLedger(line.ReferenceType, line.Direction, line.TransactionType)
-                        : posting == null ? line.TransactionType : SilaTrackerRules.TransactionTypeOfPosting(posting.ReferenceType, movement);
+                    : posting == null ? line.TransactionType : SilaTrackerRules.TransactionTypeOfPosting(posting.ReferenceType, movement);
                 if (!string.IsNullOrWhiteSpace(request.TransactionType)
                     && !string.Equals(transactionType, request.TransactionType.Trim(), StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(line.TransactionType, request.TransactionType.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -269,8 +262,7 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
                     StorageLocation = place.Storage,
                     SourceSystem = "SILA",
                     TargetSystem = integration ?? "SAP",
-                    BusinessReference = transfers.TryGetValue(line.ReferenceId, out InternalTransferOrder? numbered) ? numbered.ItoNumber
-                        : issueNumbers.TryGetValue(line.ReferenceId, out string? issueNumber) ? issueNumber : line.TransactionNumber,
+                    BusinessReference = line.TransactionNumber,
                     UserId = line.CreatedBy == Guid.Empty ? null : line.CreatedBy,
                     ReceiveStatus = stages.Receive,
                     ErpStatus = stages.Erp,
@@ -290,124 +282,6 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
                     ErpPostingId = posting?.Id
                 });
             }
-        }
-
-        /// <summary>
-        /// A transfer that is still waiting for approval or dispatch has no ledger line and no SAP posting yet.
-        /// It is shown as one row so a freshly raised ITO is visible before stock moves.
-        /// </summary>
-        private async Task AddOpenTransfersAsync(
-            List<SilaTrackerRowDto> rows, SilaTrackerSummaryDto summary, Guid buyerId, GetSilaTransactionTrackerQuery request,
-            DateTime from, DateTime to, string? search, string? material, List<Guid>? locations, HashSet<string> ledgerReferences, CancellationToken cancellationToken)
-        {
-            if (request.DataClass == SilaTrackerRules.DATA_MASTER
-                || !MatchesSystem(request, "SILA", "SAP")
-                || !string.IsNullOrWhiteSpace(request.Integration)
-                || !string.IsNullOrWhiteSpace(request.Stage)
-                || (!string.IsNullOrWhiteSpace(request.Status) && !string.Equals(request.Status.Trim(), SilaTrackerRules.OVERALL_RECEIVED, StringComparison.OrdinalIgnoreCase))
-                || request.Direction == SilaTrackerRules.DIRECTION_INBOUND)
-            {
-                return;
-            }
-
-            IQueryable<InternalTransferOrder> query = _repository.InternalTransferOrder.FindByCondition(x => x.BuyerId == buyerId && x.IsActive
-                && x.DateCreated >= from && x.DateCreated < to
-                && (x.Status == Common.SILA_ITO_PENDING_APPROVAL || x.Status == Common.SILA_ITO_APPROVED));
-            if (locations != null)
-            {
-                query = query.Where(x => locations.Contains(x.FromLocationId) || locations.Contains(x.ToLocationId));
-            }
-
-            if (request.UserId != null)
-            {
-                query = query.Where(x => x.RequestedBy == request.UserId);
-            }
-
-            if (search != null)
-            {
-                query = query.Where(x => x.ItoNumber.Contains(search) || (x.Reason != null && x.Reason.Contains(search)));
-            }
-
-            List<InternalTransferOrder> transfers = (await query.OrderByDescending(x => x.DateCreated).Take(MAX_INDEX).ToListAsync(cancellationToken))
-                .Where(x => !ledgerReferences.Contains(Common.SILA_REF_ITO + "|" + x.Id.ToString("D")))
-                .ToList();
-            if (transfers.Count == 0)
-            {
-                return;
-            }
-
-            List<Guid> transferIds = transfers.Select(x => x.Id).ToList();
-            List<InternalTransferOrderItem> items = await _repository.InternalTransferOrderItem
-                .FindByCondition(x => x.IsActive && transferIds.Contains(x.InternalTransferOrderId))
-                .ToListAsync(cancellationToken);
-            if (material != null)
-            {
-                transfers = transfers.Where(t => items.Any(i => i.InternalTransferOrderId == t.Id
-                    && ((i.MaterialCode != null && i.MaterialCode.Contains(material, StringComparison.OrdinalIgnoreCase))
-                        || (i.MaterialName != null && i.MaterialName.Contains(material, StringComparison.OrdinalIgnoreCase))))).ToList();
-            }
-
-            Dictionary<Guid, (string? Property, string? Plant, string? Storage, string? Company)> places = await PlacesAsync(
-                transfers.Select(x => x.FromLocationId).Concat(transfers.Select(x => x.ToLocationId)).Distinct().ToList(), cancellationToken);
-            foreach (InternalTransferOrder transfer in transfers)
-            {
-                places.TryGetValue(transfer.FromLocationId, out (string? Property, string? Plant, string? Storage, string? Company) source);
-                places.TryGetValue(transfer.ToLocationId, out (string? Property, string? Plant, string? Storage, string? Company) destination);
-                if (!string.IsNullOrWhiteSpace(request.CompanyCode)
-                    && !string.Equals(source.Company, request.CompanyCode.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                string movement = SilaInventorySap.DecideTransfer(
-                    source.Plant, source.Storage, destination.Plant, destination.Storage, source.Company, destination.Company, out SilaInventorySap.Rule? rule) == null && rule != null
-                    ? rule.GoodsMovementType
-                    : string.Empty;
-                string transactionType = SilaTrackerRules.TransactionTypeOfPosting(Common.SILA_REF_ITO, movement);
-                if (!string.IsNullOrWhiteSpace(request.TransactionType)
-                    && !string.Equals(transactionType, request.TransactionType.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                SilaTrackerRules.Stages stages = SilaTrackerRules.OfOpenTransfer();
-                decimal quantity = items.Where(x => x.InternalTransferOrderId == transfer.Id)
-                    .Sum(x => transfer.Status == Common.SILA_ITO_APPROVED && x.ApprovedQty > 0 ? x.ApprovedQty : x.RequestedQty);
-                Add(rows, summary, new SilaTrackerRowDto
-                {
-                    Id = SilaTrackerRules.Key(SilaTrackerRules.SOURCE_TRANSFER, transfer.Id),
-                    Source = SilaTrackerRules.SOURCE_TRANSFER,
-                    OccurredOn = transfer.DateCreated,
-                    TransactionType = transactionType,
-                    DataClass = SilaTrackerRules.DATA_TRANSACTION,
-                    Direction = SilaTrackerRules.DIRECTION_OUTBOUND,
-                    CompanyCode = source.Company,
-                    PropertyName = source.Property,
-                    Plant = source.Plant,
-                    StorageLocation = source.Storage,
-                    SourceSystem = "SILA",
-                    TargetSystem = "SAP",
-                    BusinessReference = transfer.ItoNumber,
-                    UserId = transfer.RequestedBy == Guid.Empty ? null : transfer.RequestedBy,
-                    ReceiveStatus = stages.Receive,
-                    ErpStatus = stages.Erp,
-                    LocalStatus = stages.Local,
-                    OverallStatus = stages.Overall,
-                    Action = stages.Action,
-                    ReprocessFrom = stages.ReprocessFrom,
-                    ErpCallAllowed = stages.ErpCallAllowed,
-                    Quantity = quantity,
-                    MovementType = string.IsNullOrWhiteSpace(movement) ? null : movement,
-                    Note = OpenTransferNote(transfer.Status)
-                });
-            }
-        }
-
-        internal static string OpenTransferNote(string status)
-        {
-            return status == Common.SILA_ITO_APPROVED
-                ? "Approved. Waiting for dispatch: stock and SAP are not posted yet."
-                : "Waiting for approval: stock and SAP are not posted yet.";
         }
 
         private async Task AddErpAsync(
@@ -1090,8 +964,7 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             {
                 bool collapse = line.ReferenceType == Common.SILA_REF_ITO
                     || line.ReferenceType == Common.SILA_REF_STOCK_COUNT
-                    || line.ReferenceType == Common.SILA_REF_ADJUSTMENT
-                    || line.ReferenceType == Common.SILA_REF_GOODS_ISSUE;
+                    || line.ReferenceType == Common.SILA_REF_ADJUSTMENT;
                 if (collapse)
                 {
                     string key = line.ReferenceType + "|" + line.ReferenceId.ToString("D");

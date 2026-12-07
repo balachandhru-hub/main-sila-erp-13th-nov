@@ -17,36 +17,33 @@ namespace Buyer.Application.Features.Shared
     /// </summary>
     public static class SilaInventorySap
     {
-        /// <summary>Canonical Integration Setup name (active): same-plant 311/312.</summary>
-        public const string API_TRANSFER = "S4 - Transfer Stock";
-        /// <summary>Revoked / prior display name still accepted when resolving Transfer Stock.</summary>
-        public const string API_TRANSFER_LEGACY = "FIVE S4 - Transfer Stock";
-        /// <summary>Canonical Integration Setup name (active): plant-to-plant 301/302.</summary>
-        public const string API_PLANT_TRANSFER = "S4 - Plant Transfer Stock";
-        /// <summary>Revoked / prior display name still accepted when resolving Plant Transfer Stock.</summary>
-        public const string API_PLANT_TRANSFER_LEGACY = "FIVE S4 - Plant Transfer Stock";
+        public const string API_TRANSFER = "FIVE S4 - Transfer Stock";
+        /// <summary>Legacy display name still accepted when resolving Transfer Stock.</summary>
+        public const string API_TRANSFER_LEGACY = "S4 - Transfer Stock";
+        public const string API_PLANT_TRANSFER = "FIVE S4 - Plant Transfer Stock";
+        /// <summary>Legacy display name still accepted when resolving Plant Transfer Stock.</summary>
+        public const string API_PLANT_TRANSFER_LEGACY = "S4 - Plant Transfer Stock";
         /// <summary>Canonical Integration Setup name for Goods Issue (POS sales consumption uses this with Z01).</summary>
         public const string API_GOODS_ISSUE = "S4 - Goods Issue";
-        /// <summary>Revoked / prior display name still accepted when resolving the same Goods Issue connector.</summary>
+        /// <summary>Legacy display name still accepted when resolving the same Goods Issue connector.</summary>
         public const string API_GOODS_ISSUE_LEGACY = "FIVE S4 - Goods Issue";
-        /// <summary>Canonical Integration Setup name (active): positive stock adjustment / reversal (Z02).</summary>
-        public const string API_POSITIVE_ADJUSTMENT = "S4 - Positive Stock Adjustment";
-        /// <summary>Revoked / prior display name still accepted when resolving Positive Stock Adjustment.</summary>
-        public const string API_POSITIVE_ADJUSTMENT_LEGACY = "FIVE S4 - Positive Stock Adjustment";
+        public const string API_POSITIVE_ADJUSTMENT = "FIVE S4 - Positive Stock Adjustment";
+        /// <summary>Legacy display name still accepted when resolving Positive Stock Adjustment.</summary>
+        public const string API_POSITIVE_ADJUSTMENT_LEGACY = "S4 - Positive Stock Adjustment";
         /// <summary>Waste / damage / breakage / spoilage / expired via Integration Setup FIVE_STOCK_WASTE_UPDATE (Z01 out, Z02 reverse).</summary>
         public const string API_WASTE = "FIVE_STOCK_WASTE_UPDATE";
         /// <summary>SAP goods-movement reason for wastage (required by FIVE_STOCK_WASTE_UPDATE sample).</summary>
         public const string REASON_WASTE = "0001";
 
         /// <summary>Non-POS goods issue configurations (S4 - Goods Issue). POS sales use <see cref="PosUpdateApiNames"/>.</summary>
-        public static readonly string[] GoodsIssueApiNames = { API_GOODS_ISSUE, API_GOODS_ISSUE_LEGACY };
-        /// <summary>Positive stock adjustment names (reversal / stock-count IN — Z02).</summary>
+        public static readonly string[] GoodsIssueApiNames = { API_GOODS_ISSUE_LEGACY, API_GOODS_ISSUE };
+        /// <summary>Positive stock adjustment names (surplus / stock-count IN).</summary>
         public static readonly string[] PositiveAdjustmentApiNames = { API_POSITIVE_ADJUSTMENT, API_POSITIVE_ADJUSTMENT_LEGACY };
         /// <summary>Waste adjustment API names.</summary>
         public static readonly string[] WasteApiNames = { API_WASTE };
-        /// <summary>Same-plant transfer (311/312) names — active S4 first, FIVE alias retained.</summary>
+        /// <summary>Same-plant transfer (311/312) names.</summary>
         public static readonly string[] TransferApiNames = { API_TRANSFER, API_TRANSFER_LEGACY };
-        /// <summary>Plant-to-plant transfer (301/302) names — active S4 first, FIVE alias retained.</summary>
+        /// <summary>Plant-to-plant transfer (301/302) names.</summary>
         public static readonly string[] PlantTransferApiNames = { API_PLANT_TRANSFER, API_PLANT_TRANSFER_LEGACY };
 
         /// <summary>All POS sales postings (consumption and RETURN/VOID) use this Integration Setup name only.</summary>
@@ -90,8 +87,8 @@ namespace Buyer.Application.Features.Shared
         public static readonly Rule PlantTransfer = new Rule(API_PLANT_TRANSFER, CODE_TRANSFER, TYPE_301, true);
         /// <summary>Explicit 302 reversal on FIVE S4 - Plant Transfer Stock (same API as 301).</summary>
         public static readonly Rule PlantTransferReversal = new Rule(API_PLANT_TRANSFER, CODE_TRANSFER_REVERSAL, TYPE_302, true);
-        /// <summary>Non-POS consumption (stock decrease) via S4 - Goods Issue (Z01). Resolves FIVE / S4 name aliases.</summary>
-        public static readonly Rule GoodsIssue = new Rule(API_GOODS_ISSUE, CODE_ISSUE, TYPE_Z01, false, increasesStock: false);
+        /// <summary>Non-POS goods issue (stock decrease) via S4 - Goods Issue (Z02). Resolves FIVE / S4 name aliases.</summary>
+        public static readonly Rule GoodsIssue = new Rule(API_GOODS_ISSUE, CODE_ISSUE, TYPE_Z02, false, increasesStock: false);
         /// <summary>
         /// POS sales consumption via FIVE_POS_UPDATE: GoodsMovementCode 03, GoodsMovementType Z01.
         /// Stock decreases (IncreasesStock = false) even though the movement type is Z01.
@@ -101,8 +98,8 @@ namespace Buyer.Application.Features.Shared
         /// <summary>POS RETURN/VOID via FIVE_POS_UPDATE restores stock (IN) with Z01.</summary>
         public static readonly Rule PosReversal = new Rule(
             SilaStockCountSap.API_CONFIG_NAME, CODE_ISSUE, TYPE_Z01, false, increasesStock: true);
-        /// <summary>Non-POS reverse / surplus restores stock (IN) via S4 - Positive Stock Adjustment (Z02).</summary>
-        public static readonly Rule PositiveAdjustment = new Rule(API_POSITIVE_ADJUSTMENT, CODE_ISSUE, TYPE_Z02, false, increasesStock: true);
+        /// <summary>Non-POS positive stock adjustments restore stock (IN).</summary>
+        public static readonly Rule PositiveAdjustment = new Rule(API_POSITIVE_ADJUSTMENT, CODE_ISSUE, TYPE_Z01, false, increasesStock: true);
         /// <summary>
         /// Waste / damage out via FIVE_STOCK_WASTE_UPDATE (Z01). Stock decreases.
         /// Reason code omitted: SAP M7/146 rejects GoodsMovementReasonCode 0001 for Z01 on this tenant.
@@ -113,9 +110,9 @@ namespace Buyer.Application.Features.Shared
         public static readonly Rule WasteReversal = new Rule(
             API_WASTE, CODE_ISSUE, TYPE_Z02, false, increasesStock: true);
         /// <summary>
-        /// Live Inventory stock-count surplus (701). Credentials from S4 - Positive Stock Adjustment;
+        /// Live Inventory stock-count surplus (701). Credentials from FIVE S4 - Positive Stock Adjustment;
         /// posting uses API_PHYSICAL_INVENTORY_DOC_SRV (Material Document API rejects 701 with M7/096).
-        /// Prefer <see cref="ForDirection"/> (Z01 consume / Z02 reverse) for Live Inventory stock count when 701/702 is unavailable.
+        /// Prefer <see cref="ForDirection"/> (Z01/Z02) for Live Inventory stock count when 701/702 is unavailable.
         /// </summary>
         public static readonly Rule InventoryDifferenceSurplus = new Rule(API_POSITIVE_ADJUSTMENT, CODE_ISSUE, TYPE_701, false, increasesStock: true);
         /// <summary>
@@ -123,7 +120,7 @@ namespace Buyer.Application.Features.Shared
         /// </summary>
         public static readonly Rule InventoryDifferenceShortage = new Rule(API_POSITIVE_ADJUSTMENT, CODE_ISSUE, TYPE_702, false, increasesStock: false);
 
-        /// <summary>OUT uses GoodsIssue (Z01) for consumption; IN uses PositiveAdjustment (Z02) for reverse/surplus.</summary>
+        /// <summary>OUT uses GoodsIssue (Z02) for non-POS; IN uses PositiveAdjustment (Z01).</summary>
         public static Rule ForDirection(string? direction)
         {
             return direction == Common.SILA_DIRECTION_IN ? PositiveAdjustment : GoodsIssue;
@@ -160,8 +157,7 @@ namespace Buyer.Application.Features.Shared
 
         public static string DirectionForMovement(string? movementType)
         {
-            // Z02 reverse / 701 surplus increase stock (IN). Z01 consumption / 702 shortage decrease (OUT).
-            if (movementType == TYPE_Z02 || movementType == TYPE_701)
+            if (movementType == TYPE_Z01 || movementType == TYPE_701)
             {
                 return Common.SILA_DIRECTION_IN;
             }
@@ -419,64 +415,53 @@ namespace Buyer.Application.Features.Shared
 
             string postingDate = FormatDate(businessDate);
             string headerText = string.IsNullOrWhiteSpace(referenceDocument) ? "SILA ITO REVERSAL" : ("SILA ITO REV " + referenceDocument.Trim());
-            if (headerText.Length > 25)
-            {
-                headerText = headerText[..25];
-            }
-
-            string? reference = string.IsNullOrWhiteSpace(referenceDocument) ? null : referenceDocument.Trim();
-            if (reference != null && reference.Length > 16)
-            {
-                reference = reference[..16];
-            }
-
             string goodsMovementCode = rule.GoodsMovementCode;
             string goodsMovementType = rule.GoodsMovementType;
-            // OData V2 deep-insert: to_MaterialDocumentItem.results[...] (matches Integration Setup sample).
-            List<Dictionary<string, object?>> items;
             if (plantTransfer)
             {
                 // 302: stock leaves original destination plant and returns to original source plant.
-                items = ready.Select(line => new Dictionary<string, object?>
+                body = JsonSerializer.Serialize(new
                 {
-                    ["Material"] = line.Material,
-                    ["Plant"] = destinationPlant,
-                    ["StorageLocation"] = originalDestination,
-                    ["GoodsMovementType"] = goodsMovementType,
-                    ["QuantityInEntryUnit"] = FormatQuantity(line.Quantity),
-                    ["EntryUnit"] = line.EntryUnit,
-                    ["IssuingOrReceivingPlant"] = sourcePlant,
-                    ["IssuingOrReceivingStorageLoc"] = originalSource
-                }).ToList();
+                    PostingDate = postingDate,
+                    DocumentDate = postingDate,
+                    GoodsMovementCode = goodsMovementCode,
+                    MaterialDocumentHeaderText = headerText.Length > 25 ? headerText[..25] : headerText,
+                    ReferenceDocument = string.IsNullOrWhiteSpace(referenceDocument) ? null : referenceDocument.Trim(),
+                    to_MaterialDocumentItem = ready.Select(line => new
+                    {
+                        Material = line.Material,
+                        Plant = destinationPlant,
+                        StorageLocation = originalDestination,
+                        GoodsMovementType = goodsMovementType,
+                        QuantityInEntryUnit = FormatQuantity(line.Quantity),
+                        EntryUnit = line.EntryUnit,
+                        IssuingOrReceivingPlant = sourcePlant,
+                        IssuingOrReceivingStorageLoc = originalSource
+                    }).ToList()
+                });
             }
             else
             {
-                items = ready.Select(line => new Dictionary<string, object?>
+                body = JsonSerializer.Serialize(new
                 {
-                    ["Material"] = line.Material,
-                    ["Plant"] = sourcePlant,
-                    ["StorageLocation"] = originalDestination,
-                    ["GoodsMovementType"] = goodsMovementType,
-                    ["QuantityInEntryUnit"] = FormatQuantity(line.Quantity),
-                    ["EntryUnit"] = line.EntryUnit,
-                    ["IssuingOrReceivingStorageLoc"] = originalSource
-                }).ToList();
+                    PostingDate = postingDate,
+                    DocumentDate = postingDate,
+                    GoodsMovementCode = goodsMovementCode,
+                    MaterialDocumentHeaderText = headerText.Length > 25 ? headerText[..25] : headerText,
+                    ReferenceDocument = string.IsNullOrWhiteSpace(referenceDocument) ? null : referenceDocument.Trim(),
+                    to_MaterialDocumentItem = ready.Select(line => new
+                    {
+                        Material = line.Material,
+                        Plant = sourcePlant,
+                        StorageLocation = originalDestination,
+                        GoodsMovementType = goodsMovementType,
+                        QuantityInEntryUnit = FormatQuantity(line.Quantity),
+                        EntryUnit = line.EntryUnit,
+                        IssuingOrReceivingStorageLoc = originalSource
+                    }).ToList()
+                });
             }
 
-            Dictionary<string, object?> header = new Dictionary<string, object?>
-            {
-                ["PostingDate"] = postingDate,
-                ["DocumentDate"] = postingDate,
-                ["GoodsMovementCode"] = goodsMovementCode,
-                ["MaterialDocumentHeaderText"] = headerText,
-                ["to_MaterialDocumentItem"] = new Dictionary<string, object?> { ["results"] = items }
-            };
-            if (reference != null)
-            {
-                header["ReferenceDocument"] = reference;
-            }
-
-            body = JsonSerializer.Serialize(header);
             return null;
         }
 
@@ -492,8 +477,7 @@ namespace Buyer.Application.Features.Shared
             IReadOnlyList<TransferLine> lines,
             Dictionary<Guid, List<MaterialUomConversion>> conversions,
             out string? body,
-            out Rule? rule,
-            string? referenceDocument = null)
+            out Rule? rule)
         {
             body = null;
             string? problem = DecideTransfer(fromPlant, fromStorage, toPlant, toStorage, fromCompany, toCompany, out rule);
@@ -531,64 +515,46 @@ namespace Buyer.Application.Features.Shared
 
             string postingDate = FormatDate(businessDate);
             Rule decided = rule;
-            string headerText = string.IsNullOrWhiteSpace(referenceDocument)
-                ? "SILA Storage Location Transfer"
-                : referenceDocument.Trim();
-            if (headerText.Length > 25)
-            {
-                headerText = headerText[..25];
-            }
-
-            string? reference = string.IsNullOrWhiteSpace(referenceDocument) ? null : referenceDocument.Trim();
-            if (reference != null && reference.Length > 16)
-            {
-                reference = reference[..16];
-            }
-
-            // OData V2 deep-insert: to_MaterialDocumentItem.results[...] (matches Integration Setup sample).
-            List<Dictionary<string, object?>> items;
             if (decided.ReceivingPlant)
             {
-                items = ready.Select(line => new Dictionary<string, object?>
+                body = JsonSerializer.Serialize(new
                 {
-                    ["Material"] = line.Material,
-                    ["Plant"] = sourcePlant,
-                    ["StorageLocation"] = sourceStorage,
-                    ["GoodsMovementType"] = decided.GoodsMovementType,
-                    ["QuantityInEntryUnit"] = FormatQuantity(line.Quantity),
-                    ["EntryUnit"] = line.EntryUnit,
-                    ["IssuingOrReceivingPlant"] = destinationPlant,
-                    ["IssuingOrReceivingStorageLoc"] = destinationStorage
-                }).ToList();
+                    PostingDate = postingDate,
+                    DocumentDate = postingDate,
+                    GoodsMovementCode = decided.GoodsMovementCode,
+                    to_MaterialDocumentItem = ready.Select(line => new
+                    {
+                        Material = line.Material,
+                        Plant = sourcePlant,
+                        StorageLocation = sourceStorage,
+                        GoodsMovementType = decided.GoodsMovementType,
+                        QuantityInEntryUnit = FormatQuantity(line.Quantity),
+                        EntryUnit = line.EntryUnit,
+                        IssuingOrReceivingPlant = destinationPlant,
+                        IssuingOrReceivingStorageLoc = destinationStorage
+                    }).ToList()
+                });
             }
             else
             {
-                items = ready.Select(line => new Dictionary<string, object?>
+                body = JsonSerializer.Serialize(new
                 {
-                    ["Material"] = line.Material,
-                    ["Plant"] = sourcePlant,
-                    ["StorageLocation"] = sourceStorage,
-                    ["GoodsMovementType"] = decided.GoodsMovementType,
-                    ["QuantityInEntryUnit"] = FormatQuantity(line.Quantity),
-                    ["EntryUnit"] = line.EntryUnit,
-                    ["IssuingOrReceivingStorageLoc"] = destinationStorage
-                }).ToList();
+                    PostingDate = postingDate,
+                    DocumentDate = postingDate,
+                    GoodsMovementCode = decided.GoodsMovementCode,
+                    to_MaterialDocumentItem = ready.Select(line => new
+                    {
+                        Material = line.Material,
+                        Plant = sourcePlant,
+                        StorageLocation = sourceStorage,
+                        GoodsMovementType = decided.GoodsMovementType,
+                        QuantityInEntryUnit = FormatQuantity(line.Quantity),
+                        EntryUnit = line.EntryUnit,
+                        IssuingOrReceivingStorageLoc = destinationStorage
+                    }).ToList()
+                });
             }
 
-            Dictionary<string, object?> header = new Dictionary<string, object?>
-            {
-                ["PostingDate"] = postingDate,
-                ["DocumentDate"] = postingDate,
-                ["GoodsMovementCode"] = decided.GoodsMovementCode,
-                ["MaterialDocumentHeaderText"] = headerText,
-                ["to_MaterialDocumentItem"] = new Dictionary<string, object?> { ["results"] = items }
-            };
-            if (reference != null)
-            {
-                header["ReferenceDocument"] = reference;
-            }
-
-            body = JsonSerializer.Serialize(header);
             return null;
         }
 
@@ -662,7 +628,7 @@ namespace Buyer.Application.Features.Shared
 
             if (totals.Count == 0)
             {
-                return MATERIAL_NOT_VALID;
+                return null;
             }
 
             string sapPostingDate = FormatDate(postingDate ?? documentDate);
@@ -882,7 +848,7 @@ namespace Buyer.Application.Features.Shared
 
         /// <summary>
         /// Integration Setup process_type fallbacks when the display name drifted
-        /// (311/312, 301/302, goods issue, positive adjustment, waste).
+        /// (311/312, 301/302, goods issue, positive adjustment).
         /// </summary>
         public static string? ProcessTypeFor(Rule rule)
         {
