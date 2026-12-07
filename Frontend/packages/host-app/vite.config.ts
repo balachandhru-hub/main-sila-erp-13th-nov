@@ -18,6 +18,10 @@ const rootNodeModules = path.resolve(__dirname, '../../node_modules');
 const localBuyerApi = (env) =>
   (env.VITE_LOCAL_BUYER_API || 'http://127.0.0.1:8004').replace(/\/$/, '');
 
+/** Local Cursor Identity.API when VITE_LOCAL_IDENTITY_API is set (see .env.local). */
+const localIdentityApi = (env) =>
+  (env.VITE_LOCAL_IDENTITY_API || '').replace(/\/$/, '');
+
 const cloudApi = (env) => env.VITE_DEV_API_PROXY || 'https://sila-api.chervicaon.com';
 
 const proxyTo = (target) => ({
@@ -40,6 +44,7 @@ const proxyTo = (target) => ({
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const buyerApi = localBuyerApi(env);
+  const identityApi = localIdentityApi(env);
   const otherApi = cloudApi(env);
 
   return {
