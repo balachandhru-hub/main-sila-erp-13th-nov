@@ -113,8 +113,29 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             detail.IntegrationName = posting.IntegrationSystem;
             detail.MovementType = posting.MovementType;
             detail.ErpPostingId = posting.Id;
-            detail.TechnicalDetail = SilaErpPayload.Sanitise(posting.ErpRequestPayload);
-            detail.ErpMessage = SilaErpPayload.Sanitise(posting.ErpResponsePayload);
+            if (posting.ReferenceType == Common.SILA_REF_POS_SALE)
+            {
+                PosSalesTransaction? sale = await _repository.PosSalesTransaction
+                    .FindFirstByConditionAsync(x => x.Id == posting.ReferenceId && x.BuyerId == buyerId);
+                detail.TechnicalDetail = sale == null
+                    ? SilaPosErpPayload.ReadCapturedRequest(posting)
+                    : await SilaPosErpPayload.EnsureRequestAsync(_repository, buyerId, sale, posting, cancellationToken);
+                detail.MovementType = string.IsNullOrWhiteSpace(posting.MovementType) || posting.MovementType == SilaInventorySap.TYPE_Z02
+                    ? SilaInventorySap.TYPE_Z01
+                    : posting.MovementType;
+                detail.IntegrationName = string.IsNullOrWhiteSpace(posting.IntegrationSystem)
+                    ? SilaStockCountSap.API_CONFIG_NAME
+                    : posting.IntegrationSystem;
+                detail.ErpMessage = SilaErpPayload.SanitiseForPersist(posting.ErpResponsePayload)
+                    ?? SilaErpPayload.HttpBodyFromError(sale?.FailureMessage ?? posting.ErrorMessage);
+            }
+            else
+            {
+                detail.TechnicalDetail = SilaErpPayload.Sanitise(posting.ErpRequestPayload);
+                detail.ErpMessage = SilaErpPayload.SanitiseForPersist(posting.ErpResponsePayload)
+                    ?? SilaErpPayload.HttpBodyFromError(posting.ErrorMessage);
+            }
+
             detail.Attempts = await AttemptsAsync(buyerId, posting.ReferenceType, posting.ReferenceId, cancellationToken);
             if (SilaInvoiceTracker.IsInvoiceFamily(posting.ReferenceType))
             {
@@ -199,7 +220,8 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             detail.Quantity = line.Quantity;
             detail.Uom = line.BaseUom;
             detail.TechnicalDetail = SilaErpPayload.Sanitise(posting?.ErpRequestPayload);
-            detail.ErpMessage = SilaErpPayload.Sanitise(posting?.ErpResponsePayload);
+            detail.ErpMessage = SilaErpPayload.Sanitise(posting?.ErpResponsePayload)
+                ?? SilaErpPayload.HttpBodyFromError(error);
             detail.Attempts = posting == null
                 ? new List<SilaTrackerAttemptDto>()
                 : await AttemptsAsync(buyerId, posting.ReferenceType, posting.ReferenceId, cancellationToken);
@@ -250,9 +272,7 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
                 return null;
             }
 
-            InventoryErpPosting? posting = sale.ErpPostingId == null
-                ? null
-                : await _repository.InventoryErpPosting.FindFirstByConditionAsync(x => x.Id == sale.ErpPostingId);
+            InventoryErpPosting? posting = await ResolvePosPostingAsync(buyerId, sale, cancellationToken);
             SilaTrackerRules.Stages? postingStages = posting == null ? null : SilaTrackerRules.OfPosting(posting.Status, posting.Attempts, posting.ErpReference);
             SilaTrackerRules.Stages stages = SilaTrackerRules.OfPos(sale.Status, sale.FailedStep, postingStages);
             SilaTrackerDetailDto detail = Base(SilaTrackerRules.SOURCE_POS, sale.Id, sale.DateCreated, sale.QuantitySold < 0 ? "POS_POSITIVE_CORRECTION" : "POS_SALE", stages);
@@ -289,10 +309,65 @@ namespace Buyer.Application.Features.Queries.GetSilaTransactionTracker
             detail.Uom = sale.Uom;
             detail.RecipeVersion = sale.RecipeVersion;
             detail.RecipeId = sale.RecipeId;
-            detail.TechnicalDetail = SilaErpPayload.Sanitise(posting?.ErpRequestPayload);
-            detail.ErpMessage = SilaErpPayload.Sanitise(posting?.ErpResponsePayload);
+            // Captured HTTP body, or rebuilt from ledger / recipe explosion — even when posting row is missing.
+            detail.TechnicalDetail = await SilaPosErpPayload.EnsureRequestAsync(
+                _repository, buyerId, sale, posting, cancellationToken);
+            detail.MovementType = posting?.MovementType == SilaInventorySap.TYPE_Z02 || string.IsNullOrWhiteSpace(posting?.MovementType)
+                ? SilaInventorySap.TYPE_Z01
+                : posting!.MovementType;
+            detail.IntegrationName = string.IsNullOrWhiteSpace(posting?.IntegrationSystem)
+                ? SilaStockCountSap.API_CONFIG_NAME
+                : posting!.IntegrationSystem;
+            detail.ErpMessage = SilaErpPayload.SanitiseForPersist(posting?.ErpResponsePayload)
+                ?? SilaErpPayload.HttpBodyFromError(sale.FailureMessage ?? posting?.ErrorMessage);
             detail.Attempts = await AttemptsAsync(buyerId, Common.SILA_REF_POS_SALE, sale.Id, cancellationToken);
             return detail;
+        }
+
+        /// <summary>
+        /// Prefer the sale's ErpPostingId; if that row has no request payload, use the latest POS posting
+        /// for the sale that does (group posts may have stored the exchange on a sibling).
+        /// </summary>
+        private async Task<InventoryErpPosting?> ResolvePosPostingAsync(
+            Guid buyerId,
+            PosSalesTransaction sale,
+            CancellationToken cancellationToken)
+        {
+            InventoryErpPosting? linked = sale.ErpPostingId == null
+                ? null
+                : await _repository.InventoryErpPosting.FindFirstByConditionAsync(x => x.Id == sale.ErpPostingId.Value && x.BuyerId == buyerId);
+            if (linked != null && !string.IsNullOrWhiteSpace(linked.ErpRequestPayload))
+            {
+                return linked;
+            }
+
+            // Prefer any posting that already has a real SAP OData body (skip NOT_CAPTURED placeholders).
+            List<InventoryErpPosting> candidates = await _repository.InventoryErpPosting
+                .FindByCondition(x => x.BuyerId == buyerId
+                    && x.ReferenceType == Common.SILA_REF_POS_SALE
+                    && x.ReferenceId == sale.Id
+                    && x.ErpRequestPayload != null && x.ErpRequestPayload != "")
+                .OrderByDescending(x => x.DateUpdated)
+                .ToListAsync(cancellationToken);
+            InventoryErpPosting? withPayload = candidates.FirstOrDefault(x => SilaPosErpPayload.IsCapturedSapBody(x.ErpRequestPayload));
+            if (withPayload != null)
+            {
+                return withPayload;
+            }
+
+            if (linked != null)
+            {
+                return linked;
+            }
+
+            // Last resort: latest posting for this sale, including inactive rows.
+            return await _repository.InventoryErpPosting
+                .FindByCondition(x => x.BuyerId == buyerId
+                    && x.ReferenceType == Common.SILA_REF_POS_SALE
+                    && x.ReferenceId == sale.Id)
+                .OrderByDescending(x => x.DateUpdated)
+                .ThenByDescending(x => x.DateCreated)
+                .FirstOrDefaultAsync(cancellationToken);
         }
 
         private async Task<SilaTrackerDetailDto?> PurchaseAsync(Guid organizationId, Guid buyerId, Guid id, CancellationToken cancellationToken)

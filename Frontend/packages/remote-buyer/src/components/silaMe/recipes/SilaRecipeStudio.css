@@ -80,6 +80,7 @@
 .rstudio-kpi--lavender { background: #f3efff; border-color: #ddd4ff; }
 .rstudio-kpi--amber { background: #fff6e8; border-color: #ffe0b5; }
 .rstudio-kpi--blue { background: #eef4ff; border-color: #d4e2ff; }
+.rstudio-kpi--rose { background: #fff5f4; border-color: #efd1cf; }
 
 .rstudio-cats {
   display: flex;
@@ -609,3 +610,5 @@
   font-size: 0.8125rem;
   font-weight: 600;
 }
+
+.rstudio-cats--sub { margin-top: 0.35rem; }

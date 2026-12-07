@@ -138,29 +138,27 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return await SilaPostingRecovery.FinalizeLocalAsync(_repository, _logger, posting, Guid.Empty, posting.ErrorMessage, cancellationToken, _configuration[Common.BASE_FOLDER_PATH], _mediator, _configuration[SilaInvoiceAttachment.PUBLIC_BASE]);
             }
 
-            if (posting.ReferenceType == Common.SILA_REF_POS_SALE
-                && (posting.MovementType == Common.SILA_MOVEMENT_CONSUMPTION
-                    || posting.MovementType == SilaInventorySap.TYPE_Z01
-                    || posting.MovementType == SilaInventorySap.TYPE_Z02))
+            // Every POS_SALE posts through FIVE_POS_UPDATE only (SALE Z01 / RETURN Z02 in one batch payload).
+            if (posting.ReferenceType == Common.SILA_REF_POS_SALE)
             {
+                posting.IntegrationSystem = SilaStockCountSap.API_CONFIG_NAME;
                 return await PostConsumptionGroupAsync(posting, cancellationToken);
+            }
+
+            // Direct goods issue uses the named Z02 inventory API (same Material Document engine as POS / adjustments).
+            if (posting.ReferenceType == Common.SILA_REF_GOODS_ISSUE
+                && (posting.MovementType == Common.SILA_MOVEMENT_GOODS_ISSUE
+                    || posting.MovementType == SilaInventorySap.TYPE_Z02
+                    || string.IsNullOrWhiteSpace(posting.MovementType)))
+            {
+                posting.MovementType = SilaInventorySap.TYPE_Z02;
+                return await PostStockEffectAsync(posting, cancellationToken);
             }
 
             // Internal transfer is posted only through FIVE S4 - Transfer Stock. It must not use the goods-movement API.
             if (posting.ReferenceType == Common.SILA_REF_ITO)
             {
                 return await PostTransferAsync(posting, cancellationToken);
-            }
-
-            if (posting.ReferenceType == Common.SILA_REF_ITO_REVERSAL)
-            {
-                return await PostTransferReversalAsync(posting, cancellationToken);
-            }
-
-            // Store→outlet goods issue posts as SAP 311/301 (same path as ITO), not generic POST_GOODS_MOVEMENT.
-            if (posting.ReferenceType == Common.SILA_REF_GOODS_ISSUE)
-            {
-                return await PostGoodsIssueAsync(posting, cancellationToken);
             }
 
             if (posting.ReferenceType == Common.SILA_REF_STOCK_COUNT || posting.ReferenceType == Common.SILA_REF_ADJUSTMENT)
@@ -388,7 +386,9 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
         /// </summary>
         private async Task<string> PostConsumptionGroupAsync(InventoryErpPosting posting, CancellationToken cancellationToken)
         {
-            List<InventoryErpPosting> related = await _repository.InventoryErpPosting
+            // FindByCondition is AsNoTracking. Sibling postings may already be tracked in this request
+            // (ProcessAsync just queued them). Prefer tracked instances so Update does not attach a clone.
+            List<InventoryErpPosting> relatedRows = await _repository.InventoryErpPosting
                 .FindByCondition(x => x.BuyerId == posting.BuyerId && x.IsActive
                     && x.ReferenceType == Common.SILA_REF_POS_SALE
                     && (x.MovementType == Common.SILA_MOVEMENT_CONSUMPTION
@@ -396,6 +396,19 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                         || x.MovementType == SilaInventorySap.TYPE_Z02)
                     && (x.Status == Common.SILA_POSTING_PENDING || x.Status == Common.SILA_POSTING_UNKNOWN || x.Status == Common.SILA_POSTING_POSTED))
                 .ToListAsync(cancellationToken);
+            List<InventoryErpPosting> related = new List<InventoryErpPosting>();
+            foreach (InventoryErpPosting row in relatedRows)
+            {
+                if (row.Id == posting.Id)
+                {
+                    related.Add(posting);
+                    continue;
+                }
+
+                InventoryErpPosting tracked = await _repository.InventoryErpPosting
+                    .FindFirstByConditionAsync(x => x.Id == row.Id);
+                related.Add(tracked ?? row);
+            }
             List<Guid> saleIds = related.Select(x => x.ReferenceId).Distinct().ToList();
             Dictionary<Guid, PosSalesTransaction> sales = saleIds.Count == 0
                 ? new Dictionary<Guid, PosSalesTransaction>()
@@ -414,13 +427,14 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             string KeyOf(InventoryErpPosting row)
             {
                 sales.TryGetValue(row.ReferenceId, out PosSalesTransaction? sale);
-                DateTime date = (sale?.BusinessDate ?? row.DateCreated).Date;
-                InventoryLocation? location = row.LocationId != null ? locations.GetValueOrDefault(row.LocationId.Value) : null;
-                BuyerProperty? property = location != null ? properties.GetValueOrDefault(location.PropertyId) : null;
-                string plant = property?.PlantCode?.Trim().ToUpperInvariant() ?? string.Empty;
-                string storage = location?.StorageLocationCode?.Trim().ToUpperInvariant() ?? string.Empty;
-                string movement = SilaInventorySap.MovementForSale(row.MovementType, sale?.QuantitySold ?? 0);
-                return $"{date:yyyy-MM-dd}|{plant}|{storage}|{movement}";
+                // One FIVE_POS_UPDATE payload per file upload / POS API pull (batch).
+                // SALE (Z01) and RETURN (Z02) share that single material document.
+                if (sale?.BatchId != null)
+                {
+                    return $"BATCH|{sale.BatchId:N}";
+                }
+
+                return $"ONE|{row.ReferenceId:N}";
             }
 
             string key = KeyOf(posting);
@@ -469,28 +483,91 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The buyer of this document no longer exists.", cancellationToken);
             }
 
-            string movement = SilaInventorySap.MovementForSale(posting.MovementType, sales.GetValueOrDefault(posting.ReferenceId)?.QuantitySold ?? 0);
-            // POS consumption is Z01 on FIVE_POS_UPDATE; Z02 is not used for POS sales here.
-            SilaInventorySap.Rule rule = movement == SilaInventorySap.TYPE_Z01
-                ? SilaInventorySap.PosConsumption
-                : SilaInventorySap.GoodsIssue;
+            PosSalesTransaction? sale = sales.GetValueOrDefault(posting.ReferenceId);
+            // FIVE_POS_UPDATE only. SALE → Z01, RETURN/VOID → Z02; both may appear in one batch payload.
+            SilaInventorySap.Rule rule = SilaInventorySap.PosConsumption;
+            foreach (InventoryErpPosting row in pending)
+            {
+                sales.TryGetValue(row.ReferenceId, out PosSalesTransaction? rowSale);
+                row.MovementType = SilaPosReversal.MovementForSale(row.MovementType, rowSale);
+                row.IntegrationSystem = SilaStockCountSap.API_CONFIG_NAME;
+                _repository.InventoryErpPosting.Update(row);
+            }
+
+            await _repository.SaveAsync();
+
             EffectPreparation prepared = await PrepareEffectAsync(
-                posting, pending.Select(x => x.ReferenceId).ToList(), headerLocation, headerProperty, rule, buyer.OrganizationId, cancellationToken);
+                posting, pending.Select(x => x.ReferenceId).ToList(), headerLocation, headerProperty, rule, buyer.OrganizationId, cancellationToken,
+                preferPosUpdateApi: true,
+                preferPosReversalApi: false,
+                useGoodsIssueNamesOnly: false,
+                posSale: sale,
+                posSalesById: sales,
+                posLocationsById: locations,
+                posPropertiesById: properties);
             string? body = prepared.Body;
             ApiIntegrationConfiguration? api = prepared.Api;
             if (prepared.Error != null || body == null || api == null)
             {
-                string message = prepared.Error ?? "The document has no lines to post.";
+                string message = prepared.Error
+                    ?? (body == null
+                        ? "Payload not generated — mapping validation failed."
+                        : "The document has no lines to post.");
                 foreach (InventoryErpPosting row in pending)
                 {
+                    sales.TryGetValue(row.ReferenceId, out PosSalesTransaction? failSale);
+                    row.MovementType = SilaPosReversal.MovementForSale(row.MovementType, failSale);
+                    row.IntegrationSystem = api?.Name ?? SilaStockCountSap.API_CONFIG_NAME;
+                    // Persist the real SAP-shaped body when built; otherwise mark not captured (never fabricate SILA metadata).
+                    SilaPosErpPayload.RememberRequest(row, body);
+                    row.ErpResponsePayload ??= SilaPosErpPayload.StoreResponse("{\"error\":" + JsonSerializer.Serialize(message) + "}");
+                    _repository.InventoryErpPosting.Update(row);
                     await FinishAsync(row, Common.SILA_POSTING_FAILED, null, message, cancellationToken);
                 }
 
                 return Common.SILA_POSTING_FAILED;
             }
 
+            if (!string.Equals(api.Name, SilaStockCountSap.API_CONFIG_NAME, StringComparison.OrdinalIgnoreCase))
+            {
+                string wrongApi = $"POS sales must use {SilaStockCountSap.API_CONFIG_NAME}. Resolved '{api.Name}' instead.";
+                foreach (InventoryErpPosting row in pending)
+                {
+                    SilaPosErpPayload.RememberRequest(row, body);
+                    row.IntegrationSystem = api.Name;
+                    row.ErpResponsePayload = SilaPosErpPayload.StoreResponse("{\"error\":" + JsonSerializer.Serialize(wrongApi) + "}");
+                    _repository.InventoryErpPosting.Update(row);
+                    await FinishAsync(row, Common.SILA_POSTING_FAILED, null, wrongApi, cancellationToken);
+                }
+
+                return Common.SILA_POSTING_FAILED;
+            }
+
             InventoryErpPosting leader = pending[0];
-            IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, api.Id, leader, body, cancellationToken);
+            // Persist the exact request BEFORE the HTTP call so a 400 never leaves the tracker blank.
+            RememberPosExchange(pending, sales, api.Name, body, null, null, posting.CompanyCode);
+            await _repository.SaveAsync();
+
+            IntegrationSendResultDto sent = await SendAsync(
+                buyer.OrganizationId,
+                api.Id,
+                leader,
+                body,
+                cancellationToken,
+                SilaInventorySap.EnsureMaterialDocumentPath(api.ResourcePath),
+                responseLimit: SilaErpPayload.MAX_PERSIST_LENGTH);
+            // Prefer the body the HTTP client reported; fall back to the body we persisted pre-send.
+            string sentBody = !string.IsNullOrWhiteSpace(sent.RequestBody) ? sent.RequestBody! : body;
+            RememberPosExchange(
+                pending,
+                sales,
+                api.Name,
+                sentBody,
+                sent.Answered ? sent.StatusCode : null,
+                sent.ResponseBody,
+                posting.CompanyCode);
+            await _repository.SaveAsync();
+
             bool succeeded = sent.Answered && sent.StatusCode >= 200 && sent.StatusCode < 300;
             string status = succeeded
                 ? Common.SILA_POSTING_POSTED
@@ -501,7 +578,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 : sent.Answered
                     ? $"The ERP returned HTTP {sent.StatusCode}.{Snippet(sent.ResponseBody)}"
                     : sent.ErrorMessage ?? "The ERP could not be reached.";
-            error = SilaErpPayload.Sanitise(error) ?? error;
+            error = SilaErpPayload.SanitiseForPersist(error) ?? error;
             if (sent.OutcomeUnknown)
             {
                 error = $"{error} POSTING_UNKNOWN. The ERP gave no clear answer. This group is not sent again until it is reconciled.";
@@ -509,16 +586,81 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
 
             foreach (InventoryErpPosting row in pending)
             {
-                row.IntegrationSystem = api.Name;
-                row.MovementType = rule.GoodsMovementType;
+                sales.TryGetValue(row.ReferenceId, out PosSalesTransaction? rowSale);
+                SilaPosErpPayload.RememberRequest(row, sentBody);
+                row.ErpResponsePayload = SilaPosErpPayload.StoreResponse(sent.ResponseBody) ?? sent.ResponseBody;
                 row.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
-                row.ErpRequestPayload = SilaErpPayload.Sanitise(body);
-                row.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
-                row.CompanyCode ??= posting.CompanyCode;
+                row.IntegrationSystem = SilaStockCountSap.API_CONFIG_NAME;
+                row.MovementType = SilaPosReversal.MovementForSale(row.MovementType, rowSale);
+                _repository.InventoryErpPosting.Update(row);
+                await _repository.SaveAsync();
                 await FinishAsync(row, status, reference, error, cancellationToken);
             }
 
             return status;
+        }
+
+        private void RememberPosExchange(
+            IEnumerable<InventoryErpPosting> rows,
+            Dictionary<Guid, PosSalesTransaction> sales,
+            string? integrationName,
+            string? requestBody,
+            int? httpStatus,
+            string? responseBody,
+            string? companyCode)
+        {
+            string? response = SilaPosErpPayload.StoreResponse(responseBody);
+            foreach (InventoryErpPosting row in rows)
+            {
+                sales.TryGetValue(row.ReferenceId, out PosSalesTransaction? sale);
+                row.IntegrationSystem = integrationName ?? SilaStockCountSap.API_CONFIG_NAME;
+                row.MovementType = SilaPosReversal.MovementForSale(row.MovementType, sale);
+                SilaPosErpPayload.RememberRequest(row, requestBody);
+                if (httpStatus != null)
+                {
+                    row.ErpHttpStatus = httpStatus;
+                }
+
+                if (response != null)
+                {
+                    row.ErpResponsePayload = response;
+                }
+
+                row.CompanyCode ??= companyCode;
+                _repository.InventoryErpPosting.Update(row);
+            }
+        }
+
+        /// <summary>Writes the last SAP exchange onto every posting in the group (tracker source of truth).</summary>
+        private void RememberExchange(
+            IEnumerable<InventoryErpPosting> rows,
+            string? integrationName,
+            string movementType,
+            string? requestBody,
+            int? httpStatus,
+            string? responseBody,
+            string? companyCode)
+        {
+            string? response = SilaPosErpPayload.StoreResponse(responseBody);
+            foreach (InventoryErpPosting row in rows)
+            {
+                row.IntegrationSystem = integrationName ?? SilaStockCountSap.API_CONFIG_NAME;
+                row.MovementType = movementType;
+                // Persist the final HTTP JSON (or NOT_CAPTURED) — never fabricate SILA sale metadata.
+                SilaPosErpPayload.RememberRequest(row, requestBody);
+                if (httpStatus != null)
+                {
+                    row.ErpHttpStatus = httpStatus;
+                }
+
+                if (response != null)
+                {
+                    row.ErpResponsePayload = response;
+                }
+
+                row.CompanyCode ??= companyCode;
+                _repository.InventoryErpPosting.Update(row);
+            }
         }
 
         /// <summary>
@@ -533,9 +675,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The buyer of this document no longer exists.", cancellationToken);
             }
 
-            bool single = posting.MovementType == SilaInventorySap.TYPE_Z01
-                || posting.MovementType == SilaInventorySap.TYPE_Z02
-                || SilaInventorySap.IsInventoryDifference(posting.MovementType);
+            bool single = posting.MovementType == SilaInventorySap.TYPE_Z01 || posting.MovementType == SilaInventorySap.TYPE_Z02;
             if (single && !string.IsNullOrWhiteSpace(posting.ErpReference))
             {
                 return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.Failure(SilaInventorySap.ALREADY_POSTED), cancellationToken);
@@ -551,19 +691,10 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             List<InventoryTransaction> transactions = await _repository.InventoryTransaction
                 .FindByCondition(x => x.BuyerId == posting.BuyerId && x.IsActive && x.ReferenceType == posting.ReferenceType && x.ReferenceId == posting.ReferenceId)
                 .ToListAsync(cancellationToken);
-            StockAdjustment? adjustment = posting.ReferenceType == Common.SILA_REF_ADJUSTMENT
-                ? await _repository.StockAdjustment.FindFirstByConditionAsync(x => x.Id == posting.ReferenceId && x.IsActive)
-                : null;
-            bool wastePosting = SilaInventorySap.IsWasteApi(posting.IntegrationSystem)
-                || (adjustment != null && SilaInventorySap.IsWasteAdjustmentType(adjustment.AdjustmentType));
             string[] movements = single
                 ? new[] { posting.MovementType }
                 : new[] { SilaInventorySap.TYPE_Z02, SilaInventorySap.TYPE_Z01 };
-            int directions = movements.Count(movement =>
-            {
-                SilaInventorySap.Rule preview = RuleForStockEffect(movement, wastePosting, transactions);
-                return transactions.Any(x => x.Direction == SilaInventorySap.DirectionForRule(preview) && x.Quantity > 0);
-            });
+            int directions = movements.Count(movement => transactions.Any(x => x.Direction == (movement == SilaInventorySap.TYPE_Z01 ? Common.SILA_DIRECTION_IN : Common.SILA_DIRECTION_OUT) && x.Quantity > 0));
             string? reference = posting.ErpReference;
             bool sentOne = false;
             foreach (string movement in movements)
@@ -573,31 +704,53 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                     continue;
                 }
 
-                SilaInventorySap.Rule rule = RuleForStockEffect(movement, wastePosting, transactions);
-                string direction = SilaInventorySap.DirectionForRule(rule);
+                string direction = movement == SilaInventorySap.TYPE_Z01 ? Common.SILA_DIRECTION_IN : Common.SILA_DIRECTION_OUT;
                 if (!transactions.Any(x => x.Direction == direction && x.Quantity > 0))
                 {
                     continue;
                 }
 
-                // 701/702 cannot use Material Document API (M7/096). Post via Physical Inventory Document → PostDifferences.
-                if (SilaInventorySap.IsInventoryDifference(movement))
-                {
-                    return await PostInventoryDifferenceAsync(
-                        posting, location, property, rule, buyer.OrganizationId, cancellationToken);
-                }
-
+                SilaInventorySap.Rule rule = movement == SilaInventorySap.TYPE_Z01 ? SilaInventorySap.PositiveAdjustment : SilaInventorySap.GoodsIssue;
                 EffectPreparation prepared = await PrepareEffectAsync(
-                    posting, new List<Guid> { posting.ReferenceId }, location, property, rule, buyer.OrganizationId, cancellationToken);
+                    posting,
+                    new List<Guid> { posting.ReferenceId },
+                    location,
+                    property,
+                    rule,
+                    buyer.OrganizationId,
+                    cancellationToken,
+                    useGoodsIssueNamesOnly: movement == SilaInventorySap.TYPE_Z02);
                 string? body = prepared.Body;
                 ApiIntegrationConfiguration? api = prepared.Api;
                 if (prepared.Error != null || body == null || api == null)
                 {
-                    return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, prepared.Error ?? "The document has no lines to post.", cancellationToken);
+                    if (body != null)
+                    {
+                        posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
+                        posting.MovementType = rule.GoodsMovementType;
+                        _repository.InventoryErpPosting.Update(posting);
+                    }
+
+                    return await FinishAsync(
+                        posting,
+                        Common.SILA_POSTING_FAILED,
+                        null,
+                        prepared.Error ?? (body == null ? "Payload not generated — mapping validation failed." : "The document has no lines to post."),
+                        cancellationToken);
                 }
 
-                IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, api.Id, posting, body, cancellationToken);
                 posting.IntegrationSystem = api.Name;
+                posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
+                _repository.InventoryErpPosting.Update(posting);
+                await _repository.SaveAsync();
+
+                IntegrationSendResultDto sent = await SendAsync(
+                    buyer.OrganizationId,
+                    api.Id,
+                    posting,
+                    body,
+                    cancellationToken,
+                    SilaInventorySap.EnsureMaterialDocumentPath(api.ResourcePath));
                 posting.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
                 posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
                 posting.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
@@ -636,80 +789,10 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
 
             if (!sentOne && string.IsNullOrWhiteSpace(reference))
             {
-                // Safety net: Z01 waste was sometimes resolved as Positive Adjustment (IN) when waste flags drifted,
-                // leaving no OUT lines. Retry once with an explicit waste/out rule when the ledger has OUT qty.
-                if (wastePosting
-                    && posting.MovementType == SilaInventorySap.TYPE_Z01
-                    && transactions.Any(x => x.Direction == Common.SILA_DIRECTION_OUT && x.Quantity > 0))
-                {
-                    EffectPreparation retry = await PrepareEffectAsync(
-                        posting, new List<Guid> { posting.ReferenceId }, location, property,
-                        SilaInventorySap.WasteIssue, buyer.OrganizationId, cancellationToken);
-                    if (retry.Error == null && retry.Body != null && retry.Api != null)
-                    {
-                        IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, retry.Api.Id, posting, retry.Body, cancellationToken);
-                        posting.IntegrationSystem = retry.Api.Name;
-                        posting.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
-                        posting.ErpRequestPayload = SilaErpPayload.Sanitise(retry.Body);
-                        posting.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
-                        bool ok = sent.Answered && sent.StatusCode >= 200 && sent.StatusCode < 300;
-                        if (ok)
-                        {
-                            string? document = SilaInventorySap.ReadMaterialDocument(sent.ResponseBody) ?? ReadReference(sent.ResponseBody);
-                            return await FinishAsync(posting, Common.SILA_POSTING_POSTED, document, null, cancellationToken);
-                        }
-
-                        string error = sent.Answered
-                            ? $"The ERP returned HTTP {sent.StatusCode}.{Snippet(sent.ResponseBody)}"
-                            : sent.ErrorMessage ?? "The ERP could not be reached.";
-                        posting.Attempts++;
-                        return await FinishAsync(
-                            posting,
-                            posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING,
-                            null,
-                            SilaErpPayload.Sanitise(error) ?? error,
-                            cancellationToken);
-                    }
-                }
-
                 return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The document has no lines to post.", cancellationToken);
             }
 
             return await FinishAsync(posting, Common.SILA_POSTING_POSTED, reference, null, cancellationToken);
-        }
-
-        /// <summary>
-        /// Picks the Material Document rule for stock-count / adjustment postings.
-        /// Waste uses FIVE_STOCK_WASTE_UPDATE (Z01 out / Z02 reverse); otherwise Z01→Goods Issue (consumption), Z02→Positive Adjustment (reversal).
-        /// </summary>
-        private static SilaInventorySap.Rule RuleForStockEffect(
-            string movement,
-            bool wastePosting,
-            List<InventoryTransaction> transactions)
-        {
-            if (SilaInventorySap.IsInventoryDifference(movement))
-            {
-                string direction = SilaInventorySap.DirectionForMovement(movement);
-                return SilaInventorySap.ForInventoryDifference(direction);
-            }
-
-            if (wastePosting)
-            {
-                // Z01 waste decreases stock; Z02 reverse increases. Prefer ledger direction when both exist.
-                bool hasOut = transactions.Any(x => x.Direction == Common.SILA_DIRECTION_OUT && x.Quantity > 0);
-                bool hasIn = transactions.Any(x => x.Direction == Common.SILA_DIRECTION_IN && x.Quantity > 0);
-                if (movement == SilaInventorySap.TYPE_Z02 || (movement == SilaInventorySap.TYPE_Z01 && hasIn && !hasOut))
-                {
-                    return SilaInventorySap.WasteReversal;
-                }
-
-                return SilaInventorySap.WasteIssue;
-            }
-
-            // Consumptions Z01 (Goods Issue); reversals Z02 (Positive Stock Adjustment).
-            return movement == SilaInventorySap.TYPE_Z02
-                ? SilaInventorySap.PositiveAdjustment
-                : SilaInventorySap.GoodsIssue;
         }
 
         /// <summary>Builds one positive-quantity material document for the rule. The error is ready to store.</summary>
@@ -720,16 +803,25 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             BuyerProperty? property,
             SilaInventorySap.Rule rule,
             Guid organizationId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool preferPosUpdateApi = false,
+            bool preferPosReversalApi = false,
+            bool useGoodsIssueNamesOnly = false,
+            PosSalesTransaction? posSale = null,
+            Dictionary<Guid, PosSalesTransaction>? posSalesById = null,
+            Dictionary<Guid, InventoryLocation>? posLocationsById = null,
+            Dictionary<Guid, BuyerProperty>? posPropertiesById = null)
         {
             string? body = null;
             ApiIntegrationConfiguration? api = null;
-            string direction = SilaInventorySap.DirectionForRule(rule);
+            bool isPosSale = posting.ReferenceType == Common.SILA_REF_POS_SALE;
+            // Direction follows ledger impact. POS batch includes SALE (OUT/Z01) and RETURN (IN/Z02) together.
+            string direction = rule.IncreasesStock ? Common.SILA_DIRECTION_IN : Common.SILA_DIRECTION_OUT;
             List<InventoryTransaction> transactions = await _repository.InventoryTransaction
                 .FindByCondition(x => x.BuyerId == posting.BuyerId && x.IsActive
                     && x.ReferenceType == posting.ReferenceType
                     && referenceIds.Contains(x.ReferenceId)
-                    && x.Direction == direction
+                    && (isPosSale || x.Direction == direction)
                     && x.Quantity > 0)
                 .ToListAsync(cancellationToken);
             if (transactions.Count == 0)
@@ -742,7 +834,16 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 .FindByCondition(x => materialIds.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, cancellationToken);
             Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(_repository, materialIds, cancellationToken);
-            bool keepEntryUnit = SilaInventorySap.IsWasteApi(rule.ApiName);
+            Dictionary<Guid, PosSalesTransaction> salesLookup = posSalesById ?? new Dictionary<Guid, PosSalesTransaction>();
+            Dictionary<Guid, InventoryLocation> locationLookup = posLocationsById ?? new Dictionary<Guid, InventoryLocation>();
+            Dictionary<Guid, BuyerProperty> propertyLookup = posPropertiesById ?? new Dictionary<Guid, BuyerProperty>();
+            if (isPosSale && salesLookup.Count == 0 && referenceIds.Count > 0)
+            {
+                salesLookup = await _repository.PosSalesTransaction
+                    .FindByCondition(x => x.BuyerId == posting.BuyerId && referenceIds.Contains(x.Id))
+                    .ToDictionaryAsync(x => x.Id, cancellationToken);
+            }
+
             List<SilaInventorySap.TransferLine> lines = new List<SilaInventorySap.TransferLine>();
             foreach (InventoryTransaction transaction in transactions)
             {
@@ -751,11 +852,39 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                     return new EffectPreparation(SilaInventorySap.Failure(SilaInventorySap.MATERIAL_MAPPING_MISSING), null, null);
                 }
 
-                if (keepEntryUnit
-                    && transaction.EnteredQuantity > 0
-                    && !string.IsNullOrWhiteSpace(transaction.EnteredUom))
+                if (isPosSale)
                 {
-                    lines.Add(new SilaInventorySap.TransferLine(material, transaction.EnteredQuantity, transaction.EnteredUom));
+                    salesLookup.TryGetValue(transaction.ReferenceId, out PosSalesTransaction? lineSale);
+                    string movement = SilaPosReversal.MovementForSale(null, lineSale);
+                    InventoryLocation? lineLocation = locationLookup.GetValueOrDefault(transaction.LocationId);
+                    if (lineLocation == null && lineSale?.OutletLocationId != null)
+                    {
+                        lineLocation = locationLookup.GetValueOrDefault(lineSale.OutletLocationId.Value)
+                            ?? await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == lineSale.OutletLocationId.Value);
+                    }
+
+                    BuyerProperty? lineProperty = lineLocation == null
+                        ? null
+                        : propertyLookup.GetValueOrDefault(lineLocation.PropertyId)
+                            ?? await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == lineLocation.PropertyId);
+                    string? linePlant = string.IsNullOrWhiteSpace(lineProperty?.PlantCode) ? null : lineProperty!.PlantCode.Trim();
+                    string? lineStorage = !string.IsNullOrWhiteSpace(lineLocation?.StorageLocationCode)
+                        ? lineLocation!.StorageLocationCode!.Trim()
+                        : lineLocation?.LocationCode?.Trim();
+                    string? lineCostCenter = string.IsNullOrWhiteSpace(lineLocation?.CostCenter) ? null : lineLocation!.CostCenter!.Trim();
+
+                    // POS: recipe Entered* (ML) only — never material-base EA.
+                    if (transaction.EnteredQuantity > 0 && !string.IsNullOrWhiteSpace(transaction.EnteredUom))
+                    {
+                        lines.Add(new SilaInventorySap.TransferLine(
+                            material,
+                            transaction.EnteredQuantity,
+                            transaction.EnteredUom,
+                            Plant: linePlant,
+                            StorageLocation: lineStorage,
+                            CostCenter: lineCostCenter,
+                            GoodsMovementType: movement));
+                    }
                 }
                 else
                 {
@@ -763,299 +892,213 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 }
             }
 
-            string? costCenter = null;
-            string? glAccount = location?.GlAccount;
-            if (rule.GoodsMovementType == SilaInventorySap.TYPE_Z01 || rule.GoodsMovementType == SilaInventorySap.TYPE_Z02)
+            if (isPosSale)
             {
-                costCenter = await SilaGoodsIssueCostCenterRules.ResolveAsync(
-                    _repository,
-                    posting.BuyerId,
-                    property?.Id,
-                    property?.PlantCode,
-                    location?.StorageLocationCode,
-                    location?.CostCenter,
-                    cancellationToken);
-                if (string.IsNullOrWhiteSpace(costCenter))
+                lines = SilaInventorySap.PreferRecipeEntryUnits(lines);
+                // Per-sale: rebuild recipe ML when ledger only has base EA for that sale.
+                foreach (Guid saleId in referenceIds)
                 {
-                    return new EffectPreparation(
-                        SilaInventorySap.CostCenterMissingMessage(property?.PlantCode, location?.StorageLocationCode),
-                        null,
-                        null);
+                    if (!salesLookup.TryGetValue(saleId, out PosSalesTransaction? rebuildSale))
+                    {
+                        continue;
+                    }
+
+                    bool saleHasEntry = lines.Any(x =>
+                        string.Equals(x.GoodsMovementType, SilaPosReversal.MovementForSale(null, rebuildSale), StringComparison.OrdinalIgnoreCase)
+                        && SilaInventorySap.EntryUnitOf(x.QuantityUom) != null
+                        && !string.Equals(
+                            SilaInventorySap.EntryUnitOf(x.QuantityUom),
+                            SilaInventorySap.EntryUnitOf(x.Material.BaseUnitOfMeasure),
+                            StringComparison.OrdinalIgnoreCase));
+                    bool saleHasAny = transactions.Any(x => x.ReferenceId == saleId);
+                    if (saleHasEntry || !saleHasAny)
+                    {
+                        continue;
+                    }
+
+                    (List<SilaInventorySap.TransferLine> exploded, _) =
+                        await SilaPosProcessing.ExplodeTransferLinesAsync(_repository, posting.BuyerId, rebuildSale, cancellationToken);
+                    if (exploded.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    InventoryLocation? saleLoc = rebuildSale.OutletLocationId != null
+                        ? locationLookup.GetValueOrDefault(rebuildSale.OutletLocationId.Value)
+                            ?? await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == rebuildSale.OutletLocationId.Value)
+                        : null;
+                    BuyerProperty? saleProp = saleLoc == null
+                        ? null
+                        : propertyLookup.GetValueOrDefault(saleLoc.PropertyId)
+                            ?? await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == saleLoc.PropertyId);
+                    string movement = SilaPosReversal.MovementForSale(null, rebuildSale);
+                    string? plantCode = string.IsNullOrWhiteSpace(saleProp?.PlantCode) ? null : saleProp!.PlantCode.Trim();
+                    string? storageCode = !string.IsNullOrWhiteSpace(saleLoc?.StorageLocationCode)
+                        ? saleLoc!.StorageLocationCode!.Trim()
+                        : saleLoc?.LocationCode?.Trim();
+                    string? cc = string.IsNullOrWhiteSpace(saleLoc?.CostCenter) ? null : saleLoc!.CostCenter!.Trim();
+                    foreach (SilaInventorySap.TransferLine explodedLine in SilaInventorySap.PreferRecipeEntryUnits(exploded))
+                    {
+                        lines.Add(explodedLine with
+                        {
+                            Plant = plantCode,
+                            StorageLocation = storageCode,
+                            CostCenter = cc,
+                            GoodsMovementType = movement
+                        });
+                    }
+                }
+
+                lines = SilaInventorySap.PreferRecipeEntryUnits(lines);
+            }
+
+            DateTime businessDate = isPosSale && salesLookup.Count > 0
+                ? salesLookup.Values.Min(x => x.BusinessDate == default ? DateTime.UtcNow.Date : x.BusinessDate.Date)
+                : posSale?.BusinessDate
+                    ?? transactions.Max(x => x.BusinessDate);
+            DateTime? posPostingDate = isPosSale ? DateTime.UtcNow.Date : null;
+            string? plant = string.IsNullOrWhiteSpace(property?.PlantCode) ? null : property!.PlantCode.Trim();
+            string? storage = !string.IsNullOrWhiteSpace(location?.StorageLocationCode)
+                ? location!.StorageLocationCode!.Trim()
+                : location?.LocationCode?.Trim();
+            string? costCenter = string.IsNullOrWhiteSpace(location?.CostCenter) ? null : location!.CostCenter!.Trim();
+
+            string? batchHint = posting.ReferenceNumber;
+            if (isPosSale && posSale?.BatchId != null)
+            {
+                PosSalesBatch? batch = await _repository.PosSalesBatch
+                    .FindFirstByConditionAsync(x => x.Id == posSale.BatchId.Value && x.BuyerId == posting.BuyerId);
+                if (!string.IsNullOrWhiteSpace(batch?.BatchNumber))
+                {
+                    batchHint = batch!.BatchNumber;
                 }
             }
 
-            DateTime businessDate = transactions.Max(x => x.BusinessDate);
-            string? headerText = string.IsNullOrWhiteSpace(posting.ReferenceNumber)
-                ? null
-                : posting.ReferenceNumber.Trim();
-            if (SilaInventorySap.IsWasteApi(rule.ApiName))
+            string? headerText = isPosSale
+                ? SilaInventorySap.BuildPosHeaderText(batchHint)
+                : posting.ReferenceNumber;
+            string? referenceDocument = isPosSale
+                ? SilaInventorySap.BuildPosReferenceDocument(
+                    storage ?? location?.LocationCode ?? "POS",
+                    batchHint ?? posSale?.SourceTransactionId ?? posting.ReferenceNumber)
+                : posting.ReferenceNumber;
+
+            if (isPosSale)
             {
-                headerText = rule.IncreasesStock ? "WASTE REVERSAL" : "WASTAGE";
+                _ = SilaInventorySap.TryBuildEffect(
+                    businessDate,
+                    string.IsNullOrWhiteSpace(plant) ? "UNMAPPED" : plant,
+                    string.IsNullOrWhiteSpace(storage) ? "UNMAPPED" : storage,
+                    rule,
+                    lines,
+                    conversions,
+                    out body,
+                    headerText: headerText,
+                    costCenter: string.IsNullOrWhiteSpace(costCenter) ? "UNMAPPED" : costCenter,
+                    referenceDocument: referenceDocument,
+                    glAccount: location?.GlAccount,
+                    postingDate: posPostingDate,
+                    keepEntryUnit: true,
+                    allowMissingConversion: true);
+            }
+
+            if (isPosSale && lines.Any(x => string.IsNullOrWhiteSpace(x.CostCenter)) && string.IsNullOrWhiteSpace(costCenter))
+            {
+                SilaInventorySap.TransferLine missing = lines.First(x => string.IsNullOrWhiteSpace(x.CostCenter));
+                return new EffectPreparation(
+                    SilaInventorySap.CostCenterMissingMessage(missing.Plant ?? plant, missing.StorageLocation ?? storage),
+                    body,
+                    null);
+            }
+
+            if (isPosSale && lines.Any(x => string.IsNullOrWhiteSpace(x.Plant) || string.IsNullOrWhiteSpace(x.StorageLocation)))
+            {
+                return new EffectPreparation(
+                    "Plant or storage location is not mapped for a POS outlet in this upload. Maintain plant and storage location in Storage Location Setup.",
+                    body,
+                    null);
             }
 
             string? problem = SilaInventorySap.TryBuildEffect(
                 businessDate,
-                property?.PlantCode,
-                location?.StorageLocationCode,
+                plant,
+                storage,
                 rule,
                 lines,
                 conversions,
-                out body,
+                out string? sendBody,
                 headerText: headerText,
                 costCenter: costCenter,
-                referenceDocument: posting.ReferenceNumber,
-                glAccount: glAccount,
-                keepEntryUnit: keepEntryUnit,
-                allowMissingConversion: keepEntryUnit);
+                referenceDocument: referenceDocument,
+                glAccount: location?.GlAccount,
+                postingDate: posPostingDate,
+                keepEntryUnit: isPosSale);
             if (problem != null)
             {
-                return new EffectPreparation(
-                    problem == SilaInventorySap.COST_CENTER_MISSING
-                        ? SilaInventorySap.CostCenterMissingMessage(property?.PlantCode, location?.StorageLocationCode)
-                        : SilaInventorySap.Failure(problem),
-                    null,
-                    null);
+                string message = problem == SilaInventorySap.COST_CENTER_MISSING
+                    ? SilaInventorySap.CostCenterMissingMessage(plant, storage)
+                    : problem == SilaInventorySap.INVENTORY_LOCATION_MAPPING_MISSING
+                        ? $"Plant or storage location is not mapped for the POS outlet. Maintain plant and storage location for outlet {location?.LocationCode ?? "(unknown)"} in Storage Location Setup."
+                        : SilaInventorySap.Failure(problem);
+                // Keep the lenient tracker body when the strict send body could not be built.
+                return new EffectPreparation(message, body ?? sendBody, null);
             }
 
+            body = sendBody ?? body;
             if (body == null)
             {
                 return new EffectPreparation("The document has no lines to post.", null, null);
             }
 
-            api = await SilaInventorySap.ResolveForRuleAsync(
-                _repository, organizationId, rule, posting.CompanyCode, cancellationToken);
+            // POS sales: FIVE_POS_UPDATE only. Never resolve S4 - Goods Issue for POS_SALE.
+            bool forcePosUpdate = isPosSale
+                || preferPosUpdateApi
+                || rule.ApiName == SilaStockCountSap.API_CONFIG_NAME;
+            string[] apiNames = forcePosUpdate
+                ? SilaInventorySap.PosUpdateApiNames
+                : useGoodsIssueNamesOnly
+                    || rule.ApiName == SilaInventorySap.API_GOODS_ISSUE
+                    || (rule.GoodsMovementType == SilaInventorySap.TYPE_Z02 && !isPosSale)
+                    ? SilaInventorySap.GoodsIssueApiNames
+                    : preferPosReversalApi
+                        ? new[] { "POS_CONSUMPTION_REVERSAL", rule.ApiName }
+                        : new[] { rule.ApiName };
+
+            (ApiIntegrationConfiguration? active, ApiIntegrationConfiguration? inactive) = forcePosUpdate
+                ? await SilaInventorySap.ResolvePosUpdateApiAsync(
+                    _repository, organizationId, posting.CompanyCode, cancellationToken)
+                : await SilaInventorySap.ResolveWithInactiveAsync(
+                    _repository, organizationId, apiNames, posting.CompanyCode, cancellationToken);
+            api = active;
             if (api == null)
             {
-                return new EffectPreparation(SilaInventorySap.MissingApiForRule(rule), null, null);
+                string missingName = forcePosUpdate
+                    ? SilaStockCountSap.API_CONFIG_NAME
+                    : useGoodsIssueNamesOnly || rule.GoodsMovementType == SilaInventorySap.TYPE_Z02
+                        ? SilaInventorySap.API_GOODS_ISSUE
+                        : apiNames[0];
+                if (inactive != null)
+                {
+                    return new EffectPreparation(SilaInventorySap.InactiveApi(inactive.Name), body, null);
+                }
+
+                return new EffectPreparation(SilaInventorySap.MissingApi(missingName), body, null);
+            }
+
+            if (forcePosUpdate
+                && !string.Equals(api.Name, SilaStockCountSap.API_CONFIG_NAME, StringComparison.OrdinalIgnoreCase))
+            {
+                return new EffectPreparation(
+                    SilaInventorySap.MissingApi(SilaStockCountSap.API_CONFIG_NAME)
+                    + $" Resolved '{api.Name}' is not allowed for POS sales.",
+                    body,
+                    null);
             }
 
             return new EffectPreparation(null, body, api);
         }
 
         private readonly record struct EffectPreparation(string? Error, string? Body, ApiIntegrationConfiguration? Api);
-
-        /// <summary>
-        /// Live stock-count 701/702: create a Physical Inventory Document with the physical qty, then PostDifferences.
-        /// Reuses S4 - Positive Stock Adjustment credentials with a path override onto API_PHYSICAL_INVENTORY_DOC_SRV.
-        /// </summary>
-        private async Task<string> PostInventoryDifferenceAsync(
-            InventoryErpPosting posting,
-            InventoryLocation? location,
-            BuyerProperty? property,
-            SilaInventorySap.Rule rule,
-            Guid organizationId,
-            CancellationToken cancellationToken)
-        {
-            if (location == null || property == null || string.IsNullOrWhiteSpace(property.PlantCode) || string.IsNullOrWhiteSpace(location.StorageLocationCode))
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.Failure(SilaInventorySap.INVENTORY_LOCATION_MAPPING_MISSING), cancellationToken);
-            }
-
-            StockAdjustmentItem? item = await _repository.StockAdjustmentItem
-                .FindByCondition(x => x.StockAdjustmentId == posting.ReferenceId && x.IsActive)
-                .OrderBy(x => x.MaterialCode)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (item == null || item.BaseQuantity < 0)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The stock count has no physical quantity to post.", cancellationToken);
-            }
-
-            ItemBuyerMaster? material = await _repository.ItemBuyerMaster
-                .FindFirstByConditionAsync(x => x.Id == item.MaterialId && x.IsActive);
-            if (material == null || string.IsNullOrWhiteSpace(material.MaterialCode))
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.Failure(SilaInventorySap.MATERIAL_MAPPING_MISSING), cancellationToken);
-            }
-
-            string sapMaterial = SilaInventorySap.FormatSapMaterial(material.MaterialCode);
-            string sapUnit = (string.IsNullOrWhiteSpace(item.Uom) ? UomConverter.BaseUomOf(material) : item.Uom).Trim().ToUpperInvariant();
-            decimal physicalQty = item.BaseQuantity;
-
-            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveForRuleAsync(
-                _repository, organizationId, rule, posting.CompanyCode, cancellationToken);
-            if (api == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.MissingApiForRule(rule), cancellationToken);
-            }
-
-            DateTime businessDate = DateTime.UtcNow.Date;
-            InventoryTransaction? txn = await _repository.InventoryTransaction
-                .FindByCondition(x => x.BuyerId == posting.BuyerId && x.IsActive
-                    && x.ReferenceType == posting.ReferenceType && x.ReferenceId == posting.ReferenceId)
-                .OrderByDescending(x => x.BusinessDate)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (txn != null)
-            {
-                businessDate = txn.BusinessDate.Date;
-            }
-
-            string createBody = SilaInventoryDifferenceSap.BuildCreateBody(
-                property.PlantCode!,
-                location.StorageLocationCode!,
-                sapMaterial,
-                posting.ReferenceNumber ?? "SILA STOCK COUNT",
-                businessDate);
-
-            posting.IntegrationSystem = $"{api.Name} / {SilaInventoryDifferenceSap.SERVICE}";
-            posting.MovementType = rule.GoodsMovementType;
-            posting.ErpRequestPayload = SilaErpPayload.Sanitise(createBody);
-
-            IntegrationSendResultDto created = await SendAsync(
-                organizationId, api.Id, posting, createBody, cancellationToken,
-                SilaInventoryDifferenceSap.HeaderPath());
-            posting.ErpHttpStatus = created.Answered ? created.StatusCode : null;
-            posting.ErpResponsePayload = SilaErpPayload.Sanitise(created.ResponseBody);
-            bool createOk = created.Answered && (
-                (created.StatusCode >= 200 && created.StatusCode < 300)
-                || SilaInventoryDifferenceSap.CreatedDespiteHttpError(created.ResponseBody));
-            if (!createOk || !SilaInventoryDifferenceSap.TryReadDocument(created.ResponseBody, out string fiscalYear, out string piDocument, out string piItem))
-            {
-                string error = created.Answered
-                    ? $"Physical inventory create returned HTTP {created.StatusCode}.{Snippet(created.ResponseBody)}"
-                    : created.ErrorMessage ?? "Physical inventory create could not reach the ERP.";
-                error = SilaErpPayload.Sanitise(error) ?? error;
-                // Only UNKNOWN when a PI document number appears (may already exist). Plain 5xx with no doc → FAILED/retry.
-                if (created.OutcomeUnknown && SilaInventoryDifferenceSap.CreatedDespiteHttpError(created.ResponseBody))
-                {
-                    return await FinishAsync(posting, Common.SILA_POSTING_UNKNOWN, null,
-                        $"{error} POSTING_UNKNOWN. A physical inventory document may already exist. Reconcile before retry.", cancellationToken);
-                }
-
-                posting.Attempts++;
-                string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-                return await FinishAsync(posting, status, null, error, cancellationToken);
-            }
-
-            IntegrationSendResultDto? itemCreated = null;
-            string? itemBody = null;
-            bool reusedActive = SilaInventoryDifferenceSap.TryReadActiveDocument(created.ResponseBody, out _, out _, out _);
-            bool hasItemInCreate = created.ResponseBody != null
-                && created.ResponseBody.Contains("\"PhysicalInventoryDocumentItem\"", StringComparison.Ordinal);
-            // Deep-insert sometimes returns an empty item collection — add the material explicitly (skip when reusing M7/495).
-            if (!reusedActive && !hasItemInCreate)
-            {
-                itemBody = SilaInventoryDifferenceSap.BuildItemBody(fiscalYear, piDocument, sapMaterial);
-                itemCreated = await SendAsync(
-                    organizationId, api.Id, posting, itemBody, cancellationToken,
-                    SilaInventoryDifferenceSap.ItemSetPath());
-                posting.ErpHttpStatus = itemCreated.Answered ? itemCreated.StatusCode : null;
-                bool itemOk = itemCreated.Answered && itemCreated.StatusCode >= 200 && itemCreated.StatusCode < 300;
-                if (!itemOk)
-                {
-                    string error = itemCreated.Answered
-                        ? $"Physical inventory item create returned HTTP {itemCreated.StatusCode}.{Snippet(itemCreated.ResponseBody)}"
-                        : itemCreated.ErrorMessage ?? "Physical inventory item create could not reach the ERP.";
-                    error = SilaErpPayload.Sanitise(error) ?? error;
-                    posting.ErpResponsePayload = SilaErpPayload.Sanitise(
-                        $"create:{created.ResponseBody}\nitem:{itemCreated.ResponseBody}");
-                    posting.ErpRequestPayload = SilaErpPayload.Sanitise($"{createBody}\n--- Item ---\n{itemBody}");
-                    posting.Attempts++;
-                    string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-                    return await FinishAsync(posting, status, piDocument, error, cancellationToken);
-                }
-
-                if (SilaInventoryDifferenceSap.TryReadDocument(itemCreated.ResponseBody, out _, out _, out string readItem)
-                    && !string.IsNullOrWhiteSpace(readItem))
-                {
-                    piItem = readItem;
-                }
-                else
-                {
-                    piItem = "1";
-                }
-            }
-
-            string countBody = SilaInventoryDifferenceSap.BuildCountPatchBody(sapMaterial, physicalQty, sapUnit, businessDate);
-            string itemPath = SilaInventoryDifferenceSap.ItemPath(fiscalYear, piDocument, piItem);
-            string? etag = itemCreated?.ETag ?? created.ETag;
-            if (string.IsNullOrWhiteSpace(etag))
-            {
-                IntegrationSendResultDto loaded = await SendAsync(
-                    organizationId, api.Id, posting, string.Empty, cancellationToken,
-                    itemPath, "GET");
-                if (loaded.Answered && loaded.StatusCode >= 200 && loaded.StatusCode < 300)
-                {
-                    etag = loaded.ETag;
-                }
-            }
-
-            Dictionary<string, string> patchHeaders = new Dictionary<string, string>
-            {
-                ["If-Match"] = string.IsNullOrWhiteSpace(etag) ? "*" : etag!
-            };
-            IntegrationSendResultDto counted = await SendAsync(
-                organizationId, api.Id, posting, countBody, cancellationToken,
-                itemPath, "PATCH", patchHeaders);
-            posting.ErpHttpStatus = counted.Answered ? counted.StatusCode : null;
-            bool countOk = counted.Answered && (
-                (counted.StatusCode >= 200 && counted.StatusCode < 300)
-                || SilaInventoryDifferenceSap.CountAlreadyEntered(counted.ResponseBody));
-            if (!countOk)
-            {
-                string error = counted.Answered
-                    ? $"Physical inventory count PATCH returned HTTP {counted.StatusCode}.{Snippet(counted.ResponseBody)}"
-                    : counted.ErrorMessage ?? "Physical inventory count could not reach the ERP.";
-                error = SilaErpPayload.Sanitise(error) ?? error;
-                posting.ErpResponsePayload = SilaErpPayload.Sanitise(
-                    $"create:{created.ResponseBody}\nitem:{itemCreated?.ResponseBody}\ncount:{counted.ResponseBody}");
-                posting.ErpRequestPayload = SilaErpPayload.Sanitise(
-                    itemBody == null
-                        ? $"{createBody}\n--- Count PATCH ---\n{countBody}"
-                        : $"{createBody}\n--- Item ---\n{itemBody}\n--- Count PATCH ---\n{countBody}");
-                posting.Attempts++;
-                string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-                return await FinishAsync(posting, status, piDocument, error, cancellationToken);
-            }
-
-            // Refresh ETag after count (required If-Match for PostDifferencesOnItem).
-            string? postEtag = counted.ETag ?? etag;
-            if (string.IsNullOrWhiteSpace(postEtag) || SilaInventoryDifferenceSap.CountAlreadyEntered(counted.ResponseBody))
-            {
-                IntegrationSendResultDto refreshed = await SendAsync(
-                    organizationId, api.Id, posting, string.Empty, cancellationToken,
-                    itemPath, "GET");
-                if (refreshed.Answered && refreshed.StatusCode >= 200 && refreshed.StatusCode < 300
-                    && !string.IsNullOrWhiteSpace(refreshed.ETag))
-                {
-                    postEtag = refreshed.ETag;
-                }
-            }
-
-            string postPath = SilaInventoryDifferenceSap.PostDifferencesPath(fiscalYear, piDocument, piItem, sapMaterial, businessDate);
-            string combinedRequest = itemBody == null
-                ? $"{createBody}\n--- Count PATCH ---\n{countBody}\n--- PostDifferences ---\n{postPath}"
-                : $"{createBody}\n--- Item ---\n{itemBody}\n--- Count PATCH ---\n{countBody}\n--- PostDifferences ---\n{postPath}";
-            posting.ErpRequestPayload = SilaErpPayload.Sanitise(combinedRequest);
-
-            Dictionary<string, string> postHeaders = new Dictionary<string, string>
-            {
-                ["If-Match"] = string.IsNullOrWhiteSpace(postEtag) ? "*" : postEtag!
-            };
-
-            IntegrationSendResultDto posted = await SendAsync(
-                organizationId, api.Id, posting, string.Empty, cancellationToken, postPath, null, postHeaders);
-            posting.ErpHttpStatus = posted.Answered ? posted.StatusCode : null;
-            posting.ErpResponsePayload = SilaErpPayload.Sanitise(
-                $"create:{created.ResponseBody}\nitem:{itemCreated?.ResponseBody}\ncount:{counted.ResponseBody}\npostDifferences:{posted.ResponseBody}");
-            bool postOk = posted.Answered && posted.StatusCode >= 200 && posted.StatusCode < 300;
-            if (!postOk)
-            {
-                string error = posted.Answered
-                    ? $"Physical inventory PostDifferences returned HTTP {posted.StatusCode}.{Snippet(posted.ResponseBody)}"
-                    : posted.ErrorMessage ?? "Physical inventory PostDifferences could not reach the ERP.";
-                error = SilaErpPayload.Sanitise(error) ?? error;
-                posting.Attempts++;
-                string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-                return await FinishAsync(posting, status, piDocument, error, cancellationToken);
-            }
-
-            string? materialDocument = SilaInventoryDifferenceSap.ReadMaterialDocument(posted.ResponseBody)
-                ?? SilaInventoryDifferenceSap.ReadMaterialDocument(counted.ResponseBody)
-                ?? SilaInventoryDifferenceSap.ReadMaterialDocument(itemCreated?.ResponseBody)
-                ?? $"{piDocument}/{fiscalYear}";
-            posting.ErpReference = materialDocument;
-            return await FinishAsync(posting, Common.SILA_POSTING_POSTED, materialDocument, null, cancellationToken);
-        }
 
         private async Task<IntegrationSendResultDto> SendAsync(
             Guid organizationId,
@@ -1064,8 +1107,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             string body,
             CancellationToken cancellationToken,
             string? resourcePathOverride = null,
-            string? httpMethodOverride = null,
-            Dictionary<string, string>? extraHeaders = null)
+            int responseLimit = 0)
         {
             Dictionary<string, string> headers = new Dictionary<string, string>
             {
@@ -1073,14 +1115,6 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 [Common.IDEMPOTENCY_HEADER] = posting.Id.ToString(),
                 ["X-Correlation-Id"] = posting.Id.ToString()
             };
-            if (extraHeaders != null)
-            {
-                foreach (KeyValuePair<string, string> header in extraHeaders)
-                {
-                    headers[header.Key] = header.Value;
-                }
-            }
-
             try
             {
                 return await _mediator.Send(new SendIntegrationRequestCommand
@@ -1090,8 +1124,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                     Body = body,
                     Headers = headers,
                     ResourcePathOverride = resourcePathOverride,
-                    HttpMethodOverride = httpMethodOverride,
-                    ResponseLimit = 8000
+                    ResponseLimit = responseLimit > 0 ? responseLimit : 4000
                 }, cancellationToken);
             }
             catch (BaseCustomException exception)
@@ -1102,6 +1135,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 {
                     Answered = false,
                     StatusCode = exception.Code,
+                    RequestBody = body,
                     ErrorCode = "INTEGRATION_REFUSED",
                     ErrorMessage = "The API is not active. Activate it under Integrations."
                 };
@@ -1112,6 +1146,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return new IntegrationSendResultDto
                 {
                     Answered = false,
+                    RequestBody = body,
                     ErrorCode = "INTEGRATION_SEND_FAILED",
                     ErrorMessage = "The posting could not be sent. " + SilaLogText.Short(exception.Message)
                 };
@@ -1135,9 +1170,28 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             }
 
             posting.Status = status;
-            if (posting.ReferenceType == Common.SILA_REF_POS_SALE && status == Common.SILA_POSTING_FAILED)
+            if (posting.ReferenceType == Common.SILA_REF_POS_SALE)
             {
-                await UpdatePosSalesAsync(posting, false, cancellationToken);
+                // Do not fabricate a request. Mark explicitly when the HTTP body was never captured.
+                if (!SilaPosErpPayload.IsCapturedSapBody(posting.ErpRequestPayload))
+                {
+                    SilaPosErpPayload.RememberRequest(posting, posting.ErpRequestPayload);
+                }
+
+                // Preserve SALE Z01 / RETURN Z02 already set on the posting.
+                if (posting.MovementType is not (SilaInventorySap.TYPE_Z01 or SilaInventorySap.TYPE_Z02))
+                {
+                    PosSalesTransaction? finishSale = await _repository.PosSalesTransaction
+                        .FindFirstByConditionAsync(x => x.Id == posting.ReferenceId && x.BuyerId == posting.BuyerId);
+                    posting.MovementType = SilaPosReversal.MovementForSale(posting.MovementType, finishSale);
+                }
+
+                posting.IntegrationSystem ??= SilaStockCountSap.API_CONFIG_NAME;
+
+                if (status == Common.SILA_POSTING_FAILED)
+                {
+                    await UpdatePosSalesAsync(posting, false, cancellationToken);
+                }
             }
 
             await SilaInvoicePosting.OnFinishedAsync(_repository, _logger, _configuration[Common.BASE_FOLDER_PATH], posting, status, cancellationToken);
@@ -1153,15 +1207,23 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
 
         private async Task UpdatePosSalesAsync(InventoryErpPosting posting, bool posted, CancellationToken cancellationToken)
         {
-            List<PosSalesTransaction> sales = await _repository.PosSalesTransaction
+            // FindByCondition is AsNoTracking — Update on a clone conflicts with the tracked sale from process/post.
+            List<Guid> saleIds = await _repository.PosSalesTransaction
                 .FindByCondition(x => x.BuyerId == posting.BuyerId && (x.ErpPostingId == posting.Id || x.Id == posting.ReferenceId))
+                .Select(x => x.Id)
+                .Distinct()
                 .ToListAsync(cancellationToken);
-            foreach (PosSalesTransaction sale in sales)
+            foreach (Guid saleId in saleIds)
             {
+                PosSalesTransaction sale = await _repository.PosSalesTransaction.FindFirstByConditionAsync(x => x.Id == saleId);
+                if (sale == null)
+                {
+                    continue;
+                }
+
                 sale.Status = posted ? Common.SILA_POS_POSTED : Common.SILA_POS_FAILED;
                 sale.FailedStep = posted ? null : Common.SILA_POS_STEP_POST;
                 sale.FailureMessage = posted ? null : posting.ErrorMessage;
-                _repository.PosSalesTransaction.Update(sale);
             }
 
             if (!posted)
@@ -1777,8 +1839,8 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
                 return string.Empty;
             }
 
-            string text = body.Trim();
-            return " " + (text.Length > 300 ? text[..300] : text);
+            string text = body.Trim().Replace('\r', ' ').Replace('\n', ' ');
+            return " " + (text.Length > 800 ? text[..800] : text);
         }
 
         private static bool Same(string left, string right)
@@ -1866,8 +1928,7 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             }
 
             posting.MovementType = rule.GoodsMovementType;
-            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveForRuleAsync(
-                _repository, buyer.OrganizationId, rule, posting.CompanyCode, cancellationToken);
+            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveAsync(_repository, buyer.OrganizationId, rule.ApiName, posting.CompanyCode, cancellationToken);
             if (api == null)
             {
                 return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.MissingApi(rule.ApiName), cancellationToken);
@@ -1882,12 +1943,6 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             if (succeeded)
             {
                 string? reference = SilaTransferSap.ReadMaterialDocument(sent.ResponseBody) ?? ReadReference(sent.ResponseBody);
-                if (!string.IsNullOrWhiteSpace(reference))
-                {
-                    transfer.SapMaterialDocument = reference;
-                    _repository.InternalTransferOrder.Update(transfer);
-                }
-
                 return await FinishAsync(posting, Common.SILA_POSTING_POSTED, reference, null, cancellationToken);
             }
 
@@ -1906,321 +1961,6 @@ namespace Buyer.Application.Features.Commands.PostPendingErpPostings
             string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
             _logger.LogError($"Transfer SAP posting was not accepted. PostingId: {posting.Id}, Reference: {posting.ReferenceNumber}, Attempts: {posting.Attempts}, StatusCode: {sent.StatusCode}, Code: {sent.ErrorCode}");
             return await FinishAsync(posting, status, null, error, cancellationToken);
-        }
-
-        /// <summary>
-        /// A store-to-outlet goods issue is a storage-location transfer in SAP (311, or 301 across plants),
-        /// posted like an internal transfer with the issue number as the reference.
-        /// </summary>
-        private async Task<string> PostGoodsIssueAsync(InventoryErpPosting posting, CancellationToken cancellationToken)
-        {
-            BuyerBusinessProfile? buyer = await _repository.BuyerBusinessProfile
-                .FindByCondition(x => x.Id == posting.BuyerId)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (buyer == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The buyer of this document no longer exists.", cancellationToken);
-            }
-
-            GoodsIssue? issue = await _repository.GoodsIssue
-                .FindByCondition(x => x.Id == posting.ReferenceId && x.BuyerId == posting.BuyerId && x.IsActive)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (issue == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "Goods issue not found.", cancellationToken);
-            }
-
-            bool alreadyPosted = await _repository.InventoryErpPosting
-                .FindByCondition(x => x.Id != posting.Id && x.BuyerId == posting.BuyerId && x.IsActive
-                    && x.ReferenceType == Common.SILA_REF_GOODS_ISSUE && x.ReferenceId == posting.ReferenceId
-                    && (x.Status == Common.SILA_POSTING_POSTED || x.Status == Common.SILA_POSTING_UNKNOWN))
-                .AnyAsync(cancellationToken);
-            if (alreadyPosted || !string.IsNullOrWhiteSpace(posting.ErpReference))
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null,
-                    "This goods issue already has an SAP posting, or its result is unknown. Reconcile it before sending again.", cancellationToken);
-            }
-
-            InventoryLocation? from = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == issue.FromLocationId);
-            InventoryLocation? to = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == issue.ToLocationId);
-            BuyerProperty? fromProperty = from == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == from.PropertyId);
-            BuyerProperty? toProperty = to == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == to.PropertyId);
-            posting.CompanyCode ??= string.IsNullOrWhiteSpace(fromProperty?.CompanyCode) ? null : fromProperty.CompanyCode.Trim();
-
-            List<GoodsIssueItem> items = await _repository.GoodsIssueItem
-                .FindByCondition(x => x.GoodsIssueId == issue.Id && x.IsActive)
-                .ToListAsync(cancellationToken);
-            List<Guid> materialIds = items.Select(x => x.MaterialId).Distinct().ToList();
-            Dictionary<Guid, ItemBuyerMaster> materials = materialIds.Count == 0
-                ? new Dictionary<Guid, ItemBuyerMaster>()
-                : await _repository.ItemBuyerMaster.FindByCondition(x => materialIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
-            Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(_repository, materialIds, cancellationToken);
-            List<SilaInventorySap.TransferLine> lines = new List<SilaInventorySap.TransferLine>();
-            foreach (GoodsIssueItem item in items)
-            {
-                if (!materials.TryGetValue(item.MaterialId, out ItemBuyerMaster? material))
-                {
-                    return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaTransferSap.Failure(SilaTransferSap.MATERIAL_NOT_VALID), cancellationToken);
-                }
-
-                lines.Add(new SilaInventorySap.TransferLine(material, item.Quantity, item.Uom));
-            }
-
-            string? problem = SilaInventorySap.TryBuildTransfer(
-                issue.DateCreated == default ? DateTime.UtcNow : issue.DateCreated,
-                fromProperty?.PlantCode,
-                from?.StorageLocationCode,
-                toProperty?.PlantCode,
-                to?.StorageLocationCode,
-                fromProperty?.CompanyCode,
-                toProperty?.CompanyCode,
-                lines,
-                conversions,
-                out string? body,
-                out SilaInventorySap.Rule? rule,
-                issue.IssueNumber);
-            if (problem != null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaTransferSap.Failure(problem), cancellationToken);
-            }
-
-            if (body == null || rule == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_SKIPPED, null, "The goods issue has no quantity to post.", cancellationToken);
-            }
-
-            posting.MovementType = rule.GoodsMovementType;
-            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveForRuleAsync(
-                _repository, buyer.OrganizationId, rule, posting.CompanyCode, cancellationToken);
-            if (api == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.MissingApi(rule.ApiName), cancellationToken);
-            }
-
-            IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, api.Id, posting, body, cancellationToken);
-            posting.IntegrationSystem = api.Name;
-            posting.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
-            posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
-            posting.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
-            if (sent.Answered && sent.StatusCode >= 200 && sent.StatusCode < 300)
-            {
-                string? reference = SilaTransferSap.ReadMaterialDocument(sent.ResponseBody) ?? ReadReference(sent.ResponseBody);
-                return await FinishAsync(posting, Common.SILA_POSTING_POSTED, reference, null, cancellationToken);
-            }
-
-            string error = sent.Answered
-                ? $"The ERP returned HTTP {sent.StatusCode}.{Snippet(sent.ResponseBody)}"
-                : sent.ErrorMessage ?? "The ERP could not be reached.";
-            error = SilaErpPayload.Sanitise(error) ?? error;
-            posting.Attempts++;
-            if (sent.OutcomeUnknown)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_UNKNOWN, null,
-                    $"{error} The ERP gave no clear answer: check whether {posting.ReferenceNumber} exists in the ERP, then reconcile this posting. It is not sent again automatically.", cancellationToken);
-            }
-
-            string status = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-            _logger.LogError($"Goods issue SAP posting was not accepted. PostingId: {posting.Id}, Reference: {posting.ReferenceNumber}, Attempts: {posting.Attempts}, StatusCode: {sent.StatusCode}");
-            return await FinishAsync(posting, status, null, error, cancellationToken);
-        }
-
-        /// <summary>
-        /// Posts movement 312 (FIVE S4 - Transfer Stock) or 302 (FIVE S4 - Plant Transfer Stock) for a queued ITO reversal.
-        /// Does not re-post 311/301. Local stock and ReversedQty apply only after confirmed SAP success.
-        /// </summary>
-        private async Task<string> PostTransferReversalAsync(InventoryErpPosting posting, CancellationToken cancellationToken)
-        {
-            BuyerBusinessProfile? buyer = await _repository.BuyerBusinessProfile
-                .FindByCondition(x => x.Id == posting.BuyerId)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (buyer == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "The buyer of this document no longer exists.", cancellationToken);
-            }
-
-            InternalTransferOrder? transfer = await _repository.InternalTransferOrder
-                .FindByCondition(x => x.Id == posting.ReferenceId && x.BuyerId == posting.BuyerId && x.IsActive)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (transfer == null)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "Transfer not found.", cancellationToken);
-            }
-
-            if (string.IsNullOrWhiteSpace(transfer.SapMaterialDocument))
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "Original SAP material document is missing for reversal.", cancellationToken);
-            }
-
-            bool unknown = await _repository.InventoryErpPosting
-                .FindByCondition(x => x.Id != posting.Id && x.BuyerId == posting.BuyerId && x.IsActive
-                    && x.ReferenceType == Common.SILA_REF_ITO_REVERSAL && x.ReferenceId == posting.ReferenceId
-                    && x.Status == Common.SILA_POSTING_UNKNOWN)
-                .AnyAsync(cancellationToken);
-            if (unknown)
-            {
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null,
-                    "POSTING_UNKNOWN. A reversal posting has an unknown SAP result. Reconcile it before sending again.", cancellationToken);
-            }
-
-            InventoryLocation? from = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == transfer.FromLocationId);
-            InventoryLocation? to = await _repository.InventoryLocation.FindFirstByConditionAsync(x => x.Id == transfer.ToLocationId);
-            BuyerProperty? fromProperty = from == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == from.PropertyId);
-            BuyerProperty? toProperty = to == null ? null : await _repository.BuyerProperty.FindFirstByConditionAsync(x => x.Id == to.PropertyId);
-            posting.CompanyCode ??= string.IsNullOrWhiteSpace(fromProperty?.CompanyCode) ? null : fromProperty.CompanyCode.Trim();
-
-            List<InternalTransferOrderItem> items = await _repository.InternalTransferOrderItem
-                .FindByCondition(x => x.InternalTransferOrderId == transfer.Id && x.IsActive)
-                .ToListAsync(cancellationToken);
-            List<(InternalTransferOrderItem Item, decimal Quantity)> reverseLines = items
-                .Select(x =>
-                {
-                    decimal qty = x.PendingReverseQty > 0
-                        ? x.PendingReverseQty
-                        : Math.Max(0, (x.ReceivedQty > 0 ? x.ReceivedQty : x.DispatchedQty) - x.ReversedQty);
-                    return (x, qty);
-                })
-                .Where(x => x.Item2 > 0)
-                .Select(x => (x.Item1, x.Item2))
-                .ToList();
-            List<Guid> materialIds = reverseLines.Select(x => x.Item.MaterialId).Distinct().ToList();
-            Dictionary<Guid, ItemBuyerMaster> materials = materialIds.Count == 0
-                ? new Dictionary<Guid, ItemBuyerMaster>()
-                : await _repository.ItemBuyerMaster.FindByCondition(x => materialIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
-            Dictionary<Guid, List<MaterialUomConversion>> conversions = await UomConverter.GetConversionsAsync(_repository, materialIds, cancellationToken);
-
-            string? problem = SilaTransferSap.TryPrepareReversal(
-                transfer, from, to, fromProperty, toProperty, reverseLines, materials, conversions,
-                transfer.ReversedOn ?? DateTime.UtcNow, out string? body, out SilaInventorySap.Rule? rule);
-            if (problem != null)
-            {
-                ClearPendingReverse(items);
-                transfer.ReversalStatus = Common.SILA_ITO_REVERSAL_FAILED;
-                _repository.InternalTransferOrder.Update(transfer);
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaTransferSap.Failure(problem), cancellationToken);
-            }
-
-            if (body == null || rule == null)
-            {
-                ClearPendingReverse(items);
-                transfer.ReversalStatus = Common.SILA_ITO_REVERSAL_FAILED;
-                _repository.InternalTransferOrder.Update(transfer);
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, "No reversible quantity remains.", cancellationToken);
-            }
-
-            posting.MovementType = rule.GoodsMovementType;
-            IReadOnlyList<string> transferApis = SilaInventorySap.ApiNamesFor(rule);
-            ApiIntegrationConfiguration? api = await SilaInventorySap.ResolveForRuleAsync(
-                _repository, buyer.OrganizationId, rule, posting.CompanyCode, cancellationToken);
-            if (api == null)
-            {
-                transfer.ReversalStatus = Common.SILA_ITO_REVERSAL_FAILED;
-                _repository.InternalTransferOrder.Update(transfer);
-                return await FinishAsync(posting, Common.SILA_POSTING_FAILED, null, SilaInventorySap.MissingApi(rule.ApiName), cancellationToken);
-            }
-
-            IntegrationSendResultDto sent = await SendAsync(buyer.OrganizationId, api.Id, posting, body, cancellationToken);
-            posting.IntegrationSystem = api.Name;
-            posting.ErpHttpStatus = sent.Answered ? sent.StatusCode : null;
-            posting.ErpRequestPayload = SilaErpPayload.Sanitise(body);
-            posting.ErpResponsePayload = SilaErpPayload.Sanitise(sent.ResponseBody);
-            bool succeeded = sent.Answered && sent.StatusCode >= 200 && sent.StatusCode < 300;
-            if (succeeded)
-            {
-                string? reference = SilaTransferSap.ReadMaterialDocument(sent.ResponseBody) ?? ReadReference(sent.ResponseBody);
-                InventoryLedger ledger = new InventoryLedger(_repository, buyer.Id, transfer.ReversedBy ?? Guid.Empty);
-                foreach ((InternalTransferOrderItem item, decimal quantity) in reverseLines)
-                {
-                    if (!materials.TryGetValue(item.MaterialId, out ItemBuyerMaster? material))
-                    {
-                        continue;
-                    }
-
-                    item.ReversedQty += quantity;
-                    item.PendingReverseQty = 0;
-                    _repository.InternalTransferOrderItem.Update(item);
-                    // Compensating ledger: IN at original source, OUT at original destination.
-                    await ledger.PostAsync(new InventoryMovement
-                    {
-                        LocationId = transfer.FromLocationId,
-                        Material = material,
-                        Direction = Common.SILA_DIRECTION_IN,
-                        TransactionType = Common.SILA_TXN_TRANSFER_IN,
-                        BaseQuantity = quantity,
-                        EnteredQuantity = quantity,
-                        EnteredUom = item.Uom,
-                        ReferenceType = Common.SILA_REF_ITO_REVERSAL,
-                        ReferenceId = transfer.Id,
-                        ReferenceNumber = transfer.ItoNumber,
-                        Reason = transfer.ReversalReason
-                    }, cancellationToken);
-                    await ledger.PostAsync(new InventoryMovement
-                    {
-                        LocationId = transfer.ToLocationId,
-                        Material = material,
-                        Direction = Common.SILA_DIRECTION_OUT,
-                        TransactionType = Common.SILA_TXN_TRANSFER_OUT,
-                        BaseQuantity = quantity,
-                        EnteredQuantity = quantity,
-                        EnteredUom = item.Uom,
-                        ReferenceType = Common.SILA_REF_ITO_REVERSAL,
-                        ReferenceId = transfer.Id,
-                        ReferenceNumber = transfer.ItoNumber,
-                        Reason = transfer.ReversalReason
-                    }, cancellationToken);
-                }
-
-                bool fully = items.All(x =>
-                {
-                    decimal postedQty = x.ReceivedQty > 0 ? x.ReceivedQty : x.DispatchedQty;
-                    return postedQty - x.ReversedQty <= 0.0001m;
-                });
-                transfer.ReversalStatus = fully ? Common.SILA_ITO_FULLY_REVERSED : Common.SILA_ITO_PARTIALLY_REVERSED;
-                if (fully)
-                {
-                    transfer.Status = Common.SILA_ITO_FULLY_REVERSED;
-                }
-                else
-                {
-                    transfer.Status = Common.SILA_ITO_PARTIALLY_REVERSED;
-                }
-
-                transfer.ReversedOn = DateTime.UtcNow;
-                _repository.InternalTransferOrder.Update(transfer);
-                return await FinishAsync(posting, Common.SILA_POSTING_POSTED, reference, null, cancellationToken);
-            }
-
-            string revError = sent.Answered
-                ? $"The ERP returned HTTP {sent.StatusCode}.{Snippet(sent.ResponseBody)}"
-                : sent.ErrorMessage ?? "The ERP could not be reached.";
-            revError = SilaErpPayload.Sanitise(revError) ?? revError;
-            posting.Attempts++;
-            if (sent.OutcomeUnknown)
-            {
-                transfer.ReversalStatus = Common.SILA_ITO_REVERSAL_UNKNOWN;
-                _repository.InternalTransferOrder.Update(transfer);
-                return await FinishAsync(posting, Common.SILA_POSTING_UNKNOWN, null,
-                    $"{revError} Reversal outcome unknown — reconcile before retrying.", cancellationToken);
-            }
-
-            transfer.ReversalStatus = Common.SILA_ITO_REVERSAL_FAILED;
-            _repository.InternalTransferOrder.Update(transfer);
-            string revStatus = posting.Attempts >= MAX_ATTEMPTS ? Common.SILA_POSTING_FAILED : Common.SILA_POSTING_PENDING;
-            return await FinishAsync(posting, revStatus, null, revError, cancellationToken);
-        }
-
-        
-        private void ClearPendingReverse(List<InternalTransferOrderItem> items)
-        {
-            foreach (InternalTransferOrderItem item in items)
-            {
-                if (item.PendingReverseQty == 0)
-                {
-                    continue;
-                }
-
-                item.PendingReverseQty = 0;
-                _repository.InternalTransferOrderItem.Update(item);
-            }
         }
 
         // Stock count prefers the tested UPDATE_STOCK config named FIVE_POS_UPDATE, then any UPDATE_STOCK API, then a goods movement API.

@@ -14,7 +14,6 @@ import {
 } from "../../../api/silaMe/silaTrackerApi";
 import { getErpPostingPayload, reconcileErpPosting } from "../../../api/silaMe/silaReceivingApi";
 import { formatDateTime } from "../../cart/lineFormat";
-import SilaDocLink from "../SilaDocLink";
 import "../silaMeTheme.css";
 import "../receiving/SilaReceiving.css";
 import "../recipes/SilaRecipes.css";
@@ -22,60 +21,6 @@ import "../pos/SilaPosStudio.css";
 import "./SilaTracker.css";
 
 const PAGE_SIZE = 25;
-const EXPORT_LIMIT = 5000;
-
-const ExcelDownloadIcon: React.FC = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
-    <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" />
-    <path d="M9.2 17.2 12 12l2.8 5.2M10.1 15h3.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const csvEscape = (value: string): string => {
-  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-};
-
-const trackerRowsToCsv = (rows: SilaTrackerRow[]): string => {
-  const headers = [
-    "Date / time", "Transaction ID", "Type", "Data", "Direction", "Company", "Plant", "Storage location",
-    "Reference", "ERP REF ID", "Receive", "ERP", "Local", "Overall", "Retries", "Integration", "Result",
-  ];
-  const lines = rows.map((row) => [
-    formatDateTime(row.occurredOn),
-    row.id,
-    labelOf(row.transactionType),
-    labelOf(row.dataClass),
-    labelOf(row.direction),
-    row.companyCode || "",
-    row.plant || "",
-    row.storageLocation || "",
-    row.businessReference || "",
-    row.erpReference || "",
-    labelOf(row.receiveStatus),
-    labelOf(row.erpStatus),
-    labelOf(row.localStatus),
-    labelOf(row.overallStatus),
-    String(row.retryCount ?? 0),
-    row.integrationName || "",
-    row.lastError || "",
-  ].map((cell) => csvEscape(String(cell ?? ""))).join(","));
-  return [`\uFEFF${headers.join(",")}`, ...lines].join("\r\n");
-};
-
-const downloadTrackerExcel = (rows: SilaTrackerRow[], tracker: SilaTrackerName) => {
-  const blob = new Blob([trackerRowsToCsv(rows)], { type: "application/vnd.ms-excel;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  const stamp = new Date().toISOString().slice(0, 10);
-  link.href = url;
-  link.download = `${tracker === "SILA_ME" ? "transaction-tracker" : "purchasing-transactions"}-${stamp}.xls`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-};
 
 const TYPES = [
   "POS_SALE", "POS_POSITIVE_CORRECTION", "INTERNAL_TRANSFER_311", "PLANT_TRANSFER_301",
@@ -179,15 +124,12 @@ const isInvoiceTxn = (type?: string | null): boolean =>
   type === "INVOICE" || type === "INVOICE_POSTING" || type === "PO_INVOICE" || type === "NON_PO_INVOICE"
   || type === "INVOICE_ATTACHMENT" || type === "SUPPLIER_INVOICE_ATTACHMENT";
 
-const resultSummary = (row: SilaTrackerRow): { label: "SUCCESS" | "FAILURE" | "PENDING" | "—"; detail: string; ok: boolean } => {
+const resultSummary = (row: SilaTrackerRow): { label: "SUCCESS" | "FAILURE" | "—"; detail: string; ok: boolean } => {
   const detail = row.lastError?.trim()
     || (isInvoiceTxn(row.transactionType) && row.erpReference && (row.overallStatus === "SUCCESS" || row.erpStatus === "SUCCESS")
       ? `Successful. SAP invoice ${row.erpReference}.`
       : "");
   if (!detail) {
-    if (row.note?.trim() && row.overallStatus !== "SUCCESS") {
-      return { label: "PENDING", detail: row.note.trim(), ok: false };
-    }
     if (row.overallStatus === "SUCCESS" || row.erpStatus === "SUCCESS") {
       return { label: "SUCCESS", detail: row.erpReference ? `SAP ${row.erpReference}` : "Successful.", ok: true };
     }
@@ -200,8 +142,8 @@ const resultSummary = (row: SilaTrackerRow): { label: "SUCCESS" | "FAILURE" | "P
   return { label: ok ? "SUCCESS" : "FAILURE", detail, ok };
 };
 
-/** Any ERP success reference (material document, invoice, GRN, etc.). */
-const erpRefId = (row: SilaTrackerRow): string => row.erpReference?.trim() || "—";
+const erpInvoiceId = (row: SilaTrackerRow): string =>
+  isInvoiceTxn(row.transactionType) ? (row.erpReference || "—") : "—";
 
 const badgeClass = (status?: string | null): string => {
   switch (status) {
@@ -230,45 +172,11 @@ const day = (offset: number): string => {
 interface SilaConsolidatedTrackerProps {
   tracker: SilaTrackerName;
   canReprocess: boolean;
-  onOpenProduct?: (code: string) => void;
-  onOpenLocation?: (query: string) => void;
-  onOpenCompany?: (code: string) => void;
 }
-
-const OrgLocationLinks: React.FC<{
-  propertyName?: string | null;
-  plant?: string | null;
-  storageLocation?: string | null;
-  fallback?: string | null;
-  onOpenLocation?: (query: string) => void;
-}> = ({ propertyName, plant, storageLocation, fallback, onOpenLocation }) => {
-  const parts: React.ReactNode[] = [];
-  const push = (key: string, label: string | null | undefined, verb: string) => {
-    if (!label) return;
-    if (parts.length > 0) parts.push(" · ");
-    parts.push(
-      onOpenLocation ? (
-        <SilaDocLink key={key} label={label} verb={verb} onOpen={() => onOpenLocation(label)} />
-      ) : (
-        <React.Fragment key={key}>{label}</React.Fragment>
-      ),
-    );
-  };
-  push("property", propertyName, "Open property");
-  push("plant", plant, "Open plant");
-  push("sloc", storageLocation, "Open storage location");
-  if (parts.length === 0) return <>{fallback || null}</>;
-  return <>{parts}</>;
-};
 
 const emptySummary: SilaTrackerSummary = { total: 0, processing: 0, successful: 0, failed: 0, reprocessing: 0, needsAttention: 0 };
 
-const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
-  tracker,
-  canReprocess,
-  onOpenLocation,
-  onOpenCompany,
-}) => {
+const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({ tracker, canReprocess }) => {
   const title = tracker === "PURCHASING" ? "Purchasing Transactions" : "SILA ME Transactions";
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -297,8 +205,6 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<SilaTrackerRow[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -426,72 +332,24 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
     }
   };
 
-  const exportExcel = async () => {
-    setExporting(true);
-    try {
-      const result = await getTracker(tracker, {
-        search: appliedSearch,
-        transactionType,
-        direction,
-        from,
-        to,
-        companyCode,
-        status,
-        userId: /^[0-9a-fA-F-]{36}$/.test(userId.trim()) ? userId.trim() : undefined,
-        dataClass,
-        stage,
-        plant,
-        storageLocation,
-        material,
-        integration,
-        index: 0,
-        limit: EXPORT_LIMIT,
-      });
-      const exportRows = result.rows ?? [];
-      if (exportRows.length === 0) {
-        toastService.error("No transactions match the current filters to download.");
-        return;
-      }
-      downloadTrackerExcel(exportRows, tracker);
-      toastService.success(`Downloaded ${exportRows.length} transaction${exportRows.length === 1 ? "" : "s"}.`);
-    } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Could not download the Excel file.");
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const fromLabel = confirming?.[0]?.reprocessFrom;
   const studio = tracker === "SILA_ME";
 
   return (
-    <div className={studio ? "sila-me srec-page rstudio-page pstudio-page strk-me-page" : "sila-me srcv-page"}>
+    <div className={studio ? "sila-me srec-page rstudio-page pstudio-page" : "sila-me srcv-page"}>
       {studio ? (
-        <header className="strk-me-hero strk-me-hero--compact" data-testid="sila-me-transactions-studio">
-          <h1 className="strk-me-hero__title strk-me-hero__title--tracker">TRANSACTION TRACKER</h1>
-          <div className="strk-me-toolbar">
-            <button
-              type="button"
-              className={`sila-btn sila-btn--secondary${filtersOpen ? " strk-filters-btn--open" : ""}`}
-              aria-expanded={filtersOpen}
-              aria-controls="strk-me-filters"
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              Filters
-            </button>
+        <header className="pstudio-hero">
+          <div>
+            <p className="pstudio-kicker">Transaction Tracker</p>
+            <h1 className="pstudio-hero__title">{title}</h1>
+            <p className="pstudio-hero__sub">
+              Live inventory and ERP postings — receive, SAP call, and local finalization with request/response payloads in one place.
+            </p>
+          </div>
+          <div className="pstudio-hero__actions">
             <button type="button" className="sila-btn sila-btn--secondary" onClick={load} disabled={loading}>
               Refresh
-            </button>
-            <button
-              type="button"
-              className="sila-btn sila-btn--secondary strk-excel-btn"
-              aria-label="Download Excel"
-              title="Download Excel"
-              disabled={exporting || loading}
-              onClick={exportExcel}
-            >
-              <ExcelDownloadIcon />
             </button>
             {canReprocess && (
               <button
@@ -508,7 +366,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
       ) : (
         <PageHeader className="pud-page-header" title="Transaction Tracker" description={title} />
       )}
-      <section className={studio ? "strk-me-kpis" : "strk-kpis"} aria-label="Tracker summary">
+      <section className={studio ? "pstudio-kpis" : "strk-kpis"} aria-label="Tracker summary">
         <Kpi label="Total" value={summary.total} tone={studio ? "sky" : undefined} />
         <Kpi label="Processing" value={summary.processing} tone={studio ? "blue" : undefined} />
         <Kpi label="Successful" value={summary.successful} tone={studio ? "mint" : undefined} />
@@ -516,12 +374,14 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
         <Kpi label="Reprocessing" value={summary.reprocessing} tone={studio ? "lavender" : undefined} />
         <Kpi label="Needs attention" value={summary.needsAttention} tone={studio ? "amber" : undefined} />
       </section>
-      <section className={studio ? "strk-me-panel strk-studio-panel" : "sila-card"}>
-        {(!studio || filtersOpen) && (
-        <div
-          id={studio ? "strk-me-filters" : undefined}
-          className={studio ? "srec-filters srec-filters--flush strk-studio-filters strk-studio-filters--grid" : "srcv-filters"}
-        >
+      <section className={studio ? "pstudio-panel strk-studio-panel" : "sila-card"}>
+        {studio && (
+          <div className="strk-studio-panel__head">
+            <h2 className="pstudio-panel__title">Transactions</h2>
+            <p className="pstudio-panel__hint">Filter by type, plant, status, or integration — then open a row for SAP request and response.</p>
+          </div>
+        )}
+        <div className={studio ? "srec-filters srec-filters--flush strk-studio-filters" : "srcv-filters"}>
           <Field id="strk-search" label="Search" grow={studio}>
             <input id="strk-search" className="sila-input" type="search" placeholder="Invoice, reference, PO, GRN, transfer, POS" value={search} onChange={(event) => setSearch(event.target.value)} />
           </Field>
@@ -584,7 +444,6 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
             <input id="strk-api" className="sila-input" value={integration} onChange={(event) => { setIntegration(event.target.value); setPage(1); }} />
           </Field>
         </div>
-        )}
         {canReprocess && !studio && (
           <div className="strk-actions" style={{ padding: "0 1rem 0.75rem" }}>
             <button type="button" className="sila-btn sila-btn--primary" disabled={eligibleSelected.length === 0 || busy} onClick={() => setConfirming(eligibleSelected)}>
@@ -594,7 +453,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
           </div>
         )}
         {canReprocess && studio && selected.length > 0 && (
-          <p className="strk-me-panel__hint strk-studio-hint">
+          <p className="pstudio-panel__hint strk-studio-hint">
             {eligibleSelected.length} eligible · {selected.length - eligibleSelected.length} selected row{selected.length - eligibleSelected.length === 1 ? "" : "s"} cannot be retried (including unknown ERP results).
           </p>
         )}
@@ -604,7 +463,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
           <EmptyState variant="error" title="Couldn't load transactions" description={error} action={<button type="button" className="sila-btn sila-btn--secondary" onClick={load}>Try again</button>} />
         ) : rows.length === 0 ? (
           studio ? (
-            <div className="strk-me-empty">No transactions match these filters. Try widening the date range or clearing status.</div>
+            <div className="pstudio-empty">No transactions match these filters. Try widening the date range or clearing status.</div>
           ) : (
             <EmptyState title="No transactions match" description="Adjust the filters. The default view is the last 30 days." />
           )
@@ -621,7 +480,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                     <th scope="col">Direction</th>
                     <th scope="col">Company / plant</th>
                     <th scope="col">Reference</th>
-                    <th scope="col">ERP REF ID</th>
+                    <th scope="col">ERP invoice ID</th>
                     <th scope="col">Receive</th>
                     <th scope="col">ERP</th>
                     <th scope="col">Local</th>
@@ -633,21 +492,8 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="sila-row-open"
-                      onClick={() => open(row)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          open(row);
-                        }
-                      }}
-                      tabIndex={0}
-                      role="link"
-                      aria-label={`Open ${row.businessReference || row.id}`}
-                    >
-                      <td onClick={(event) => event.stopPropagation()}>
+                    <tr key={row.id}>
+                      <td>
                         <input
                           type="checkbox"
                           aria-label={`Select ${row.businessReference || row.id}`}
@@ -658,36 +504,20 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                       </td>
                       <td>{formatDateTime(row.occurredOn)}</td>
                       <td>
-                        <SilaDocLink label={row.id} verb="Open tracker" onOpen={() => open(row)} />
+                        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => open(row)}>{row.id}</button>
                         <span className="srcv-sub">{labelOf(row.transactionType)}</span>
                       </td>
                       <td>{labelOf(row.dataClass)}</td>
                       <td>{labelOf(row.direction)}</td>
                       <td>
-                        {row.companyCode && onOpenCompany ? (
-                          <SilaDocLink label={row.companyCode} verb="Open company code" onOpen={() => onOpenCompany(row.companyCode!)} />
-                        ) : (
-                          row.companyCode || "—"
-                        )}
-                        <span className="srcv-sub">
-                          <OrgLocationLinks
-                            propertyName={row.propertyName}
-                            plant={row.plant}
-                            storageLocation={row.storageLocation}
-                            fallback={row.sourceSystem}
-                            onOpenLocation={onOpenLocation}
-                          />
-                        </span>
+                        {row.companyCode || "—"}
+                        <span className="srcv-sub">{[row.propertyName, row.plant, row.storageLocation].filter(Boolean).join(" · ") || row.sourceSystem}</span>
                       </td>
                       <td>
-                        {row.businessReference ? (
-                          <SilaDocLink label={row.businessReference} onOpen={() => open(row)} />
-                        ) : (
-                          "—"
-                        )}
+                        {row.businessReference || "—"}
                         {row.integrationName && <span className="srcv-sub">{row.integrationName}{row.movementType ? ` · ${row.movementType}` : ""}</span>}
                       </td>
-                      <td>{erpRefId(row)}</td>
+                      <td>{erpInvoiceId(row)}</td>
                       <td><span className={badgeClass(row.receiveStatus)}>{labelOf(row.receiveStatus)}</span></td>
                       <td><span className={badgeClass(row.erpStatus)}>{labelOf(row.erpStatus)}</span></td>
                       <td><span className={badgeClass(row.localStatus)}>{labelOf(row.localStatus)}</span></td>
@@ -696,7 +526,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
                       <td className="strk-result">
                         <ResultCell row={row} />
                       </td>
-                      <td onClick={(event) => event.stopPropagation()}>
+                      <td>
                         {canReprocess && row.action === "REPROCESS" && (
                           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setConfirming([row])}>Reprocess</button>
                         )}
@@ -722,13 +552,13 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
         )}
       </section>
       {detail && (
-        <section className={studio ? "strk-me-panel strk-me-panel--detail strk-detail strk-studio-detail" : "sila-card strk-detail"}>
+        <section className={studio ? "pstudio-panel pstudio-panel--lavender strk-detail strk-studio-detail" : "sila-card strk-detail"}>
           <div className="strk-actions">
             <button type="button" className="sila-btn sila-btn--secondary" onClick={() => { setDetail(null); setFlow(null); }}>Back to list</button>
             {studio ? (
               <div className="strk-studio-detail__title">
-                <p className="strk-me-hero__eyebrow">Transaction detail</p>
-                <h2 className="strk-me-panel__title">{labelOf(detail.transactionType)}</h2>
+                <p className="pstudio-kicker">Transaction detail</p>
+                <h2 className="pstudio-panel__title">{labelOf(detail.transactionType)}</h2>
               </div>
             ) : (
               <h2 className="sila-section-title">{labelOf(detail.transactionType)}</h2>
@@ -740,14 +570,14 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
             )}
           </div>
           {studio && (
-            <div className="strk-me-lifecycle" aria-label="Lifecycle">
-              <span className="strk-me-lifecycle__node" data-state={lifecycleState(detail.receiveStatus)}>Receive · {labelOf(detail.receiveStatus)}</span>
-              <span className="strk-me-lifecycle__sep" aria-hidden>→</span>
-              <span className="strk-me-lifecycle__node" data-state={lifecycleState(detail.erpStatus)}>ERP · {labelOf(detail.erpStatus)}</span>
-              <span className="strk-me-lifecycle__sep" aria-hidden>→</span>
-              <span className="strk-me-lifecycle__node" data-state={lifecycleState(detail.localStatus)}>Local · {labelOf(detail.localStatus)}</span>
-              <span className="strk-me-lifecycle__sep" aria-hidden>→</span>
-              <span className="strk-me-lifecycle__node" data-state={lifecycleState(detail.overallStatus)}>Overall · {labelOf(detail.overallStatus)}</span>
+            <div className="pstudio-lifecycle" aria-label="Lifecycle">
+              <span className="pstudio-lifecycle__node" data-state={lifecycleState(detail.receiveStatus)}>Receive · {labelOf(detail.receiveStatus)}</span>
+              <span className="pstudio-lifecycle__sep" aria-hidden>→</span>
+              <span className="pstudio-lifecycle__node" data-state={lifecycleState(detail.erpStatus)}>ERP · {labelOf(detail.erpStatus)}</span>
+              <span className="pstudio-lifecycle__sep" aria-hidden>→</span>
+              <span className="pstudio-lifecycle__node" data-state={lifecycleState(detail.localStatus)}>Local · {labelOf(detail.localStatus)}</span>
+              <span className="pstudio-lifecycle__sep" aria-hidden>→</span>
+              <span className="pstudio-lifecycle__node" data-state={lifecycleState(detail.overallStatus)}>Overall · {labelOf(detail.overallStatus)}</span>
             </div>
           )}
           {detailError && <p className="srcv-error">{detailError}</p>}
@@ -763,7 +593,7 @@ const SilaConsolidatedTracker: React.FC<SilaConsolidatedTrackerProps> = ({
             <Fact label="API" value={detail.integrationName} />
             <Fact label="Status" value={labelOf(detail.overallStatus)} />
             <Fact label="ERP" value={labelOf(detail.erpStatus)} />
-            {detail.erpReference ? <Fact label="ERP REF ID" value={detail.erpReference} /> : null}
+            {isInvoiceTxn(detail.transactionType) ? <Fact label="ERP invoice ID" value={detail.erpReference} /> : detail.erpReference ? <Fact label="ERP reference" value={detail.erpReference} /> : null}
             {detail.erpHttpStatus != null ? <Fact label="HTTP status" value={String(detail.erpHttpStatus)} /> : null}
             {detail.retryCount > 0 ? <Fact label="Retries" value={String(detail.retryCount)} /> : null}
             {(detail.localReference ?? "").includes("PO ") ? <Fact label="Supplier, PO, GRN" value={detail.localReference} /> : null}
@@ -841,7 +671,7 @@ const ResultCell: React.FC<{ row: SilaTrackerRow }> = ({ row }) => {
     return <span className="strk-result-label">—</span>;
   }
   return (
-    <span className={`strk-result-chip${result.label === "PENDING" ? " strk-result-chip--wait" : result.ok ? " strk-result-chip--ok" : " strk-result-chip--bad"}`}>
+    <span className={`strk-result-chip${result.ok ? " strk-result-chip--ok" : " strk-result-chip--bad"}`}>
       <span className="strk-result-label">{result.label}</span>
       {result.detail && (
         <span className={`strk-result-info-wrap${pinned ? " strk-result-info-wrap--open" : ""}`}>
@@ -871,7 +701,7 @@ const ResultCell: React.FC<{ row: SilaTrackerRow }> = ({ row }) => {
 type KpiTone = "sky" | "mint" | "lavender" | "amber" | "blue" | "rose";
 
 const Kpi: React.FC<{ label: string; value: number; tone?: KpiTone }> = ({ label, value, tone }) => (
-  <div className={tone ? `strk-me-kpi strk-me-kpi--${tone}` : "strk-kpi"}>
+  <div className={tone ? `pstudio-kpi pstudio-kpi--${tone}` : "strk-kpi"}>
     <span>{label}</span>
     <strong>{value}</strong>
   </div>

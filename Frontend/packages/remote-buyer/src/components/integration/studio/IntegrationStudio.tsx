@@ -54,10 +54,8 @@ const TABS: { key: StudioTab; label: string; workflowOnly?: boolean; connectionO
 ];
 
 /**
- * Premium SILA Integration Studio (API Config + Workflow latest GUI).
- * Reuses the existing integration engine, credential store, IntegrationWorkspace editor,
- * and Transaction Tracker — no parallel SAP posting stack.
- * Freeze: do not redesign or swap this page for IntegrationHub unless explicitly requested.
+ * Premium SILA Integration Studio. Reuses the existing integration engine, credential store,
+ * IntegrationWorkspace editor, and Transaction Tracker — no parallel SAP posting stack.
  */
 const IntegrationStudio: React.FC<IntegrationStudioProps> = ({
   variant = "integration",
@@ -209,8 +207,15 @@ const IntegrationStudio: React.FC<IntegrationStudioProps> = ({
 
   return (
     <div className="sila-me srec-page rstudio-page istudio-page" data-testid="integration-studio">
-      <header className="istudio-hero istudio-hero--compact">
-        <h1 className="istudio-hero__title">SILA Integration Studio</h1>
+      <header className="istudio-hero">
+        <div>
+          <p className="istudio-kicker">SILA Integration Studio</p>
+          <h1 className="istudio-hero__title">Integration Studio</h1>
+          <p className="istudio-hero__sub">
+            Configure SAP inventory movements on the existing GRN integration engine — secure credentials, CSRF,
+            Material Document APIs, and Transaction Tracker — without a parallel posting stack.
+          </p>
+        </div>
         <div className="istudio-hero__actions">
           {!readOnly && !isWorkflow ? (
             <button type="button" className="sila-btn sila-btn--primary" onClick={() => setView({ name: "studio", tab: "wizard" })}>

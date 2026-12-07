@@ -36,7 +36,6 @@ import AdminQsAns from "../../../remote-buyer/src/components/Qsans";
 // import QuotationSummaryTable from "../../../remote-buyer/src/components/QuotationSummaryTable";
 import QuotationComparisonCard from "./QuotationComparisonCard";
 import ItemMasterCatalog from "../../../remote-buyer/src/components/ItemMasterCatalog";
-// API Config / Workflow use Integration Studio — do not swap back to IntegrationHub unless explicitly requested.
 import IntegrationStudio from "../../../remote-buyer/src/components/integration/studio/IntegrationStudio";
 import RecentPurchaseOrderList from "../../../remote-buyer/src/components/dashboard/RecentPurchaseOrderList";
 import Models from "../../../remote-buyer/src/components/Models";
