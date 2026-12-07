@@ -1,17 +1,41 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EmptyState, Loader, PageHeader } from "@vosox/shared-ui";
-import { getProperties, type Property } from "../../../api/propertyApi";
-import { getMaterialsPage, SILA_PRICE_STATUSES, type SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Filter, LayoutGrid, List, Rows3, Search } from "lucide-react";
+import { EmptyState } from "@vosox/shared-ui";
+import {
+  getMaterialCount,
+  getMaterialFacets,
+  getMaterialsPage,
+  lookupMaterialField,
+  type SilaMaterial,
+  type SilaMaterialFacetValue,
+} from "../../../api/silaMe/silaInventoryApi";
 import SilaMaterialDialog from "./SilaMaterialDialog";
-import SilaMaterialCatalogGrid from "./SilaMaterialCatalogGrid";
+import SilaMaterialLocationsDialog from "./SilaMaterialLocationsDialog";
+import GroupNamingDialog from "./SilaMaterialGroupFilter";
+import SilaFlexiFilter from "../flexiFilter/SilaFlexiFilter";
+import FlexiAppliedBar from "../flexiFilter/FlexiAppliedBar";
+import { clearFlexiLookupCache, type FlexiLookupLoader } from "../flexiFilter/FlexiMultiSelect";
+import { useFlexiPreferences } from "../flexiFilter/useFlexiPreferences";
+import { activeFieldCount, compactValues, type FlexiValues, type FlexiView } from "../flexiFilter/flexiFilterTypes";
+import {
+  MATERIAL_BUILT_IN_VIEWS,
+  MATERIAL_FLEXI_FIELDS,
+  MATERIAL_QUICK_FILTERS,
+  hasMaterialFilters,
+  isLookupField,
+  isQuickFilterOn,
+  parseMaterialSmartFilter,
+  toLookupOption,
+  toMaterialFilters,
+  toggleQuickFilter,
+} from "./materialFlexiSchema";
+import SilaMaterialList, { type MaterialView } from "./SilaMaterialList";
 import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
-import SilaMaterialDetailPanel from "../materials/SilaMaterialDetailPanel";
-import SilaPriceStatusBadge from "../materials/SilaPriceStatusBadge";
-import { codeLabel, displayDescription, formatPrice, priceStatusLabel } from "../materials/materialFormat";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
+import "./SilaInventoryCommandCenter.css";
 
 interface SilaMaterialInventoryProps {
   /** Edit inventory fields and UOM conversions (MANAGE_SILA_LOCATION). */
@@ -20,71 +44,88 @@ interface SilaMaterialInventoryProps {
   canManageMasterData?: boolean;
 }
 
-type InventoryViewMode = "catalog" | "list";
+const PAGE_SIZES = [25, 50, 100, 200];
+const VIEW_IDS: readonly MaterialView[] = ["table", "cards", "compact"];
+const VIEW_KEY = "sila.materialMaster.view";
+const SIZE_KEY = "sila.materialMaster.pageSize";
+const PREFS_SCOPE = "material-flexi-filter";
 
-const PAGE_SIZE = 25;
-const VIEW_PREF_KEY = "sila.itemMaster.viewMode";
+const VIEWS: Array<{ id: MaterialView; label: string; icon: React.ReactNode }> = [
+  { id: "table", label: "Table", icon: <Rows3 size={15} aria-hidden /> },
+  { id: "cards", label: "Cards", icon: <LayoutGrid size={15} aria-hidden /> },
+  { id: "compact", label: "Compact", icon: <List size={15} aria-hidden /> },
+];
 
-const loadViewMode = (): InventoryViewMode => {
+const readStored = <T extends string | number>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
-    return localStorage.getItem(VIEW_PREF_KEY) === "list" ? "list" : "catalog";
+    const raw = window.localStorage.getItem(key);
+    const value = (typeof fallback === "number" ? Number(raw) : raw) as T;
+    return allowed.includes(value) ? value : fallback;
   } catch {
-    return "catalog";
+    return fallback;
   }
 };
 
-const saveViewMode = (mode: InventoryViewMode) => {
+const store = (key: string, value: string | number) => {
   try {
-    localStorage.setItem(VIEW_PREF_KEY, mode);
+    window.localStorage.setItem(key, String(value));
   } catch {
-    /* ignore */
+    /* storage unavailable: the choice just is not remembered */
   }
 };
 
-const plantOptions = (properties: Property[]): { code: string; label: string }[] => {
-  const byCode = new Map<string, string>();
-  for (const property of properties) {
-    const code = property.plantCode?.trim().toUpperCase();
-    if (!code) continue;
-    if (!byCode.has(code)) byCode.set(code, property.propertyName?.trim() || code);
-  }
-  return Array.from(byCode.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([code, name]) => ({ code, label: name === code ? code : `${code} · ${name}` }));
-};
-
-/** Item Master materials with catalog (grid) and list views. */
+/**
+ * Item Master materials on the command center look. Built for large catalogs: every filter, the total and the
+ * paging run on the server, so a 20,000+ material master loads one page at a time in the view the user prefers.
+ */
 const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage, canManageMasterData = false }) => {
   const [search, setSearch] = useState("");
-  const [inventoryOnly, setInventoryOnly] = useState(false);
-  const [priceStatus, setPriceStatus] = useState("");
-  const [plantCode, setPlantCode] = useState("");
-  const [properties, setProperties] = useState<Property[]>([]);
-  const [viewMode, setViewMode] = useState<InventoryViewMode>(() => loadViewMode());
-  const [pricing, setPricing] = useState<SilaMaterial | null>(null);
+  const [flexi, setFlexi] = useState<FlexiValues>({});
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [view, setView] = useState<MaterialView>(() => readStored<MaterialView>(VIEW_KEY, VIEW_IDS, "table"));
+  const [pageSize, setPageSize] = useState(() => readStored(SIZE_KEY, PAGE_SIZES, 25));
   const [page, setPage] = useState(0);
+  const [pricing, setPricing] = useState<SilaMaterial | null>(null);
   const [materials, setMaterials] = useState<SilaMaterial[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<SilaMaterial | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [locating, setLocating] = useState<SilaMaterial | null>(null);
+  const [pageDraft, setPageDraft] = useState("1");
+  const [namingGroups, setNamingGroups] = useState<SilaMaterialFacetValue[] | null>(null);
+  const { prefs, loaded: prefsLoaded, update: updatePrefs } = useFlexiPreferences(PREFS_SCOPE, MATERIAL_FLEXI_FIELDS);
 
-  useEffect(() => {
-    let active = true;
-    getProperties()
-      .then((rows) => {
-        if (active) setProperties(rows);
-      })
-      .catch(() => {
-        if (active) setProperties([]);
-      });
-    return () => {
-      active = false;
-    };
+  const filters = useMemo(() => toMaterialFilters(flexi, search), [flexi, search]);
+  const pageCount = total === null ? null : Math.max(1, Math.ceil(total / pageSize));
+  const filtersKey = JSON.stringify(filters);
+  const inventoryOnly = !!flexi.inventoryOnly?.flag;
+  const flexiCount = useMemo(() => activeFieldCount(MATERIAL_FLEXI_FIELDS, flexi) - (inventoryOnly ? 1 : 0), [flexi, inventoryOnly]);
+  const hasFilters = hasMaterialFilters(filters);
+
+  const applyFlexi = useCallback((values: FlexiValues) => {
+    setFlexi(compactValues(MATERIAL_FLEXI_FIELDS, values));
+    setPage(0);
   }, []);
 
-  const plants = useMemo(() => plantOptions(properties), [properties]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await getMaterialCount(filters, controller.signal);
+        if (!controller.signal.aborted) setTotal(next);
+      } catch {
+        if (!controller.signal.aborted) setTotal(null);
+      }
+    }, 300);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey, reloadKey]);
 
   useEffect(() => {
     let active = true;
@@ -92,7 +133,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
     setError(null);
     const timer = window.setTimeout(async () => {
       try {
-        const rows = await getMaterialsPage(search, page * PAGE_SIZE, PAGE_SIZE, inventoryOnly, priceStatus, plantCode);
+        const rows = await getMaterialsPage(filters, page * pageSize, pageSize);
         if (active) setMaterials(rows);
       } catch (err: unknown) {
         if (active) setError(err instanceof Error ? err.message : "Could not load the materials.");
@@ -104,15 +145,22 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
       active = false;
       window.clearTimeout(timer);
     };
-  }, [search, inventoryOnly, priceStatus, plantCode, page, reloadKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey, page, pageSize, reloadKey]);
 
-  const setMode = useCallback((mode: InventoryViewMode) => {
-    setViewMode(mode);
-    saveViewMode(mode);
+  useEffect(() => {
+    clearFlexiLookupCache();
   }, []);
+
+  useEffect(() => setPageDraft(String(page + 1)), [page]);
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   const closeDialog = useCallback(() => setEditing(null), []);
+  const closeLocations = useCallback(() => setLocating(null), []);
+  const afterLocations = useCallback(() => {
+    setLocating(null);
+    reload();
+  }, [reload]);
   const afterSave = useCallback(() => {
     setEditing(null);
     reload();
@@ -123,312 +171,327 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
     reload();
   }, [reload]);
 
-  /** After ERP pull: clear filters that hide new rows and jump to the inventory list. */
-  const afterPulled = useCallback((hint?: { plantCode?: string }) => {
-    setSearch("");
-    setInventoryOnly(false);
-    setPriceStatus("");
-    setPlantCode(hint?.plantCode?.trim().toUpperCase() || "");
+  const changeView = (next: MaterialView) => {
+    setView(next);
+    store(VIEW_KEY, next);
+  };
+
+  const changePageSize = (next: number) => {
+    setPageSize(next);
+    store(SIZE_KEY, next);
     setPage(0);
-    setViewMode("list");
-    saveViewMode("list");
-    reload();
-    window.requestAnimationFrame(() => {
-      document.getElementById("sinv-material-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }, [reload]);
+  };
+
+  const goToPage = (target: number) => {
+    const last = (pageCount ?? page + 2) - 1;
+    setPage(Math.min(Math.max(0, target), last));
+  };
+
+  const clearAll = () => {
+    setFlexi({});
+    setSearch("");
+    setActiveViewId(null);
+    setPage(0);
+  };
+
+  const selectView = useCallback(
+    (picked: FlexiView) => {
+      setFlexi(compactValues(MATERIAL_FLEXI_FIELDS, picked.values));
+      setPage(0);
+      const mode = picked.extra?.view;
+      if (typeof mode === "string" && (VIEW_IDS as readonly string[]).includes(mode)) changeView(mode as MaterialView);
+      if (picked.layout) updatePrefs({ ...prefs, layout: picked.layout });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefs, updatePrefs],
+  );
+
+  const defaultApplied = useRef(false);
+  useEffect(() => {
+    if (!prefsLoaded || defaultApplied.current) return;
+    defaultApplied.current = true;
+    const preferred = prefs.views.find((entry) => entry.id === prefs.defaultViewId);
+    if (preferred) {
+      setActiveViewId(preferred.id);
+      selectView(preferred);
+    }
+  }, [prefsLoaded, prefs, selectView]);
+
+  const loaders = useMemo(() => {
+    const map: Record<string, FlexiLookupLoader> = {};
+    for (const def of MATERIAL_FLEXI_FIELDS) {
+      if (!isLookupField(def.id)) continue;
+      const field = def.id;
+      map[def.id] = async (text, index, limit, signal) => {
+        const page = await lookupMaterialField(field, text, index, limit, signal);
+        return { items: page.items.map(toLookupOption), total: page.total };
+      };
+    }
+    return map;
+  }, []);
+  const loadLookup = useCallback((fieldId: string) => loaders[fieldId], [loaders]);
+
+  const countMatches = useCallback(
+    (values: FlexiValues, signal: AbortSignal) => getMaterialCount(toMaterialFilters(values, search), signal),
+    [search],
+  );
+
+  const smartFilter = useCallback(
+    (text: string) => parseMaterialSmartFilter(text, async (field, query) => (await lookupMaterialField(field, query, 0, 20)).items),
+    [],
+  );
+
+  const openNaming = async () => {
+    try {
+      setNamingGroups((await getMaterialFacets({})).groups);
+    } catch {
+      setNamingGroups([]);
+    }
+  };
+
+  const toggleQuick = (id: string) => {
+    const quick = MATERIAL_QUICK_FILTERS.find((entry) => entry.id === id);
+    if (!quick) return;
+    applyFlexi(toggleQuickFilter(quick, flexi));
+    setActiveViewId(null);
+  };
+
+  const from = materials.length === 0 ? 0 : page * pageSize + 1;
+  const to = page * pageSize + materials.length;
+  const hasNext = pageCount === null ? materials.length === pageSize : page + 1 < pageCount;
 
   return (
-    <div className="sila-me sinv-page">
-      <PageHeader
-        className="pud-page-header"
-        title="Material Master"
-        description="Item Master materials with their inventory controls, plant valuation, approved unit price and UOM conversions. Browse as a catalog grid or dense list."
+    <div className="sila-me sinv-page lic-page lic-mm" data-testid="material-master">
+      <header className="lic-header">
+        <div className="lic-brand">
+          <span className="lic-logo" aria-hidden>S</span>
+          <div>
+            <p className="lic-eyebrow">Inventory</p>
+            <h1>Material Master</h1>
+          </div>
+        </div>
+        <div className="lic-header__right">
+          <SilaMaterialExcelPanel
+            canImport={canManageMasterData}
+            filters={filters}
+            hasFilters={hasFilters}
+            onImported={reload}
+          />
+        </div>
+      </header>
+
+      <section className="lic-omni lic-card lic-dash__control lic-mm-toolbar" aria-label="Search and filters">
+        <div className="lic-omni__bar">
+          <Search size={18} aria-hidden />
+          <input
+            id="sinv-mat-search"
+            type="search"
+            placeholder="Search code, description, group, category, type or barcode"
+            aria-label="Search materials"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(0);
+            }}
+          />
+        </div>
+        <div className="lic-lens lic-mm-scope" role="group" aria-label="Material scope">
+          {([[false, "All Materials"], [true, "Inventory Items"]] as const).map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              className={inventoryOnly === value ? "is-on" : ""}
+              aria-pressed={inventoryOnly === value}
+              onClick={() => {
+                const next = { ...flexi };
+                if (value) next.inventoryOnly = { flag: true };
+                else delete next.inventoryOnly;
+                applyFlexi(next);
+                setActiveViewId(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="lic-mm-right">
+          <div className="lic-lens lic-mm-views" role="group" aria-label="View">
+            {VIEWS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={view === option.id ? "is-on" : ""}
+                aria-pressed={view === option.id}
+                title={`${option.label} view`}
+                onClick={() => changeView(option.id)}
+              >
+                {option.icon}
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={`lic-mm-flexibtn${panelOpen ? " is-open" : ""}${flexiCount > 0 ? " has-filters" : ""}`}
+            aria-expanded={panelOpen}
+            aria-controls="material-flexi-filter"
+            onClick={() => setPanelOpen((current) => !current)}
+          >
+            <Filter size={15} aria-hidden />
+            <span>Flexi Filter{flexiCount > 0 ? ` (${flexiCount})` : ""}</span>
+            <ChevronDown size={14} aria-hidden className="lic-mm-flexibtn__chev" />
+          </button>
+        </div>
+      </section>
+
+      <SilaFlexiFilter
+        id="material-flexi-filter"
+        fields={MATERIAL_FLEXI_FIELDS}
+        applied={flexi}
+        onApply={applyFlexi}
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        loadLookup={loadLookup}
+        countMatches={countMatches}
+        prefs={prefs}
+        onPrefsChange={updatePrefs}
+        builtInViews={MATERIAL_BUILT_IN_VIEWS}
+        activeViewId={activeViewId}
+        onActiveView={setActiveViewId}
+        onSelectView={selectView}
+        captureExtra={() => ({ view })}
+        smartFilter={smartFilter}
+        fieldActions={canManageMasterData ? {
+          materialGroup: <button type="button" onClick={() => void openNaming()}>Name groups</button>,
+        } : undefined}
       />
 
-      {canManageMasterData && <SilaMaterialErpPullPanel onPulled={afterPulled} />}
+      <div className="lic-mm-quick" role="group" aria-label="Quick filters">
+        {MATERIAL_QUICK_FILTERS.map((quick) => (
+          <button
+            key={quick.id}
+            type="button"
+            className={isQuickFilterOn(quick, flexi) ? "is-on" : ""}
+            aria-pressed={isQuickFilterOn(quick, flexi)}
+            onClick={() => toggleQuick(quick.id)}
+          >
+            {quick.label}
+          </button>
+        ))}
+      </div>
 
-      <section className="sila-card" id="sinv-material-list">
-        <div className="sila-card-header">
-          <h2 className="sila-card-title">Item Master inventory</h2>
-          <div className="sinv-header-actions">
-            <div className="sinv-view-toggle" role="group" aria-label="Item Master view">
-              <button
-                type="button"
-                className={`sila-btn sila-btn--sm ${viewMode === "catalog" ? "sila-btn--primary" : "sila-btn--secondary"}`}
-                aria-pressed={viewMode === "catalog"}
-                onClick={() => setMode("catalog")}
-              >
-                Catalog
-              </button>
-              <button
-                type="button"
-                className={`sila-btn sila-btn--sm ${viewMode === "list" ? "sila-btn--primary" : "sila-btn--secondary"}`}
-                aria-pressed={viewMode === "list"}
-                onClick={() => setMode("list")}
-              >
-                List
-              </button>
-            </div>
-            <SilaMaterialExcelPanel
-              canImport={canManageMasterData}
-              search={search}
-              priceStatus={priceStatus}
-              inventoryOnly={inventoryOnly}
-              onImported={reload}
-            />
-          </div>
-        </div>
-        <div className="sinv-filters">
-          <div className="sila-field sinv-grow">
-            <label className="sila-label" htmlFor="sinv-mat-search">Search description, code or barcode</label>
-            <input
-              id="sinv-mat-search"
-              className="sila-input"
-              type="search"
-              placeholder="Description, material code or barcode"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(0);
-              }}
-            />
-          </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="sinv-mat-plant">Plant (valuation)</label>
-            <select
-              id="sinv-mat-plant"
-              className="sila-input"
-              value={plantCode}
-              onChange={(event) => {
-                setPlantCode(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">All plants</option>
-              {plants.map((plant) => (
-                <option key={plant.code} value={plant.code}>{plant.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="sinv-mat-price-status">Price status</label>
-            <select
-              id="sinv-mat-price-status"
-              className="sila-input"
-              value={priceStatus}
-              onChange={(event) => {
-                setPriceStatus(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">All</option>
-              {SILA_PRICE_STATUSES.map((status) => <option key={status} value={status}>{priceStatusLabel(status)}</option>)}
-            </select>
-          </div>
-          <label className="sila-choice">
-            <input
-              type="checkbox"
-              checked={inventoryOnly}
-              onChange={(event) => {
-                setInventoryOnly(event.target.checked);
-                setPage(0);
-              }}
-            />
-            Inventory items only
-          </label>
-        </div>
-        {plantCode && (
-          <p className="sila-help sinv-filter-note">
-            Showing materials assigned to plant <strong>{plantCode}</strong>. Valuation area follows the selected plant.
-          </p>
-        )}
+      <FlexiAppliedBar
+        defs={MATERIAL_FLEXI_FIELDS}
+        values={flexi}
+        onChange={(values) => {
+          applyFlexi(values);
+          setActiveViewId(null);
+        }}
+        onClearAll={clearAll}
+      />
+
+      <section className="lic-mm__list">
         {loading ? (
-          <Loader size={24} message="Loading materials..." />
+          <div className="lic-mm-skeleton" role="status" aria-label="Loading materials">
+            {Array.from({ length: 8 }, (_, row) => <span key={row} aria-hidden />)}
+          </div>
         ) : error ? (
           <EmptyState
             variant="error"
             title="Couldn't load the materials"
             description={error}
-            action={<button type="button" className="sila-btn sila-btn--secondary" onClick={reload}>Try again</button>}
+            action={<button type="button" className="lic-btn lic-btn--ghost" onClick={reload}>Try again</button>}
           />
         ) : materials.length === 0 ? (
-          <EmptyState title={page > 0 ? "No more materials" : "No materials found"} />
-        ) : viewMode === "catalog" ? (
-          <div className="sinv-catalog-wrap">
-            <SilaMaterialCatalogGrid
-              materials={materials}
-              plantCode={plantCode}
-              canManage={canManage}
-              canManageMasterData={canManageMasterData}
-              onDetail={setDetailId}
-              onPrice={setPricing}
-              onEdit={setEditing}
-            />
-          </div>
+          <EmptyState
+            title={page > 0 ? "No more materials" : hasFilters ? "No materials match the selected filters." : "No materials found"}
+            action={hasFilters && page === 0 ? (
+              <div className="lic-mm-empty-actions">
+                <button type="button" className="lic-btn lic-btn--ghost" onClick={clearAll}>Clear Filters</button>
+                <button type="button" className="lic-btn lic-btn--ghost" onClick={() => setPanelOpen(true)}>Modify Filters</button>
+              </div>
+            ) : undefined}
+          />
         ) : (
-          <div className="sila-table-wrap">
-            <table className="sila-table">
-              <thead>
-                <tr>
-                  <th scope="col">Code</th>
-                  <th scope="col">Description</th>
-                  <th scope="col">Plants</th>
-                  <th scope="col">Material group</th>
-                  <th scope="col">Base UOM</th>
-                  <th scope="col" className="sinv-num">Unit price</th>
-                  <th scope="col">Price status</th>
-                  <th scope="col">Barcode</th>
-                  <th scope="col">Inventory</th>
-                  <th scope="col">Conversions</th>
-                  <th scope="col">Valuation</th>
-                  <th scope="col">Source</th>
-                  <th scope="col"><span className="sila-visually-hidden">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {materials.map((material) => {
-                  const plantsList = material.plantCodes ?? [];
-                  const valuationPlant = plantCode || (plantsList.length === 1 ? plantsList[0] : null);
-                  const description = displayDescription(material.description, material.materialCode);
-                  return (
-                    <tr key={material.id}>
-                      <td>
-                        <span className="sila-cell-strong">{material.materialCode}</span>
-                      </td>
-                      <td>
-                        {description
-                          ? <span className="sila-cell-strong">{description}</span>
-                          : <span className="sila-me-flag sila-me-flag--bad">Missing description</span>}
-                      </td>
-                      <td>
-                        {plantsList.length === 0
-                          ? "—"
-                          : plantsList.map((code, index) => (
-                              <span key={code} className="sinv-sub">
-                                {code}
-                                {material.plantPropertyNames?.[index] && material.plantPropertyNames[index] !== code
-                                  ? ` · ${material.plantPropertyNames[index]}`
-                                  : ""}
-                              </span>
-                            ))}
-                      </td>
-                      <td>{material.materialGroup || "—"}</td>
-                      <td>{material.baseUom}</td>
-                      <td className="sinv-num">
-                        {material.unitCost === null || material.unitCost === undefined
-                          ? <span className="sila-me-flag sila-me-flag--bad">Price missing</span>
-                          : formatPrice(material.unitCost, material.currency, material.approvedPriceUom || material.baseUom)}
-                        {material.proposedUnitCost !== null && material.proposedUnitCost !== undefined && (
-                          <span className="sinv-sub">
-                            Proposed {formatPrice(material.proposedUnitCost, material.currency, material.proposedPriceUom || material.baseUom)}
-                          </span>
-                        )}
-                      </td>
-                      <td><SilaPriceStatusBadge status={material.priceStatus} /></td>
-                      <td>{material.barcode || "—"}</td>
-                      <td>
-                        {material.isInventoryItem
-                          ? <span className="sila-badge sila-badge--success">{codeLabel(material.inventoryType || "STOCK")}</span>
-                          : <span className="sila-badge sila-badge--neutral">{material.inventoryType ? codeLabel(material.inventoryType) : "Non-inventory"}</span>}
-                        {(material.batchManaged || material.expiryManaged || material.serialManaged) && (
-                          <span className="sinv-sub">
-                            {[material.batchManaged && "Batch", material.expiryManaged && "Expiry", material.serialManaged && "Serial"]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        )}
-                        {material.expiryManaged && <span className="sinv-sub">Shelf life {material.shelfLifeDays ?? "—"} days</span>}
-                      </td>
-                      <td>
-                        {material.conversions.length === 0
-                          ? "—"
-                          : material.conversions.map((conversion) => (
-                              <span key={`${conversion.fromUom}-${conversion.toUom}`} className="sinv-sub">
-                                1 {conversion.fromUom} = {conversion.factor} {conversion.toUom}
-                              </span>
-                            ))}
-                      </td>
-                      <td>
-                        {material.priceControl ? (material.priceControl === "S" ? "Standard price" : "Moving average") : "—"}
-                        {(material.valuationClass || material.materialType) && (
-                          <span className="sinv-sub">{[material.valuationClass, material.materialType].filter(Boolean).join(" · ")}</span>
-                        )}
-                        {valuationPlant
-                          ? <span className="sinv-sub">Valuation area {valuationPlant}</span>
-                          : plantsList.length > 1
-                            ? <span className="sinv-sub">Valuation by plant — filter to one plant</span>
-                            : null}
-                        {material.companyCode && <span className="sinv-sub">Company {material.companyCode}</span>}
-                      </td>
-                      <td>
-                        {material.source === "ERP" ? "ERP" : "Item Master"}
-                        {material.updatedAt && <span className="sinv-sub">Updated {new Date(material.updatedAt).toLocaleDateString()}</span>}
-                      </td>
-                      <td className="sila-cell-actions">
-                        <div className="sinv-inline">
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--primary sila-btn--sm"
-                            aria-label={`Open ${material.materialCode} detail`}
-                            onClick={() => setDetailId(material.id)}
-                          >
-                            Detail
-                          </button>
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--secondary sila-btn--sm"
-                            aria-label={`Unit price of ${material.materialCode}`}
-                            onClick={() => setPricing(material)}
-                          >
-                            {canManageMasterData ? "Update unit price" : "Price"}
-                          </button>
-                          {canManage && (
-                            <button
-                              type="button"
-                              className="sila-btn sila-btn--secondary sila-btn--sm"
-                              aria-label={`Edit ${material.materialCode}`}
-                              onClick={() => setEditing(material)}
-                            >
-                              Edit
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <SilaMaterialList
+            materials={materials}
+            view={view}
+            canManage={canManage}
+            canManageMasterData={canManageMasterData}
+            onPrice={setPricing}
+            onEdit={setEditing}
+            onLocations={setLocating}
+          />
         )}
-        {!error && (page > 0 || materials.length === PAGE_SIZE) && (
-          <div className="sinv-pager">
-            <span>Page {page + 1}</span>
-            <div className="sinv-inline">
-              <button
-                type="button"
-                className="sila-btn sila-btn--secondary sila-btn--sm"
-                disabled={page === 0 || loading}
-                onClick={() => setPage((current) => Math.max(0, current - 1))}
+
+        {!error && (page > 0 || materials.length > 0) && (
+          <div className="lic-pager lic-mm-pager" data-testid="material-pager">
+            <span>
+              {from.toLocaleString()}–{to.toLocaleString()}
+              {total !== null && <> of <strong>{total.toLocaleString()}</strong></>} materials
+            </span>
+            <div className="lic-mm-pager__controls">
+              <label className="lic-mm-select lic-mm-select--inline" htmlFor="sinv-mat-page-size">
+                <span>Rows</span>
+                <select id="sinv-mat-page-size" value={pageSize} onChange={(event) => changePageSize(Number(event.target.value))}>
+                  {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              <button type="button" className="lic-icon-btn" aria-label="First page" title="First page" disabled={page === 0 || loading} onClick={() => goToPage(0)}>
+                <ChevronsLeft size={15} aria-hidden />
+              </button>
+              <button type="button" className="lic-icon-btn" aria-label="Previous page" title="Previous page" disabled={page === 0 || loading} onClick={() => goToPage(page - 1)}>
+                <ChevronLeft size={15} aria-hidden />
+              </button>
+              <form
+                className="lic-mm-pager__jump"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const target = Number(pageDraft);
+                  if (Number.isFinite(target)) goToPage(Math.floor(target) - 1);
+                }}
               >
-                Previous
+                <input
+                  aria-label="Page number"
+                  inputMode="numeric"
+                  value={pageDraft}
+                  onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
+                />
+                <span>{pageCount !== null ? `of ${pageCount.toLocaleString()}` : ""}</span>
+              </form>
+              <button type="button" className="lic-icon-btn" aria-label="Next page" title="Next page" disabled={!hasNext || loading} onClick={() => goToPage(page + 1)}>
+                <ChevronRight size={15} aria-hidden />
               </button>
               <button
                 type="button"
-                className="sila-btn sila-btn--secondary sila-btn--sm"
-                disabled={materials.length < PAGE_SIZE || loading}
-                onClick={() => setPage((current) => current + 1)}
+                className="lic-icon-btn"
+                aria-label="Last page"
+                title="Last page"
+                disabled={pageCount === null || !hasNext || loading}
+                onClick={() => goToPage((pageCount ?? 1) - 1)}
               >
-                Next
+                <ChevronsRight size={15} aria-hidden />
               </button>
             </div>
           </div>
         )}
       </section>
 
+      {canManageMasterData && <SilaMaterialErpPullPanel onPulled={reload} />}
+
+      {namingGroups && (
+        <GroupNamingDialog
+          groups={namingGroups}
+          onClose={() => setNamingGroups(null)}
+          onSaved={() => {
+            setNamingGroups(null);
+            clearFlexiLookupCache();
+            reload();
+          }}
+        />
+      )}
+      {locating && <SilaMaterialLocationsDialog material={locating} onClose={closeLocations} onSaved={afterLocations} />}
       {editing && <SilaMaterialDialog material={editing} onClose={closeDialog} onSaved={afterSave} />}
-      {detailId && <SilaMaterialDetailPanel materialId={detailId} onClose={() => setDetailId(null)} />}
       {pricing && (
         <SilaMaterialPricePanel
           material={pricing}
