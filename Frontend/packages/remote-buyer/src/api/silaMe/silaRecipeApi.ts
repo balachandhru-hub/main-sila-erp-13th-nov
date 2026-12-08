@@ -282,6 +282,12 @@ export interface SilaRecipeFilters {
   search?: string;
   familyId?: string;
   categoryId?: string;
+  /** Recipes assigned under this property. */
+  propertyId?: string;
+  /** Recipes assigned to locations for this commercial outlet. */
+  outletId?: string;
+  /** Recipes assigned to this kitchen / outlet location. */
+  locationId?: string;
   /** Only recipes with an approved version that sells. */
   active?: boolean;
   index?: number;
@@ -316,6 +322,9 @@ export const getRecipes = async (filters: SilaRecipeFilters = {}): Promise<SilaR
     if (filters.search?.trim()) params.search = filters.search.trim();
     if (filters.familyId) params.familyId = filters.familyId;
     if (filters.categoryId) params.categoryId = filters.categoryId;
+    if (filters.propertyId) params.propertyId = filters.propertyId;
+    if (filters.outletId) params.outletId = filters.outletId;
+    if (filters.locationId) params.locationId = filters.locationId;
     if (filters.active) params.active = true;
     const response = await axiosInstance.get<SilaRecipePage>(`${BASE}/recipes`, { params });
     return { ...response.data, items: list(response.data?.items) };

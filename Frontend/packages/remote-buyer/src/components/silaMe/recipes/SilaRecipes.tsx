@@ -5,9 +5,11 @@ import { EmptyState, Loader, Modal, toastService } from "@vosox/shared-ui";
 import {
   deleteInactiveRecipe,
   deleteRecipeDraft,
+  getRecipe,
   getRecipes,
   type SilaRecipeListItem,
 } from "../../../api/silaMe/silaRecipeApi";
+import { getMyLocations, type SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import {
   DELETE_DRAFT_BODY,
   DELETE_DRAFT_CONFIRM_LABEL,
@@ -42,6 +44,9 @@ import SilaIngredientIntelligencePanel from "./swap/SilaIngredientIntelligence";
 import SilaSubstitutionRulesPanel from "./swap/SilaSubstitutionRulesPanel";
 import SilaRecipeOutletReassign from "./swap/SilaRecipeOutletReassign";
 import SilaRecipeMenuPriceChange from "./swap/SilaRecipeMenuPriceChange";
+import RecipeLocationScopeFilters, {
+  type RecipeLocationScope,
+} from "./RecipeLocationScopeFilters";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
 import { PRODUCT_CLASSES } from "./recipeHospitality";
 import {
@@ -78,6 +83,7 @@ import { StudioDrawer, StudioShell } from "../studio";
 import {
   RspActionsMenu,
   RspButton,
+  RspBulkActionBar,
   RspCatalog,
   RspCommandBar,
   RspEmpty,
@@ -138,6 +144,11 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   const [categoryId, setCategoryId] = useState("");
   const [productClass, setProductClass] = useState("");
   const [itemMode, setItemMode] = useState("");
+  const [locationScope, setLocationScope] = useState<RecipeLocationScope>({
+    propertyId: "",
+    outletId: "",
+    locationId: "",
+  });
   const [sortBy, setSortBy] = useState<CatalogSortOption>("default");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -163,8 +174,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     route.kind !== "overview" && isCulinaryWorkspaceRoute(route),
   );
   const [swapRecipe, setSwapRecipe] = useState<SilaRecipeListItem | null>(null);
-  const [reassignRecipe, setReassignRecipe] = useState<SilaRecipeListItem | null>(null);
-  const [priceChangeRecipe, setPriceChangeRecipe] = useState<SilaRecipeListItem | null>(null);
+  const [reassignRecipes, setReassignRecipes] = useState<SilaRecipeListItem[] | null>(null);
+  const [priceChangeRecipes, setPriceChangeRecipes] = useState<SilaRecipeListItem[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [studioTool, setStudioTool] = useState<"bulk-swap" | "rules" | "intelligence" | "history" | null>(null);
 
   const culinaryFlags = aiStatus?.featureFlags ?? DEFAULT_CULINARY_FEATURE_FLAGS;
@@ -187,26 +199,88 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const result = await getRecipes({
+      const hasLocationFilter = Boolean(
+        locationScope.propertyId || locationScope.outletId || locationScope.locationId,
+      );
+      const baseFilters = {
         status: status === ACTIVE_FILTER ? "" : status,
         active: status === ACTIVE_FILTER ? true : undefined,
         familyId,
         categoryId,
         productClass: productClass || undefined,
         itemMode: itemMode || undefined,
+        propertyId: locationScope.propertyId || undefined,
+        outletId: locationScope.outletId || undefined,
+        locationId: locationScope.locationId || undefined,
         search: appliedSearch,
-        index: page - 1,
-        limit: pageSize,
+      };
+
+      // Location filters: ask the API when supported; also refine client-side so the catalog
+      // still scopes correctly if the Buyer host has not been rebuilt with the new params yet.
+      const result = await getRecipes({
+        ...baseFilters,
+        index: hasLocationFilter ? 0 : page - 1,
+        limit: hasLocationFilter ? 200 : pageSize,
       });
-      setRows(result.items);
-      setTotal(result.total);
+
+      if (!hasLocationFilter) {
+        setRows(result.items);
+        setTotal(result.total);
+        return;
+      }
+
+      const locations: SilaLocation[] = await getMyLocations().catch(() => []);
+      const locationById = new Map(locations.map((location) => [location.id, location]));
+      const matchesScope = (outletLocationId: string): boolean => {
+        const location = locationById.get(outletLocationId);
+        if (locationScope.locationId) {
+          return outletLocationId === locationScope.locationId;
+        }
+        if (!location) return false;
+        if (locationScope.propertyId && location.propertyId !== locationScope.propertyId) return false;
+        if (locationScope.outletId) {
+          const matchesOutlet =
+            location.outletId === locationScope.outletId || location.id === locationScope.outletId;
+          if (!matchesOutlet) return false;
+        }
+        return true;
+      };
+
+      const kept: SilaRecipeListItem[] = [];
+      for (const item of result.items) {
+        if (!item.outletCount) continue;
+        try {
+          const detail = await getRecipe(item.id);
+          if ((detail.outletPrices || []).some((row) => matchesScope(row.outletLocationId))) {
+            kept.push(item);
+          }
+        } catch {
+          // Skip recipes that cannot be inspected for outlet scope.
+        }
+      }
+
+      const start = (page - 1) * pageSize;
+      setTotal(kept.length);
+      setRows(kept.slice(start, start + pageSize));
     } catch (err: unknown) {
       setRows([]);
       setError(err instanceof Error ? err.message : "Could not load the recipes.");
     } finally {
       setLoading(false);
     }
-  }, [status, familyId, categoryId, productClass, itemMode, appliedSearch, page, pageSize]);
+  }, [
+    status,
+    familyId,
+    categoryId,
+    productClass,
+    itemMode,
+    locationScope.propertyId,
+    locationScope.outletId,
+    locationScope.locationId,
+    appliedSearch,
+    page,
+    pageSize,
+  ]);
 
   useEffect(() => {
     if (effectiveRoute.kind === "list" && panelView === "recipes") load();
@@ -255,6 +329,47 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     return copy;
   }, [rows, sortBy]);
 
+  const selectableRows = useMemo(
+    () => sortedRows.filter((row) => row.status !== "INACTIVE"),
+    [sortedRows],
+  );
+  const selectedRows = useMemo(
+    () => sortedRows.filter((row) => selectedIds.has(row.id)),
+    [sortedRows, selectedIds],
+  );
+  const allPageSelected =
+    selectableRows.length > 0 && selectableRows.every((row) => selectedIds.has(row.id));
+
+  const toggleSelectRow = useCallback((row: SilaRecipeListItem) => {
+    if (row.status === "INACTIVE") return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(row.id)) next.delete(row.id);
+      else next.add(row.id);
+      return next;
+    });
+  }, []);
+
+  const selectAllOnPage = useCallback(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const row of selectableRows) next.add(row.id);
+      return next;
+    });
+  }, [selectableRows]);
+
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+
+  useEffect(() => {
+    // Drop selections that left the current page result set.
+    setSelectedIds((prev) => {
+      if (!prev.size) return prev;
+      const visible = new Set(sortedRows.map((row) => row.id));
+      const next = new Set([...prev].filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [sortedRows]);
+
   const avgCost = useMemo(() => {
     const priced = rows.filter((row) => row.costComplete && row.totalCost > 0);
     if (priced.length === 0) return null;
@@ -272,6 +387,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     setItemMode("");
     setProductClass("");
     setCategoryId("");
+    setLocationScope({ propertyId: "", outletId: "", locationId: "" });
     setSearch("");
     setAppliedSearch("");
     setPage(1);
@@ -598,7 +714,17 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   }
 
   // --- Recipe Master Catalog ---
-  const filtered = Boolean(status || familyId || categoryId || productClass || itemMode || appliedSearch);
+  const filtered = Boolean(
+    status ||
+      familyId ||
+      categoryId ||
+      productClass ||
+      itemMode ||
+      appliedSearch ||
+      locationScope.propertyId ||
+      locationScope.outletId ||
+      locationScope.locationId,
+  );
   const activeProductClassLabel = PRODUCT_CLASSES.find((cls) => cls.id === productClass)?.label;
   const activeCategoryName = categories.find((cat) => cat.id === categoryId)?.name;
 
@@ -660,6 +786,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     familyId ? (families.find((family) => family.id === familyId)?.name ?? "Family") : "",
     activeProductClassLabel ?? "",
     activeCategoryName ?? "",
+    locationScope.propertyId ? "Property" : "",
+    locationScope.outletId ? "Outlet" : "",
+    locationScope.locationId ? "Kitchen" : "",
     appliedSearch ? `"${appliedSearch}"` : "",
   ]
     .filter(Boolean)
@@ -762,6 +891,15 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
             advancedTestId="recipe-category-filters-toggle"
             advancedExpanded={showFiltersDrawer}
             onAdvanced={() => setShowFiltersDrawer(true)}
+          />
+
+          <RecipeLocationScopeFilters
+            value={locationScope}
+            onChange={(next) => {
+              setLocationScope(next);
+              setPage(1);
+            }}
+            testId="recipe-master-location-filters"
           />
 
           {filtered && <RspFilterBanner text={filterSummary} onReset={clearRecipeFilters} />}
@@ -920,16 +1058,27 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
             </>
           ) : (
             <>
+              <RspBulkActionBar
+                count={selectedRows.length}
+                canManage={canManage}
+                allSelected={allPageSelected}
+                onSelectAll={selectAllOnPage}
+                onClear={clearSelection}
+                onReassign={() => setReassignRecipes(selectedRows)}
+                onPriceChange={() => setPriceChangeRecipes(selectedRows)}
+              />
               <RspCatalog
                 rows={sortedRows}
                 viewMode={viewMode}
                 canManage={canManage}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelectRow}
                 onOpen={setQuickRow}
                 onEdit={(row) => goEdit(row.id)}
                 onDelete={setDeleteTarget}
                 onSwap={canManage ? setSwapRecipe : undefined}
-                onReassignOutlet={canManage ? setReassignRecipe : undefined}
-                onPriceChange={canManage ? setPriceChangeRecipe : undefined}
+                onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
+                onPriceChange={canManage ? (row) => setPriceChangeRecipes([row]) : undefined}
               />
               <RspFooter
                 shown={sortedRows.length}
@@ -955,8 +1104,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           setQuickRow(null);
           goEdit(row.id);
         }}
-        onReassignOutlet={canManage ? setReassignRecipe : undefined}
-        onPriceChange={canManage ? setPriceChangeRecipe : undefined}
+        onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
+        onPriceChange={canManage ? (row) => setPriceChangeRecipes([row]) : undefined}
         onSwap={canManage ? setSwapRecipe : undefined}
         onOpenPos={() => {
           setQuickRow(null);
@@ -977,31 +1126,41 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         />
       )}
 
-      {reassignRecipe && (
+      {reassignRecipes?.length ? (
         <SilaRecipeOutletReassign
-          recipeId={reassignRecipe.id}
-          recipeName={reassignRecipe.name}
+          recipeIds={reassignRecipes.map((row) => row.id)}
+          recipeName={
+            reassignRecipes.length === 1
+              ? reassignRecipes[0].name
+              : `${reassignRecipes.length} recipes`
+          }
           canManage={canManage}
-          onClose={() => setReassignRecipe(null)}
+          onClose={() => setReassignRecipes(null)}
           onApplied={() => {
-            setReassignRecipe(null);
+            setReassignRecipes(null);
+            clearSelection();
             load();
           }}
         />
-      )}
+      ) : null}
 
-      {priceChangeRecipe && (
+      {priceChangeRecipes?.length ? (
         <SilaRecipeMenuPriceChange
-          recipeId={priceChangeRecipe.id}
-          recipeName={priceChangeRecipe.name}
+          recipeIds={priceChangeRecipes.map((row) => row.id)}
+          recipeName={
+            priceChangeRecipes.length === 1
+              ? priceChangeRecipes[0].name
+              : `${priceChangeRecipes.length} recipes`
+          }
           canManage={canManage}
-          onClose={() => setPriceChangeRecipe(null)}
+          onClose={() => setPriceChangeRecipes(null)}
           onApplied={() => {
-            setPriceChangeRecipe(null);
+            setPriceChangeRecipes(null);
+            clearSelection();
             load();
           }}
         />
-      )}
+      ) : null}
 
       <Modal
         isOpen={Boolean(deleteTarget)}

@@ -275,7 +275,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
 
   return (
     <div className="cs2-shell rsp-overview" data-testid="culinary-overview-workspace">
-      <section className="rsp-glass rsp-ov-toolbar" aria-label="Overview data source">
+      <section className="rsp-glass rsp-ov-toolbar" aria-label="Overview actions">
         <div className="rsp-ov-toolbar__copy">
           {demoMode ? (
             <div className="rsp-ov-toolbar__banner" role="status" data-testid="overview-demo-banner">
@@ -284,17 +284,10 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
                 Showing isolated preview metrics. No sample recipes, events, reservations, or purchase orders are written to any tenant database.
               </p>
             </div>
-          ) : (
-            <div className="rsp-ov-toolbar__banner" role="status">
-              <span className="rsp-ov-eyebrow">Live production tenant summary</span>
-              <p>
-                Metrics reflect your authorized SILA tenant database across Recipe Master, Material Requests, Events, and POS Consumption.
-              </p>
-            </div>
-          )}
-          <span className={`cs2-badge ${demoMode ? "cs2-badge--demo" : "cs2-badge--live"}`}>
-            {demoMode ? "Preview Dataset" : "Live Tenant Data"}
-          </span>
+          ) : null}
+          {demoMode ? (
+            <span className="cs2-badge cs2-badge--demo">Preview Dataset</span>
+          ) : null}
         </div>
         <div className="rsp-ov-toolbar__actions" data-testid="culinary-overview-actions">
           {demoEnabled && (

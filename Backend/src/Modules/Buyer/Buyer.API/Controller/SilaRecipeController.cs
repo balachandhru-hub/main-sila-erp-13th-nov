@@ -51,11 +51,14 @@ namespace Buyer.API.Controllers
             [FromQuery] string? search,
             [FromQuery] Guid? familyId,
             [FromQuery] Guid? categoryId,
+            [FromQuery] Guid? propertyId,
+            [FromQuery] Guid? outletId,
+            [FromQuery] Guid? locationId,
             [FromQuery] bool? active,
             [FromQuery] int index = 0,
             [FromQuery] int limit = 50)
         {
-            _logger.LogDebug($"Fetching recipes. Status: {status}, ItemMode: {itemMode}, ProductClass: {productClass}, Search: {search}, Index: {index}, Limit: {limit}");
+            _logger.LogDebug($"Fetching recipes. Status: {status}, ItemMode: {itemMode}, ProductClass: {productClass}, Search: {search}, PropertyId: {propertyId}, OutletId: {outletId}, LocationId: {locationId}, Index: {index}, Limit: {limit}");
             SilaRecipePageDto result = await _mediator.Send(new GetSilaRecipesQuery
             {
                 OrganizationId = GetOrganizationId(),
@@ -67,6 +70,9 @@ namespace Buyer.API.Controllers
                 Search = search,
                 FamilyId = familyId,
                 CategoryId = categoryId,
+                PropertyId = propertyId,
+                OutletId = outletId,
+                LocationId = locationId,
                 Active = active,
                 Index = index,
                 Limit = limit

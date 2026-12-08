@@ -13,7 +13,10 @@ import { writeFromDetail } from "../recipeWriteModel";
 import "./SilaSmartIngredientSwap.css";
 
 export interface SilaRecipeOutletReassignProps {
-  recipeId: string;
+  /** Single-recipe shortcut (still supported). */
+  recipeId?: string;
+  /** One or more recipes to reassign together. */
+  recipeIds?: string[];
   recipeName?: string;
   canManage: boolean;
   onClose: () => void;
@@ -37,15 +40,25 @@ const isAssignableLocation = (loc: SilaLocation): boolean => {
 const locationLabel = (loc: SilaLocation): string =>
   `${loc.locationName} (${loc.locationCode})${loc.propertyName ? ` · ${loc.propertyName}` : ""}`;
 
-/** Swap-style drawer: reassign outlets with searchable add + per-outlet POS/price. */
+const normalizeRecipeIds = (recipeId?: string, recipeIds?: string[]): string[] => {
+  const fromList = (recipeIds || []).filter(Boolean);
+  if (fromList.length) return [...new Set(fromList)];
+  return recipeId ? [recipeId] : [];
+};
+
+/** Swap-style drawer: reassign outlets with searchable add + per-outlet POS/price (supports multi-recipe). */
 const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   recipeId,
+  recipeIds,
   recipeName,
   canManage,
   onClose,
   onApplied,
 }) => {
-  const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
+  const targetIds = useMemo(() => normalizeRecipeIds(recipeId, recipeIds), [recipeId, recipeIds]);
+  const isBulk = targetIds.length > 1;
+
+  const [primaryDetail, setPrimaryDetail] = useState<SilaRecipeDetail | null>(null);
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [drafts, setDrafts] = useState<OutletDraft[]>([]);
@@ -56,39 +69,50 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   const [propertyFilter, setPropertyFilter] = useState("");
 
   const load = useCallback(async () => {
+    if (!targetIds.length) {
+      setError("No recipes selected.");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const [recipe, locs, props] = await Promise.all([
-        getRecipe(recipeId),
+        getRecipe(targetIds[0]),
         getLocations("ACTIVE"),
         getProperties().catch(() => [] as Property[]),
       ]);
-      setDetail(recipe);
+      setPrimaryDetail(recipe);
       setProperties(props);
       const assignable = locs.filter(isAssignableLocation);
       setLocations(assignable.length ? assignable : locs);
-      const current = (recipe.outletPrices || []).map((row) => ({
-        id: row.outletLocationId,
-        label: `${row.locationName || "Outlet"}${row.locationCode ? ` (${row.locationCode})` : ""}`,
-        menuPrice: row.menuPrice != null ? String(row.menuPrice) : "",
-        posCode: row.posCode || recipe.posCode || "",
-        posItem: row.posItem || recipe.posItem || "",
-        currency: row.currency ?? recipe.currency ?? null,
-      }));
-      setDrafts(current);
+      // Bulk starts blank so the chef defines the shared assignment; single keeps current outlets.
+      if (isBulk) {
+        setDrafts([]);
+      } else {
+        setDrafts(
+          (recipe.outletPrices || []).map((row) => ({
+            id: row.outletLocationId,
+            label: `${row.locationName || "Outlet"}${row.locationCode ? ` (${row.locationCode})` : ""}`,
+            menuPrice: row.menuPrice != null ? String(row.menuPrice) : "",
+            posCode: row.posCode || recipe.posCode || "",
+            posItem: row.posItem || recipe.posItem || "",
+            currency: row.currency ?? recipe.currency ?? null,
+          })),
+        );
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not load recipe outlets.");
     } finally {
       setLoading(false);
     }
-  }, [recipeId]);
+  }, [targetIds, isBulk]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const selectedIds = useMemo(() => new Set(drafts.map((row) => row.id)), [drafts]);
+  const assignedIds = useMemo(() => new Set(drafts.map((row) => row.id)), [drafts]);
 
   const propertyOptions = useMemo(() => {
     const nameById = new Map(properties.map((property) => [property.id, property.propertyName]));
@@ -111,9 +135,9 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   const filteredLocations = useMemo(
     () =>
       locations.filter(
-        (loc) => !selectedIds.has(loc.id) && (!propertyFilter || loc.propertyId === propertyFilter),
+        (loc) => !assignedIds.has(loc.id) && (!propertyFilter || loc.propertyId === propertyFilter),
       ),
-    [locations, selectedIds, propertyFilter],
+    [locations, assignedIds, propertyFilter],
   );
 
   const searchHits = useMemo(() => {
@@ -127,16 +151,16 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   }, [filteredLocations, outletSearch]);
 
   const addOutlet = (loc: SilaLocation) => {
-    if (selectedIds.has(loc.id)) return;
+    if (assignedIds.has(loc.id)) return;
     setDrafts((prev) => [
       ...prev,
       {
         id: loc.id,
         label: locationLabel(loc),
         menuPrice: "",
-        posCode: detail?.posCode || "",
-        posItem: detail?.posItem || "",
-        currency: detail?.currency ?? null,
+        posCode: primaryDetail?.posCode || "",
+        posItem: primaryDetail?.posItem || "",
+        currency: primaryDetail?.currency ?? null,
       },
     ]);
     setOutletSearch("");
@@ -151,7 +175,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   };
 
   const save = async () => {
-    if (!detail || !canManage) return;
+    if (!canManage || !targetIds.length) return;
     if (!drafts.length) {
       toastService.error("Select at least one outlet.");
       return;
@@ -173,9 +197,16 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
         posCode: row.posCode.trim() || null,
         posItem: row.posItem.trim() || null,
       }));
-      const payload = writeFromDetail(detail);
-      await updateRecipe(recipeId, { ...payload, outletPrices });
-      toastService.success("Outlet assignment updated.");
+      for (const id of targetIds) {
+        const detail = id === primaryDetail?.id ? primaryDetail : await getRecipe(id);
+        const payload = writeFromDetail(detail);
+        await updateRecipe(id, { ...payload, outletPrices });
+      }
+      toastService.success(
+        isBulk
+          ? `Outlet assignment updated for ${targetIds.length} recipes.`
+          : "Outlet assignment updated.",
+      );
       onApplied?.();
       onClose();
     } catch (err: unknown) {
@@ -186,6 +217,10 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
       setBusy(false);
     }
   };
+
+  const subtitle = isBulk
+    ? `${targetIds.length} recipes selected · shared POS code and menu price per outlet`
+    : `${recipeName || primaryDetail?.name || "Recipe"} · set POS code and menu price per outlet`;
 
   return (
     <>
@@ -203,7 +238,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
               <Store size={18} aria-hidden style={{ verticalAlign: "-3px", marginRight: 6 }} />
               Reassign outlets
             </h2>
-            <p>{recipeName || detail?.name || "Recipe"} · set POS code and menu price per outlet</p>
+            <p>{subtitle}</p>
           </div>
           <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" onClick={onClose} aria-label="Close">
             <X size={16} aria-hidden />
@@ -214,7 +249,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
           {loading ? <Loader /> : null}
           {error ? <p className="sis-flags sis-flags--block">{error}</p> : null}
 
-          {!loading && detail ? (
+          {!loading && (primaryDetail || isBulk) ? (
             <>
               <div className="sis-section">
                 <h3>Add outlet</h3>
@@ -292,7 +327,11 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
               <div className="sis-section">
                 <h3>Assigned outlets ({drafts.length})</h3>
                 {drafts.length === 0 ? (
-                  <p className="sis-meta">No outlets assigned yet.</p>
+                  <p className="sis-meta">
+                    {isBulk
+                      ? "Add the outlets to apply across every selected recipe."
+                      : "No outlets assigned yet."}
+                  </p>
                 ) : (
                   <div className="sis-ing-list">
                     {drafts.map((row) => (
@@ -335,7 +374,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
                         <button
                           type="button"
                           className="sila-btn sila-btn--ghost sila-btn--sm"
-                          disabled={!canManage || busy || drafts.length <= 1}
+                          disabled={!canManage || busy || (!isBulk && drafts.length <= 1)}
                           onClick={() => removeOutlet(row.id)}
                         >
                           Remove
@@ -360,7 +399,11 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
             disabled={!canManage || busy || loading || !drafts.length}
             onClick={() => void save()}
           >
-            {busy ? "Saving…" : "Save assignment"}
+            {busy
+              ? "Saving…"
+              : isBulk
+                ? `Save for ${targetIds.length} recipes`
+                : "Save assignment"}
           </button>
         </div>
       </aside>

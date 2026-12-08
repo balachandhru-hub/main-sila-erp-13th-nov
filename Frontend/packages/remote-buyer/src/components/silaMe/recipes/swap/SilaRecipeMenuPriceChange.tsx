@@ -11,7 +11,10 @@ import { writeFromDetail } from "../recipeWriteModel";
 import "./SilaSmartIngredientSwap.css";
 
 export interface SilaRecipeMenuPriceChangeProps {
-  recipeId: string;
+  /** Single-recipe shortcut (still supported). */
+  recipeId?: string;
+  /** One or more recipes to update together. */
+  recipeIds?: string[];
   recipeName?: string;
   canManage: boolean;
   onClose: () => void;
@@ -25,17 +28,28 @@ type PriceDraft = {
   posCode: string;
   posItem: string;
   currency: string | null;
+  recipeCount: number;
 };
 
-/** Swap-style drawer: select outlets, then edit menu price / POS only for those selected. */
+const normalizeRecipeIds = (recipeId?: string, recipeIds?: string[]): string[] => {
+  const fromList = (recipeIds || []).filter(Boolean);
+  if (fromList.length) return [...new Set(fromList)];
+  return recipeId ? [recipeId] : [];
+};
+
+/** Swap-style drawer: select outlets, then edit menu price / POS for one or many recipes. */
 const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
   recipeId,
+  recipeIds,
   recipeName,
   canManage,
   onClose,
   onApplied,
 }) => {
-  const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
+  const targetIds = useMemo(() => normalizeRecipeIds(recipeId, recipeIds), [recipeId, recipeIds]);
+  const isBulk = targetIds.length > 1;
+
+  const [details, setDetails] = useState<SilaRecipeDetail[]>([]);
   const [rows, setRows] = useState<PriceDraft[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,28 +57,45 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!targetIds.length) {
+      setError("No recipes selected.");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const recipe = await getRecipe(recipeId);
-      setDetail(recipe);
-      const drafts = (recipe.outletPrices || []).map((row) => ({
-        outletLocationId: row.outletLocationId,
-        label: `${row.locationName || "Outlet"}${row.locationCode ? ` (${row.locationCode})` : ""}`,
-        menuPrice: row.menuPrice != null ? String(row.menuPrice) : "",
-        posCode: row.posCode || recipe.posCode || "",
-        posItem: row.posItem || recipe.posItem || "",
-        currency: row.currency ?? recipe.currency ?? null,
-      }));
+      const loaded = await Promise.all(targetIds.map((id) => getRecipe(id)));
+      setDetails(loaded);
+
+      const byOutlet = new Map<string, PriceDraft>();
+      for (const recipe of loaded) {
+        for (const row of recipe.outletPrices || []) {
+          const existing = byOutlet.get(row.outletLocationId);
+          if (existing) {
+            existing.recipeCount += 1;
+            continue;
+          }
+          byOutlet.set(row.outletLocationId, {
+            outletLocationId: row.outletLocationId,
+            label: `${row.locationName || "Outlet"}${row.locationCode ? ` (${row.locationCode})` : ""}`,
+            menuPrice: row.menuPrice != null ? String(row.menuPrice) : "",
+            posCode: row.posCode || recipe.posCode || "",
+            posItem: row.posItem || recipe.posItem || "",
+            currency: row.currency ?? recipe.currency ?? null,
+            recipeCount: 1,
+          });
+        }
+      }
+      const drafts = [...byOutlet.values()].sort((a, b) => a.label.localeCompare(b.label));
       setRows(drafts);
-      // Single outlet → auto-select; multiple → chef picks which to change.
       setSelectedIds(drafts.length === 1 ? [drafts[0].outletLocationId] : []);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not load outlet prices.");
     } finally {
       setLoading(false);
     }
-  }, [recipeId]);
+  }, [targetIds]);
 
   useEffect(() => {
     void load();
@@ -91,9 +122,9 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
   };
 
   const save = async () => {
-    if (!detail || !canManage) return;
+    if (!canManage || !details.length) return;
     if (!rows.length) {
-      toastService.error("This recipe has no outlet assignments. Reassign outlets first.");
+      toastService.error("Selected recipes have no outlet assignments. Reassign outlets first.");
       return;
     }
     if (!selectedIds.length) {
@@ -110,36 +141,61 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
     setBusy(true);
     setError(null);
     try {
-      // Keep unselected outlets at their original values; only rewrite selected ones.
       const selectedSet = new Set(selectedIds);
-      const originalById = new Map(
-        (detail.outletPrices || []).map((row) => [row.outletLocationId, row] as const),
-      );
-      const outletPrices: SilaRecipeOutletPriceWrite[] = rows.map((row) => {
-        if (selectedSet.has(row.outletLocationId)) {
-          return {
-            outletLocationId: row.outletLocationId,
+      const patchByOutlet = new Map(
+        selectedRows.map((row) => [
+          row.outletLocationId,
+          {
             menuPrice: Number(row.menuPrice),
             currency: row.currency,
             posCode: row.posCode.trim() || null,
             posItem: row.posItem.trim() || null,
+          },
+        ]),
+      );
+
+      let updatedRecipes = 0;
+      for (const detail of details) {
+        const existing = detail.outletPrices || [];
+        if (!existing.length) continue;
+        let touched = false;
+        const outletPrices: SilaRecipeOutletPriceWrite[] = existing.map((row) => {
+          const patch = patchByOutlet.get(row.outletLocationId);
+          if (patch && selectedSet.has(row.outletLocationId)) {
+            touched = true;
+            return {
+              outletLocationId: row.outletLocationId,
+              menuPrice: patch.menuPrice,
+              currency: patch.currency ?? row.currency,
+              posCode: patch.posCode,
+              posItem: patch.posItem,
+            };
+          }
+          return {
+            outletLocationId: row.outletLocationId,
+            menuPrice: row.menuPrice ?? 0,
+            currency: row.currency,
+            posCode: row.posCode || null,
+            posItem: row.posItem || null,
           };
-        }
-        const original = originalById.get(row.outletLocationId);
-        return {
-          outletLocationId: row.outletLocationId,
-          menuPrice: original?.menuPrice ?? 0,
-          currency: original?.currency ?? row.currency,
-          posCode: (original?.posCode ?? row.posCode.trim()) || null,
-          posItem: (original?.posItem ?? row.posItem.trim()) || null,
-        };
-      });
-      const payload = writeFromDetail(detail);
-      await updateRecipe(recipeId, { ...payload, outletPrices });
+        });
+        if (!touched) continue;
+        const payload = writeFromDetail(detail);
+        await updateRecipe(detail.id, { ...payload, outletPrices });
+        updatedRecipes += 1;
+      }
+
+      if (!updatedRecipes) {
+        toastService.error("None of the selected recipes use those outlets.");
+        return;
+      }
+
       toastService.success(
-        selectedIds.length === 1
-          ? "Outlet menu price updated."
-          : `Menu prices updated for ${selectedIds.length} outlets.`,
+        isBulk
+          ? `Menu prices updated across ${updatedRecipes} recipes.`
+          : selectedIds.length === 1
+            ? "Outlet menu price updated."
+            : `Menu prices updated for ${selectedIds.length} outlets.`,
       );
       onApplied?.();
       onClose();
@@ -151,6 +207,10 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
       setBusy(false);
     }
   };
+
+  const subtitle = isBulk
+    ? `${targetIds.length} recipes selected · pick shared outlets to update`
+    : `${recipeName || details[0]?.name || "Recipe"} · select outlets, then set menu price and POS`;
 
   return (
     <>
@@ -168,9 +228,7 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
               <CircleDollarSign size={18} aria-hidden style={{ verticalAlign: "-3px", marginRight: 6 }} />
               Price change
             </h2>
-            <p>
-              {recipeName || detail?.name || "Recipe"} · select outlets, then set menu price and POS
-            </p>
+            <p>{subtitle}</p>
           </div>
           <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" onClick={onClose} aria-label="Close">
             <X size={16} aria-hidden />
@@ -240,6 +298,7 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
                         <strong>{row.label}</strong>
                         <span className="sis-meta" style={{ display: "block" }}>
                           Current POS {row.posCode || "—"} · Price {row.menuPrice || "—"}
+                          {isBulk ? ` · on ${row.recipeCount}/${targetIds.length} recipes` : ""}
                         </span>
                       </span>
                     </label>
@@ -303,9 +362,11 @@ const SilaRecipeMenuPriceChange: React.FC<SilaRecipeMenuPriceChangeProps> = ({
           >
             {busy
               ? "Saving…"
-              : selectedIds.length > 1
-                ? `Save ${selectedIds.length} prices`
-                : "Save prices"}
+              : isBulk
+                ? `Save for ${targetIds.length} recipes`
+                : selectedIds.length > 1
+                  ? `Save ${selectedIds.length} prices`
+                  : "Save prices"}
           </button>
         </div>
       </aside>

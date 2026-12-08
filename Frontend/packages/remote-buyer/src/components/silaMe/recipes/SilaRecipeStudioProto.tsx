@@ -569,6 +569,8 @@ interface RspCatalogProps {
   rows: SilaRecipeListItem[];
   viewMode: RspViewMode;
   canManage: boolean;
+  selectedIds?: ReadonlySet<string>;
+  onToggleSelect?: (row: SilaRecipeListItem) => void;
   onOpen: (row: SilaRecipeListItem) => void;
   onEdit: (row: SilaRecipeListItem) => void;
   onDelete: (row: SilaRecipeListItem) => void;
@@ -596,6 +598,29 @@ const activateOnKey = (action: () => void) => (event: React.KeyboardEvent) => {
 const stopClick = (action: () => void) => (event: React.MouseEvent) => {
   event.stopPropagation();
   action();
+};
+
+const RspSelectCheck: React.FC<{
+  row: SilaRecipeListItem;
+  selected?: boolean;
+  onToggle?: (row: SilaRecipeListItem) => void;
+  className?: string;
+}> = ({ row, selected, onToggle, className }) => {
+  if (!onToggle || row.status === "INACTIVE") return null;
+  return (
+    <button
+      type="button"
+      className={cx("rsp-select-check", className)}
+      data-testid={`recipe-select-${row.id}`}
+      aria-label={`Select ${row.name}`}
+      aria-pressed={Boolean(selected)}
+      title={selected ? "Deselect recipe" : "Select recipe"}
+      onClick={stopClick(() => onToggle(row))}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <input type="checkbox" checked={Boolean(selected)} readOnly tabIndex={-1} aria-hidden="true" />
+    </button>
+  );
 };
 
 /** Icon-only Swap + Reassign + Price actions shared by grid, compact, and list views. */
@@ -657,6 +682,8 @@ const RspSwapCloneIcons: React.FC<{
 const RspCard: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   row,
   canManage,
+  selectedIds,
+  onToggleSelect,
   onOpen,
   onEdit,
   onDelete,
@@ -666,18 +693,21 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
+  const selected = selectedIds?.has(row.id);
   return (
     <article
-      className="rsp-glass rsp-card"
+      className={cx("rsp-glass rsp-card", selected && "is-selected")}
       role="listitem"
       tabIndex={0}
       data-testid="recipe-card"
       aria-label={`${row.name}, ${recipeLabel(row.status)}`}
+      aria-selected={selected}
       onClick={() => onOpen(row)}
       onKeyDown={activateOnKey(() => onOpen(row))}
     >
       <div className="rsp-card__media">
         <RspMedia row={row} />
+        <RspSelectCheck row={row} selected={selected} onToggle={onToggleSelect} className="rsp-select-check--card" />
         <div className="rsp-card__status">
           <RspStatusBadge status={row.status} />
         </div>
@@ -744,6 +774,8 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
 const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   row,
   canManage,
+  selectedIds,
+  onToggleSelect,
   onOpen,
   onSwap,
   onReassignOutlet,
@@ -751,17 +783,20 @@ const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
+  const selected = selectedIds?.has(row.id);
   return (
     <article
-      className="rsp-glass rsp-row"
+      className={cx("rsp-glass rsp-row", selected && "is-selected")}
       role="listitem"
       tabIndex={0}
       data-testid="recipe-row"
       aria-label={`${row.name}, ${recipeLabel(row.status)}`}
+      aria-selected={selected}
       onClick={() => onOpen(row)}
       onKeyDown={activateOnKey(() => onOpen(row))}
     >
       <div className="rsp-row__main">
+        <RspSelectCheck row={row} selected={selected} onToggle={onToggleSelect} className="rsp-select-check--row" />
         <RspThumb row={row} />
         <div style={{ minWidth: 0 }}>
           <div className="rsp-row__head">
@@ -799,9 +834,16 @@ const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   );
 };
 
-const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions, "canManage" | "onOpen" | "onSwap" | "onReassignOutlet" | "onPriceChange">> = ({
+const RspCompactCard: React.FC<
+  { row: SilaRecipeListItem } & Pick<
+    RspRowActions,
+    "canManage" | "selectedIds" | "onToggleSelect" | "onOpen" | "onSwap" | "onReassignOutlet" | "onPriceChange"
+  >
+> = ({
   row,
   canManage,
+  selectedIds,
+  onToggleSelect,
   onOpen,
   onSwap,
   onReassignOutlet,
@@ -810,18 +852,21 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions,
   const cost = portionCostOf(row);
   const pos = posOf(row);
   const tone = statusTone(row.status);
+  const selected = selectedIds?.has(row.id);
   return (
     <article
-      className="rsp-glass rsp-compact"
+      className={cx("rsp-glass rsp-compact", selected && "is-selected")}
       role="listitem"
       tabIndex={0}
       data-testid="recipe-compact-card"
       aria-label={`${row.name}, ${recipeLabel(row.status)}`}
+      aria-selected={selected}
       onClick={() => onOpen(row)}
       onKeyDown={activateOnKey(() => onOpen(row))}
     >
       <div className="rsp-compact__head">
         <div className="rsp-compact__id">
+          <RspSelectCheck row={row} selected={selected} onToggle={onToggleSelect} className="rsp-select-check--compact" />
           <RspThumb row={row} />
           <div className="rsp-compact__text">
             <h3 className="rsp-compact__title" title={row.name}>
@@ -850,18 +895,92 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions,
 };
 
 export const RspCatalog: React.FC<RspCatalogProps> = (props) => {
-  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap, onReassignOutlet, onPriceChange } = props;
+  const {
+    rows,
+    viewMode,
+    canManage,
+    selectedIds,
+    onToggleSelect,
+    onOpen,
+    onEdit,
+    onDelete,
+    onSwap,
+    onReassignOutlet,
+    onPriceChange,
+  } = props;
+  const shared = {
+    canManage,
+    selectedIds,
+    onToggleSelect,
+    onOpen,
+    onEdit,
+    onDelete,
+    onSwap,
+    onReassignOutlet,
+    onPriceChange,
+  };
   return (
     <div className={cx("rsp-grid", viewMode === "compact" && "rsp-grid--compact", viewMode === "list" && "rsp-grid--list")} role="list" data-testid="recipe-catalog">
       {rows.map((row) =>
         viewMode === "list" ? (
-          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
+          <RspRow key={row.id} row={row} {...shared} />
         ) : viewMode === "compact" ? (
-          <RspCompactCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
+          <RspCompactCard key={row.id} row={row} {...shared} />
         ) : (
-          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
+          <RspCard key={row.id} row={row} {...shared} />
         ),
       )}
+    </div>
+  );
+};
+
+/** Sticky bar when one or more recipes are selected for bulk reassign / price change. */
+export const RspBulkActionBar: React.FC<{
+  count: number;
+  canManage: boolean;
+  allSelected: boolean;
+  onSelectAll: () => void;
+  onClear: () => void;
+  onReassign: () => void;
+  onPriceChange: () => void;
+}> = ({ count, canManage, allSelected, onSelectAll, onClear, onReassign, onPriceChange }) => {
+  if (count < 1) return null;
+  return (
+    <div className="rsp-glass rsp-bulk-bar" role="region" aria-label="Selected recipes" data-testid="recipe-bulk-bar">
+      <div className="rsp-bulk-bar__copy">
+        <strong data-testid="recipe-bulk-count">{count} selected</strong>
+        <span className="rsp-bulk-bar__hint">Reassign outlets or change menu prices together</span>
+      </div>
+      <div className="rsp-bulk-bar__actions">
+        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={allSelected ? onClear : onSelectAll}>
+          {allSelected ? "Clear page" : "Select page"}
+        </button>
+        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onClear}>
+          Clear
+        </button>
+        {canManage ? (
+          <>
+            <button
+              type="button"
+              className="sila-studio-btn sila-studio-btn--secondary"
+              data-testid="recipe-bulk-reassign"
+              onClick={onReassign}
+            >
+              <Store size={14} aria-hidden="true" />
+              Reassign outlets
+            </button>
+            <button
+              type="button"
+              className="sila-studio-btn sila-studio-btn--primary"
+              data-testid="recipe-bulk-price-change"
+              onClick={onPriceChange}
+            >
+              <CircleDollarSign size={14} aria-hidden="true" />
+              Price change
+            </button>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 };

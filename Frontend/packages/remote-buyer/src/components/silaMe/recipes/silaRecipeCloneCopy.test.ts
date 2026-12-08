@@ -46,6 +46,11 @@ assert.match(studioCards, /recipe-card-price-change/);
 assert.doesNotMatch(studioCards, /recipe-card-clone/);
 assert.match(recipes, /SilaRecipeOutletReassign/);
 assert.match(recipes, /SilaRecipeMenuPriceChange/);
+assert.match(recipes, /RspBulkActionBar/);
+assert.match(recipes, /recipe-master-location-filters/);
+assert.match(proto, /RspBulkActionBar/);
+assert.match(proto, /recipe-bulk-reassign/);
+assert.match(proto, /recipe-bulk-price-change/);
 // Clone API may still exist for detail/edit flows; catalog no longer exposes a clone icon.
 if (controller.includes("/clone")) {
   assert.match(controller, /recipes\/\{recipeId\}\/clone/);

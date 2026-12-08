@@ -100,6 +100,40 @@ namespace Buyer.Application.Features.Queries.GetSilaRecipes
                     || (x.DraftName != null && x.DraftName.Contains(search)) || (x.DraftPosCode != null && x.DraftPosCode.Contains(search)));
             }
 
+            if (request.PropertyId != null || request.OutletId != null || request.LocationId != null)
+            {
+                IQueryable<InventoryLocation> locationQuery = _repository.InventoryLocation
+                    .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive);
+                if (request.PropertyId != null)
+                {
+                    locationQuery = locationQuery.Where(x => x.PropertyId == request.PropertyId);
+                }
+
+                if (request.OutletId != null)
+                {
+                    Guid outletId = request.OutletId.Value;
+                    locationQuery = locationQuery.Where(x => x.Id == outletId || x.OutletId == outletId);
+                }
+
+                if (request.LocationId != null)
+                {
+                    locationQuery = locationQuery.Where(x => x.Id == request.LocationId);
+                }
+
+                List<Guid> locationIds = await locationQuery.Select(x => x.Id).ToListAsync(cancellationToken);
+                if (locationIds.Count == 0)
+                {
+                    return new SilaRecipePageDto { Items = new List<SilaRecipeListItemDto>(), Total = 0, Index = request.Index, Limit = request.Limit };
+                }
+
+                List<Guid> recipeIds = await _repository.RecipeOutletPrice
+                    .FindByCondition(x => x.IsActive && locationIds.Contains(x.OutletLocationId))
+                    .Select(x => x.RecipeId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+                query = query.Where(x => recipeIds.Contains(x.Id));
+            }
+
             int total = await query.CountAsync(cancellationToken);
             List<Recipe> recipes = await query
                 .OrderBy(x => x.RecipeCode)
