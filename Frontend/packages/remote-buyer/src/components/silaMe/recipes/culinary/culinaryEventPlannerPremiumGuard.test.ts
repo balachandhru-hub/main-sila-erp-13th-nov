@@ -17,11 +17,17 @@ assert.match(workspace, /aep-shell/);
 assert.match(workspace, /aep-hero/);
 assert.match(workspace, /What are we planning today\?/);
 assert.match(workspace, /CulinaryEventBuilderLanding/);
+assert.match(workspace, /CulinaryEventStudioPortionPanel/);
 assert.match(workspace, /getCulinaryPlannerContext/);
+assert.match(workspace, /event-studio-tabs/);
+assert.match(workspace, /Portion Planning/);
+assert.match(workspace, /Readiness & Procurement/);
+assert.match(workspace, /Review & Approval/);
 assert.match(workspace, /CulinaryEventPlannerPremium\.css/);
 assert.match(workspace, /SilaStudioProtoTheme\.css/);
 assert.match(workspace, /aep-event-row/);
 assert.doesNotMatch(workspace, /CulinaryWorkspaceHeader/);
+assert.doesNotMatch(workspace, /providerUsed/);
 
 assert.match(landing, /What are we planning today\?/);
 assert.match(landing, /AI Event Builder/);

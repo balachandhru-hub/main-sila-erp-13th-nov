@@ -1,0 +1,126 @@
+.aes-portion {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+}
+
+.aes-portion__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.aes-portion__title {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #0f2744;
+}
+
+.aes-portion__subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #5b6b7c;
+  max-width: 46rem;
+}
+
+.aes-portion__kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.aes-portion__kpi-card {
+  border: 1px solid #cfe3f7;
+  border-radius: 14px;
+  background: #fff;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.aes-portion__kpi-card > span {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.aes-portion__kpi-card > strong {
+  font-size: 1.2rem;
+  color: #0f2744;
+}
+
+.aes-portion__kpi-card > em {
+  font-style: normal;
+  font-size: 10px;
+  color: #64748b;
+}
+
+.aes-portion__slider {
+  display: grid;
+  grid-template-columns: 1fr 64px;
+  gap: 8px;
+  align-items: center;
+}
+
+.aes-portion__slider input[type="range"] {
+  width: 100%;
+}
+
+.aes-portion__slider input[type="number"],
+.aes-portion__num {
+  width: 100%;
+  border: 1px solid #d7e6f5;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  background: #f3f8fd;
+}
+
+.aes-portion__table-wrap {
+  border: 1px solid #cfe3f7;
+  border-radius: 14px;
+  overflow: auto;
+  background: #fff;
+}
+
+.aes-portion__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.aes-portion__table th,
+.aes-portion__table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef4fb;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.aes-portion__table th {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  background: #f8fbff;
+  position: sticky;
+  top: 0;
+}
+
+.aes-portion__meta {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.aes-portion__empty {
+  border: 1px dashed #cfe3f7;
+  border-radius: 12px;
+  padding: 18px;
+  color: #64748b;
+  background: #f8fbff;
+}

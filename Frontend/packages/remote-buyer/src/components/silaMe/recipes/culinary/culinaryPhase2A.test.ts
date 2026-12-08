@@ -75,7 +75,7 @@ const eventWsSrc = read("CulinaryEventPlannerWorkspace.tsx");
 for (const token of [
   "getEventDashboard",
   "Event Calendar",
-  "Guided Event Setup Wizard",
+  "Event Overview",
   "upsertCulinaryEventSession",
   "verifyCulinaryEventDietary",
   "generateCulinaryAiMenu",
@@ -91,6 +91,9 @@ for (const token of [
   "exportCulinaryEventReport",
   "getCulinaryEventPhase2BHandover",
   "hasVenueConflict",
+  "CulinaryEventStudioPortionPanel",
+  "EVENT_STUDIO_TABS",
+  "Portion Planning",
 ]) {
   assert.ok(eventWsSrc.includes(token), `Missing Event Planner token: ${token}`);
 }
