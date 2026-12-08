@@ -69,11 +69,18 @@ export const getIntelligenceFocusMeta = (
       };
     case "analytics":
     case "reports":
+    case "consumption":
       return {
-        title: kind === "analytics" ? "Analytics" : "Report Studio",
+        title:
+          kind === "analytics"
+            ? "Analytics"
+            : kind === "reports"
+              ? "Report Studio"
+              : "Consumption Intelligence",
         siblings: [
           { kind: "analytics", label: "Analytics" },
           { kind: "reports", label: "Report Studio" },
+          { kind: "consumption", label: "Consumption Intelligence" },
         ],
       };
     case "ai-setup":

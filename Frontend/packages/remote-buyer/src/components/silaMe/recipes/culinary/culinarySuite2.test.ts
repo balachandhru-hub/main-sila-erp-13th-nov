@@ -24,7 +24,7 @@ assert.equal(silaRecipeCatalogPath(), "/sila-recipes/master");
 assert.equal(silaRecipeNewPath(), "/sila-recipes/new");
 assert.equal(silaRecipeLegacyUploadPath(), "/sila-recipes/legacy-upload");
 
-// 2. All 14 Culinary Intelligence contextual sub-routes resolve deterministically without colliding with GUIDs
+// 2. All Culinary Intelligence contextual sub-routes resolve deterministically without colliding with GUIDs
 const culinaryRoutes: CulinaryWorkspaceKind[] = [
   "overview",
   "ai-planner",
@@ -39,6 +39,7 @@ const culinaryRoutes: CulinaryWorkspaceKind[] = [
   "event-pnl",
   "analytics",
   "reports",
+  "consumption",
   "ai-setup",
 ];
 
@@ -63,6 +64,7 @@ for (const expectedId of [
   "event-pnl",
   "analytics",
   "reports",
+  "consumption",
   "approvals",
   "tracker",
   "ai-setup",

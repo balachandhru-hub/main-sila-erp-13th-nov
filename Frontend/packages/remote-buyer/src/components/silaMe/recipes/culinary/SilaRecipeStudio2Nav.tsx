@@ -66,6 +66,7 @@ function resolveGroupForRoute(route: SilaRecipeRoute): string {
       return "costing";
     case "analytics":
     case "reports":
+    case "consumption":
       return "analytics";
     case "ai-setup":
       return "ai-setup";
@@ -211,6 +212,12 @@ const SilaRecipeStudio2Nav: React.FC<SilaRecipeStudio2NavProps> = ({
           label: "Report Studio",
           routeKind: "reports",
           disabled: !flags.analyticsReportPreviewEnabled,
+        },
+        {
+          id: "consumption",
+          label: "Consumption Intelligence",
+          routeKind: "consumption",
+          disabled: !(flags.culinaryPhase4AEnabled ?? flags.menuEventPreviewEnabled ?? flags.analyticsReportPreviewEnabled),
         },
       ],
     },

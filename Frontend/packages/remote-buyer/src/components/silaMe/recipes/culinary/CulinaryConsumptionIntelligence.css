@@ -1,0 +1,298 @@
+.ci-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: #fff;
+  min-height: 100%;
+}
+
+.ci-panel {
+  border: 1px solid #cfe3f5;
+  border-radius: 10px;
+  padding: 1rem 1.1rem 1.25rem;
+  background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+}
+
+.ci-panel h3,
+.ci-panel h4 {
+  margin: 0 0 0.35rem;
+  color: #14324d;
+  font-weight: 650;
+}
+
+.ci-meta {
+  margin: 0 0 0.85rem;
+  color: #5a738a;
+  font-size: 0.86rem;
+}
+
+.ci-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.85rem 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  background: #f3f9ff;
+  color: #1f3b57;
+}
+
+.ci-banner--info {
+  color: #1f3b57;
+}
+
+.ci-banner--warn {
+  background: #fff8ef;
+  border-color: #f0d4a8;
+  color: #6a4b16;
+}
+
+.ci-grid-2,
+.ci-grid-3 {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.ci-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ci-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ci-card {
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  padding: 0.85rem 0.95rem;
+  background: #fff;
+}
+
+.ci-dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.ci-dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid #e8f1f8;
+  padding-bottom: 0.25rem;
+}
+
+.ci-dl dt {
+  color: #5a738a;
+}
+
+.ci-dl dd {
+  margin: 0;
+  font-weight: 600;
+  color: #14324d;
+}
+
+.ci-list {
+  margin: 0.5rem 0 0.85rem;
+  padding-left: 1.1rem;
+  color: #1f3b57;
+}
+
+.ci-list li {
+  color: #1f3b57;
+}
+
+.ci-table-wrap {
+  overflow: auto;
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ci-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.ci-table th,
+.ci-table td {
+  padding: 0.45rem 0.55rem;
+  border-bottom: 1px solid #e8f1f8;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ci-table th {
+  background: #f3f9ff;
+  color: #1f3b57;
+  font-weight: 600;
+}
+
+.ci-total-row td {
+  font-weight: 700;
+  background: #f7fbff;
+}
+
+.ci-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0.55rem 0;
+  color: #1f3b57;
+  font-size: 0.88rem;
+}
+
+.ci-field input,
+.ci-just-line select,
+.ci-just-line input,
+.ci-textarea {
+  border: 1px solid #cfe3f5;
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  background: #fff;
+}
+
+.ci-textarea {
+  width: 100%;
+  margin: 0.55rem 0;
+  resize: vertical;
+}
+
+.ci-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.5rem 0 0.75rem;
+  color: #1f3b57;
+}
+
+.ci-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.ci-shortage-layout {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.9fr) minmax(280px, 1.3fr) minmax(220px, 1fr);
+  gap: 0.85rem;
+}
+
+.ci-shortage-col {
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  padding: 0.75rem;
+  background: #fff;
+  min-height: 280px;
+}
+
+.ci-enquiry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ci-enquiry-list button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid #cfe3f5;
+  border-radius: 6px;
+  background: #f7fbff;
+  padding: 0.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  cursor: pointer;
+}
+
+.ci-enquiry-list button.is-active {
+  border-color: #6aa8d8;
+  background: #eaf4fc;
+}
+
+.ci-empty {
+  color: #5a738a;
+  font-size: 0.88rem;
+}
+
+.ci-scenario-box {
+  margin-top: 0.65rem;
+  padding: 0.65rem;
+  border: 1px dashed #cfe3f5;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  background: #fafcff;
+}
+
+.ci-just-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ci-just-line {
+  display: grid;
+  grid-template-columns: 1.4fr 0.7fr 1fr;
+  gap: 0.4rem;
+}
+
+.ci-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.65rem 0;
+  color: #14324d;
+}
+
+.ci-checklist {
+  list-style: none;
+  margin: 0 0 0.85rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.75rem;
+}
+
+.ci-checklist label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  color: #1f3b57;
+  font-size: 0.88rem;
+}
+
+.ci-closing-preview {
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  padding: 0.85rem;
+  background: #fff;
+}
+
+.ci-closing-preview p {
+  margin: 0.3rem 0;
+  color: #1f3b57;
+  font-size: 0.88rem;
+}
+
+@media (max-width: 1100px) {
+  .ci-grid-2,
+  .ci-grid-3,
+  .ci-shortage-layout,
+  .ci-checklist {
+    grid-template-columns: 1fr;
+  }
+
+  .ci-just-line {
+    grid-template-columns: 1fr;
+  }
+}

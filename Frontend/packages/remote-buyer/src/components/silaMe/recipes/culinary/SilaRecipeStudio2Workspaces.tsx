@@ -21,6 +21,7 @@ import CulinaryMenuEventWorkspaces from "./CulinaryMenuEventWorkspaces";
 import CulinaryEventMrpStudioWorkspace from "./CulinaryEventMrpStudioWorkspace";
 import CulinaryEventPnlStudioWorkspace from "./CulinaryEventPnlStudioWorkspace";
 import CulinaryProductionAnalyticsReportWorkspaces from "./CulinaryProductionAnalyticsReportWorkspaces";
+import CulinaryConsumptionIntelligenceWorkspace from "./CulinaryConsumptionIntelligenceWorkspace";
 import CulinaryAiEngineSetupWorkspace from "./CulinaryAiEngineSetupWorkspace";
 import {
   getIntelligenceFocusMeta,
@@ -232,6 +233,8 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
         return <CulinaryProductionAnalyticsReportWorkspaces mode="analytics" />;
       case "reports":
         return <CulinaryProductionAnalyticsReportWorkspaces mode="reports" />;
+      case "consumption":
+        return <CulinaryConsumptionIntelligenceWorkspace onOpenWorkspace={onSelectRecipeRoute} />;
       case "ai-setup":
         return <CulinaryAiEngineSetupWorkspace onConfigUpdated={onRefreshAiStatus} />;
     }

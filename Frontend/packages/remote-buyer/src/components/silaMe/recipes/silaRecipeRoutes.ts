@@ -12,7 +12,7 @@
  * - /sila-recipes/legacy-upload
  * - /sila-recipes/:recipeId
  * - /sila-recipes/:recipeId/edit
- * - /sila-recipes/{ai-planner|materials|material-requests|events|mrp|procurement|production|food-cost|event-pnl|analytics|reports|ai-setup}
+ * - /sila-recipes/{ai-planner|materials|material-requests|events|mrp|procurement|production|food-cost|event-pnl|analytics|reports|consumption|ai-setup}
  * - /sila-recipes/menus (legacy ME Studio path — safely redirects to Menu Engineering -> ME Studio)
  */
 
@@ -32,6 +32,7 @@ export type CulinaryWorkspaceKind =
   | "event-pnl"
   | "analytics"
   | "reports"
+  | "consumption"
   | "ai-setup";
 
 export type SilaRecipeRoute =
@@ -56,6 +57,7 @@ const CULINARY_SEGMENTS: ReadonlySet<string> = new Set<string>([
   "event-pnl",
   "analytics",
   "reports",
+  "consumption",
   "ai-setup",
 ]);
 
