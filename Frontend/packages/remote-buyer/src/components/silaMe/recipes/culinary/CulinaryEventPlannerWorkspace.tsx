@@ -60,7 +60,10 @@ import {
   type SilaCulinaryPublishedRecipeSearchItem,
   type SilaCulinaryUpsertEventRequest,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
+import { getCulinaryPlannerContext } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import CulinaryEventBuilderLanding, { type EventBuilderDraftForm } from "./CulinaryEventBuilderLanding";
+import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
 import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
 import "../SilaStudioProtoTheme.css";
@@ -83,9 +86,26 @@ type EventTab =
   | "governance";
 
 const EVENT_TYPES = [
+  "Staff Party",
+  "Corporate Event",
+  "Wedding",
+  "Conference",
+  "Gala Dinner",
+  "VIP Event",
+  "Birthday",
+  "Private Dining",
+  "Festive Event",
+  "Daily Breakfast",
+  "Daily Lunch",
+  "Daily Dinner",
+  "Staff Breakfast",
+  "Staff Lunch",
+  "Staff Dinner",
+  "Sunday Brunch",
+  "Regular Buffet",
+  "Live BBQ",
   "Corporate Gala",
   "Wedding Banquet",
-  "Conference",
   "Executive Dinner",
   "Buffet Brunch",
   "Ramadan Iftar",
@@ -142,28 +162,31 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [searchFilter, setSearchFilter] = useState("");
   const [attentionFilter, setAttentionFilter] = useState<"over-budget" | "dietary" | null>(null);
   const [loading, setLoading] = useState(false);
+  const [nlPrompt, setNlPrompt] = useState("");
+  const [plannerLocations, setPlannerLocations] = useState<CulinaryEventLocationCandidate[]>([]);
+  const [creatingFromNl, setCreatingFromNl] = useState(false);
 
   // Create / Edit Wizard State
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [form, setForm] = useState<SilaCulinaryUpsertEventRequest>({
     name: "",
-    eventType: "Corporate Gala",
-    venueName: "Grand Ballroom",
-    startDateUtc: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-    endDateUtc: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+    eventType: "Custom Event",
+    venueName: "",
+    startDateUtc: "",
+    endDateUtc: "",
     startTime: "18:00",
     endTime: "23:00",
     timeZoneId: "Asia/Dubai",
-    guaranteedGuests: 500,
-    expectedGuests: 500,
+    guaranteedGuests: 0,
+    expectedGuests: 0,
     additionalAllowancePercent: 5,
     billablePolicy: "GUARANTEED_ONLY",
-    adultsCount: 500,
+    adultsCount: 0,
     childrenCount: 0,
-    vipCount: 20,
-    staffMealsCount: 15,
+    vipCount: 0,
+    staffMealsCount: 0,
     currency: "AED",
-    netPricePerGuest: 350,
+    netPricePerGuest: 0,
     targetFoodCostPercent: 28,
     targetBeverageCostPercent: 22,
     serviceStyle: "BUFFET",
@@ -289,6 +312,45 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     refreshAll();
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const ctx = await getCulinaryPlannerContext();
+        if (cancelled) return;
+        setPlannerLocations(
+          (ctx.locations || []).map((loc) => ({
+            locationId: loc.locationId,
+            propertyId: loc.propertyId,
+            locationCode: loc.locationCode,
+            locationName: loc.locationName,
+            locationType: loc.locationType,
+            outletName: loc.outletName,
+          })),
+        );
+        if (ctx.currency) {
+          setForm((prev) => ({ ...prev, currency: ctx.currency || prev.currency }));
+        }
+        const kitchen = (ctx.locations || []).find((loc) =>
+          /kitchen|main|central/i.test(`${loc.locationType || ""} ${loc.locationName}`),
+        ) || ctx.locations?.[0];
+        if (kitchen) {
+          setForm((prev) => ({
+            ...prev,
+            kitchenLocationId: prev.kitchenLocationId || kitchen.locationId,
+            outletLocationId: prev.outletLocationId || kitchen.locationId,
+            propertyId: prev.propertyId || kitchen.propertyId,
+          }));
+        }
+      } catch {
+        // Chef defaults are optional — create flow still works with manual entry.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const showEvents = async (status: string, attention: "over-budget" | "dietary" | null) => {
     setStatusFilter(status);
     setAttentionFilter(attention);
@@ -358,11 +420,15 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.startDateUtc) {
+      toastService.error("Event date is required.");
+      return;
+    }
     try {
       const created = await createCulinaryEvent({
         ...form,
         startDateUtc: new Date(form.startDateUtc).toISOString(),
-        endDateUtc: new Date(form.endDateUtc).toISOString(),
+        endDateUtc: new Date(form.endDateUtc || form.startDateUtc).toISOString(),
       });
       toastService.success(`Event ${created.eventCode} created.`);
       setShowCreateModal(false);
@@ -370,6 +436,53 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       setTopView("workspace");
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to create event.");
+    }
+  };
+
+  const handleConfirmNlDraft = async (draft: EventBuilderDraftForm) => {
+    if (!draft.startDate || !draft.name.trim() || draft.expectedGuests < 1) {
+      toastService.error("Fill mandatory event fields before creating.");
+      return;
+    }
+    setCreatingFromNl(true);
+    try {
+      const guests = draft.expectedGuests;
+      const isInternal = draft.commercialModel === "INTERNAL" || draft.commercialModel === "COMPLIMENTARY";
+      const payload: SilaCulinaryUpsertEventRequest = {
+        ...form,
+        name: draft.name.trim(),
+        description: draft.description,
+        eventType: draft.eventType,
+        eventCategory: draft.cuisine || form.eventCategory,
+        venueName: draft.venueName || null,
+        propertyId: draft.propertyId || form.propertyId || null,
+        kitchenLocationId: draft.kitchenLocationId || form.kitchenLocationId || null,
+        outletLocationId: draft.outletLocationId || form.outletLocationId || null,
+        startDateUtc: new Date(draft.startDate).toISOString(),
+        endDateUtc: new Date(draft.startDate).toISOString(),
+        startTime: draft.startTime || "12:00",
+        endTime: draft.endTime || "15:00",
+        guaranteedGuests: guests,
+        expectedGuests: guests,
+        adultsCount: guests,
+        childrenCount: 0,
+        vipCount: 0,
+        staffMealsCount: isInternal ? Math.max(1, Math.round(guests * 0.02)) : form.staffMealsCount,
+        netPricePerGuest: isInternal ? 0 : form.netPricePerGuest || 0,
+        serviceStyle: draft.serviceStyle || "BUFFET",
+        wizardStepCompleted: 1,
+      };
+      const created = await createCulinaryEvent(payload);
+      toastService.success(`Draft event ${created.eventCode} created from Culinary Intelligence.`);
+      setNlPrompt("");
+      setShowCreateModal(false);
+      await refreshAll(created.id);
+      setTopView("workspace");
+      setEventTab("wizard");
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Failed to create event from brief.");
+    } finally {
+      setCreatingFromNl(false);
     }
   };
 
@@ -419,16 +532,17 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
   return (
     <div className="cs2-shell aep-shell" data-testid="culinary-events-workspace">
-      <section className="aep-hero" aria-label="AI Event Planner">
+      <section className="aep-hero" aria-label="AI Event Builder">
         <div className="aep-hero__copy">
           <span className="aep-brand">
             <Sparkles size={12} strokeWidth={2.2} aria-hidden="true" />
             SILA
           </span>
-          <p className="aep-kicker">AI Event Planner</p>
-          <h2 className="aep-title">What event are we planning?</h2>
+          <p className="aep-kicker">AI Event Builder · Culinary Intelligence</p>
+          <h2 className="aep-title">What are we planning today?</h2>
           <p className="aep-subtitle">
-            Premium hospitality planning — calendar, menus, dietary review, and MRP handover in one Culinary Intelligence workspace.
+            Describe the event in plain language. Local engines resolve guests, cuisine, and authorized kitchens —
+            dates and venues are never invented.
           </p>
         </div>
         <div className="aep-hero__actions">
@@ -447,10 +561,22 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             data-testid="new-event-btn"
           >
             <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>{showCreateModal ? "Close New Event" : "New Event"}</span>
+            <span>{showCreateModal ? "Close New Event" : "Create Event"}</span>
           </button>
         </div>
       </section>
+
+      <CulinaryEventBuilderLanding
+        prompt={nlPrompt}
+        onPromptChange={setNlPrompt}
+        locations={plannerLocations}
+        eventTypes={EVENT_TYPES}
+        serviceStyles={SERVICE_STYLES}
+        busy={creatingFromNl || loading}
+        onOpenCalendar={() => setTopView("calendar")}
+        onOpenManualCreate={() => setShowCreateModal(true)}
+        onConfirmDraft={(draft) => void handleConfirmNlDraft(draft)}
+      />
 
       <CulinaryTabs<TopView>
         ariaLabel="Event planner views"
@@ -536,12 +662,12 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </select>
             </div>
             <div className="sila-field">
-              <label className="sila-label">Start Date</label>
-              <input type="date" className="sila-input" value={form.startDateUtc} onChange={(e) => setForm({ ...form, startDateUtc: e.target.value, endDateUtc: e.target.value })} />
+              <label className="sila-label">Start Date *</label>
+              <input type="date" className="sila-input" value={form.startDateUtc} onChange={(e) => setForm({ ...form, startDateUtc: e.target.value, endDateUtc: e.target.value })} required />
             </div>
             <div className="sila-field">
-              <label className="sila-label">Guaranteed Guests</label>
-              <input type="number" className="sila-input" value={form.guaranteedGuests} onChange={(e) => setForm({ ...form, guaranteedGuests: Number(e.target.value) || 0, expectedGuests: Number(e.target.value) || 0 })} />
+              <label className="sila-label">Guaranteed Guests *</label>
+              <input type="number" className="sila-input" value={form.guaranteedGuests || ""} onChange={(e) => setForm({ ...form, guaranteedGuests: Number(e.target.value) || 0, expectedGuests: Number(e.target.value) || 0 })} required min={1} />
             </div>
             <div className="sila-field">
               <label className="sila-label">Allowance %</label>

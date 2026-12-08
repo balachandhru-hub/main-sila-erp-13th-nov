@@ -144,7 +144,7 @@ const SilaRecipeStudio2Nav: React.FC<SilaRecipeStudio2NavProps> = ({
       items: [
         {
           id: "events",
-          label: "AI Event Planner",
+          label: "AI Event Builder",
           routeKind: "events",
           disabled: !flags.menuEventPreviewEnabled,
         },
