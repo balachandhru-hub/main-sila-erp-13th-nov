@@ -1,5 +1,5 @@
 /**
- * Guard: Recipe Studio overview Property/Outlet/Kitchen use live Location Master cascade.
+ * Guard: Recipe Studio overview uses Live Inventory tree filter and no sample-dataset action panel.
  * Run: npx --yes tsx src/components/silaMe/recipes/culinary/culinaryOverviewFiltersGuard.test.ts
  */
 import assert from "node:assert/strict";
@@ -10,23 +10,17 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const overview = readFileSync(join(__dirname, "CulinaryOverviewWorkspace.tsx"), "utf8");
 
-assert.match(overview, /getMyLocations/);
-assert.match(overview, /getProperties/);
-assert.match(overview, /SilaSearchableSelect/);
+assert.match(overview, /RecipeLocationScopeFilters/);
 assert.match(overview, /culinary-overview-filters/);
-assert.match(overview, /changeProperty/);
-assert.match(overview, /changeOutlet/);
-assert.match(overview, /isOutletLocation/);
-assert.match(overview, /isKitchenLocation/);
+assert.doesNotMatch(overview, /View Sample Dataset/);
+assert.doesNotMatch(overview, /Open Recipe Master/);
+assert.doesNotMatch(overview, /culinary-overview-actions/);
+assert.doesNotMatch(overview, /rsp-ov-toolbar/);
 assert.doesNotMatch(overview, /Flagship Hotel/);
-assert.doesNotMatch(overview, /Grand Ballroom/);
-assert.doesNotMatch(overview, /Banquet Kitchen/);
+assert.doesNotMatch(overview, /Live production tenant summary/i);
 
-const reassign = readFileSync(
-  join(__dirname, "../swap/SilaRecipeOutletReassign.tsx"),
-  "utf8",
-);
-assert.match(reassign, /recipe-outlet-reassign-property/);
-assert.match(reassign, /propertyFilter/);
+const filters = readFileSync(join(__dirname, "../RecipeLocationScopeFilters.tsx"), "utf8");
+assert.match(filters, /SilaLocationTreePicker/);
+assert.match(filters, /buildLocationTree/);
 
 console.log("culinaryOverviewFiltersGuard.test.ts: ok");

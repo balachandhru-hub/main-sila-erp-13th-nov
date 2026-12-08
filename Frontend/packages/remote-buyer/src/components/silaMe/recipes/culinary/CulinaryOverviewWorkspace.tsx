@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
   ChefHat,
-  Sparkles,
 } from "lucide-react";
 import type { SilaRecipeDashboard } from "../../../../api/silaMe/silaRecipeToolsApi";
 import {
@@ -18,46 +17,24 @@ import {
   getEventDashboard,
   type SilaCulinaryEventDashboard,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
-import { getMyLocations, type SilaLocation } from "../../../../api/silaMe/silaInventoryApi";
-import { getProperties, type Property } from "../../../../api/propertyApi";
-import SilaSearchableSelect from "../../SilaSearchableSelect";
+import RecipeLocationScopeFilters, {
+  EMPTY_RECIPE_LOCATION_SCOPE,
+  type RecipeLocationScope,
+} from "../RecipeLocationScopeFilters";
 import type { CulinaryWorkspaceKind, SilaRecipeCatalogQuery } from "../silaRecipeRoutes";
 import "./CulinarySuite.css";
 import "../SilaRecipeStudioProto.css";
 import "../SilaStudioProtoTheme.css";
 
-const locationTypeOf = (location: SilaLocation): string => (location.locationType || "").toUpperCase();
-const isOutletLocation = (location: SilaLocation): boolean => {
-  const type = locationTypeOf(location);
-  return type.includes("OUTLET") || Boolean(location.outletId && location.outletName);
-};
-const isKitchenLocation = (location: SilaLocation): boolean => {
-  const type = locationTypeOf(location);
-  return type.includes("KITCHEN") || type.includes("BAR") || type.includes("PREP");
-};
-
 interface CulinaryOverviewWorkspaceProps {
   dashboard: SilaRecipeDashboard | null;
   totalCatalogCount: number;
-  demoEnabled: boolean;
+  /** Kept for callers; sample-dataset toggle was removed from the overview. */
+  demoEnabled?: boolean;
   onOpenWorkspace: (target: "list" | "legacy-upload" | Exclude<CulinaryWorkspaceKind, "menus">) => void;
   onNavigateGlobal?: (navKey: string) => void;
   onOpenRecipeView?: (query: SilaRecipeCatalogQuery) => void;
 }
-
-const DEMO_OVERVIEW_METRICS = {
-  totalRecipes: 1412,
-  publishedRecipes: 1248,
-  draftRecipes: 118,
-  pendingRecipeApprovals: 46,
-  pendingMaterialMappings: 14,
-  materialCreationRequests: 6,
-  upcomingEvents: 24,
-  eventsWithShortages: 5,
-  avgFoodCostPct: "26.8%",
-  eventContributionAed: "AED 1,772,250",
-  contributionMarginPct: "42.5%",
-};
 
 type OverviewTone = "sky" | "emerald" | "slate" | "amber" | "rose" | "indigo";
 
@@ -138,7 +115,6 @@ const OverviewBento: React.FC<{
 const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
   dashboard,
   totalCatalogCount,
-  demoEnabled,
   onOpenWorkspace,
   onNavigateGlobal,
   onOpenRecipeView,
@@ -147,229 +123,41 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
     if (onOpenRecipeView) onOpenRecipeView(query);
     else onOpenWorkspace("list");
   };
-  const [demoMode, setDemoMode] = useState(false);
-  const [propertyFilter, setPropertyFilter] = useState("");
-  const [outletFilter, setOutletFilter] = useState("");
-  const [kitchenFilter, setKitchenFilter] = useState("");
-  const [eventTypeFilter, setEventTypeFilter] = useState("ALL");
-  const [locations, setLocations] = useState<SilaLocation[]>([]);
-  const [properties, setProperties] = useState<Property[]>([]);
+  const [locationScope, setLocationScope] = useState<RecipeLocationScope>(EMPTY_RECIPE_LOCATION_SCOPE);
   const [lifecycleDash, setLifecycleDash] = useState<SilaCulinaryLifecycleDashboard | null>(null);
   const [mrqDash, setMrqDash] = useState<SilaCulinaryMaterialRequestDashboard | null>(null);
   const [eventDash, setEventDash] = useState<SilaCulinaryEventDashboard | null>(null);
 
   useEffect(() => {
-    if (demoMode) return;
     getLifecycleDashboard().then(setLifecycleDash).catch(() => {});
     getMaterialRequestDashboard().then(setMrqDash).catch(() => {});
     getEventDashboard().then(setEventDash).catch(() => {});
-  }, [demoMode]);
-
-  useEffect(() => {
-    getMyLocations()
-      .then(setLocations)
-      .catch(() => setLocations([]));
-    getProperties()
-      .then(setProperties)
-      .catch(() => setProperties([]));
   }, []);
 
-  const propertyOptions = useMemo(() => {
-    const nameById = new Map(properties.map((property) => [property.id, property.propertyName]));
-    const byId = new Map<string, string>();
-    for (const location of locations) {
-      if (!location.propertyId || byId.has(location.propertyId)) continue;
-      const label =
-        nameById.get(location.propertyId) ||
-        location.propertyName ||
-        (location.plantCode ? `Plant ${location.plantCode}` : null) ||
-        (location.companyCode ? `CoCd ${location.companyCode}` : null);
-      if (!label) continue;
-      byId.set(location.propertyId, label);
-    }
-    // Include authorized properties even when the user has no stock locations yet.
-    for (const property of properties) {
-      if (!property.propertyName?.trim()) continue;
-      if (!byId.has(property.id)) byId.set(property.id, property.propertyName);
-    }
-    return [
-      { value: "", label: "All authorized properties" },
-      ...[...byId.entries()]
-        .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    ];
-  }, [locations, properties]);
+  const onLocationScopeChange = useCallback((next: RecipeLocationScope) => {
+    setLocationScope(next);
+  }, []);
 
-  const outletOptions = useMemo(() => {
-    const scoped = locations.filter(
-      (location) =>
-        isOutletLocation(location) &&
-        (!propertyFilter || location.propertyId === propertyFilter),
-    );
-    const byKey = new Map<string, string>();
-    for (const location of scoped) {
-      const key = location.outletId || location.id;
-      if (byKey.has(key)) continue;
-      byKey.set(
-        key,
-        location.outletName || `${location.locationName} (${location.locationCode})`,
-      );
-    }
-    return [
-      { value: "", label: propertyFilter ? "All outlets in property" : "All outlets" },
-      ...[...byKey.entries()]
-        .map(([value, label]) => ({ value, label }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    ];
-  }, [locations, propertyFilter]);
-
-  const kitchenOptions = useMemo(() => {
-    const scoped = locations.filter((location) => {
-      if (!isKitchenLocation(location)) return false;
-      if (propertyFilter && location.propertyId !== propertyFilter) return false;
-      if (outletFilter) {
-        const matchesOutlet =
-          location.outletId === outletFilter ||
-          location.id === outletFilter ||
-          location.parentLocationId === outletFilter;
-        if (!matchesOutlet) return false;
-      }
-      return true;
-    });
-    return [
-      {
-        value: "",
-        label: outletFilter ? "All kitchens for outlet" : propertyFilter ? "All kitchens in property" : "All kitchens",
-      },
-      ...scoped
-        .map((location) => ({
-          value: location.id,
-          label: `${location.locationName} (${location.locationCode})`,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    ];
-  }, [locations, propertyFilter, outletFilter]);
-
-  const changeProperty = (propertyId: string) => {
-    setPropertyFilter(propertyId);
-    setOutletFilter("");
-    setKitchenFilter("");
-  };
-
-  const changeOutlet = (outletId: string) => {
-    setOutletFilter(outletId);
-    setKitchenFilter("");
-  };
-
-  const totalRecipes = demoMode ? DEMO_OVERVIEW_METRICS.totalRecipes : (dashboard?.totalRecipes ?? totalCatalogCount);
-  const activeRecipes = demoMode ? DEMO_OVERVIEW_METRICS.publishedRecipes : (dashboard?.activeRecipes ?? 0);
-  const draftRecipes = demoMode ? DEMO_OVERVIEW_METRICS.draftRecipes : (dashboard?.draftRecipes ?? 0);
-  const pendingApprovals = demoMode ? DEMO_OVERVIEW_METRICS.pendingRecipeApprovals : (dashboard?.pendingApprovalTotal ?? 0);
-  const posFailed = demoMode ? 0 : (dashboard?.failedPosSales ?? 0);
-  const posPosted = demoMode ? 184 : (dashboard?.consumptionPostedToday ?? 0);
-  const aboveFoodCost = demoMode ? DEMO_OVERVIEW_METRICS.avgFoodCostPct : (lifecycleDash?.aboveFoodCostTarget ?? 0);
-  const upcomingEvents = demoMode ? DEMO_OVERVIEW_METRICS.upcomingEvents : (eventDash?.upcomingEvents ?? 0);
-  const aiDrafts = demoMode ? "Preview" : (lifecycleDash?.aiRecipeDrafts ?? 0);
-  const materialMappings = demoMode ? DEMO_OVERVIEW_METRICS.pendingMaterialMappings : (lifecycleDash?.materialMappingPending ?? 0);
-  const materialRequests = demoMode ? DEMO_OVERVIEW_METRICS.materialCreationRequests : (mrqDash?.totalRequests ?? 0);
+  const totalRecipes = dashboard?.totalRecipes ?? totalCatalogCount;
+  const activeRecipes = dashboard?.activeRecipes ?? 0;
+  const draftRecipes = dashboard?.draftRecipes ?? 0;
+  const pendingApprovals = dashboard?.pendingApprovalTotal ?? 0;
+  const posFailed = dashboard?.failedPosSales ?? 0;
+  const posPosted = dashboard?.consumptionPostedToday ?? 0;
+  const aboveFoodCost = lifecycleDash?.aboveFoodCostTarget ?? 0;
+  const upcomingEvents = eventDash?.upcomingEvents ?? 0;
+  const aiDrafts = lifecycleDash?.aiRecipeDrafts ?? 0;
+  const materialMappings = lifecycleDash?.materialMappingPending ?? 0;
+  const materialRequests = mrqDash?.totalRequests ?? 0;
 
   return (
     <div className="cs2-shell rsp-overview" data-testid="culinary-overview-workspace">
-      <section className="rsp-glass rsp-ov-toolbar" aria-label="Overview actions">
-        <div className="rsp-ov-toolbar__copy">
-          {demoMode ? (
-            <div className="rsp-ov-toolbar__banner" role="status" data-testid="overview-demo-banner">
-              <span className="rsp-ov-eyebrow">Sample dataset — illustrative hospitality metrics</span>
-              <p>
-                Showing isolated preview metrics. No sample recipes, events, reservations, or purchase orders are written to any tenant database.
-              </p>
-            </div>
-          ) : null}
-          {demoMode ? (
-            <span className="cs2-badge cs2-badge--demo">Preview Dataset</span>
-          ) : null}
-        </div>
-        <div className="rsp-ov-toolbar__actions" data-testid="culinary-overview-actions">
-          {demoEnabled && (
-            <button
-              type="button"
-              className={`sila-studio-btn ${demoMode ? "sila-studio-btn--primary" : "sila-studio-btn--secondary"}`}
-              data-testid="overview-demo-toggle"
-              onClick={() => setDemoMode((v) => !v)}
-            >
-              {demoMode ? "Sample Dataset: Active" : "View Sample Dataset"}
-            </button>
-          )}
-          <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--secondary"
-            onClick={() => onOpenWorkspace("list")}
-          >
-            Open Recipe Master
-          </button>
-          <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--primary"
-            onClick={() => onOpenWorkspace("ai-planner")}
-          >
-            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Open AI Recipe Builder</span>
-          </button>
-        </div>
-      </section>
-
-      <section className="rsp-glass rsp-ov-filters" aria-label="Overview Filters" data-testid="culinary-overview-filters">
-        <div className="sila-field" data-testid="cs2-ov-prop">
-          <SilaSearchableSelect
-            label="Property"
-            placeholder="All authorized properties"
-            value={propertyFilter}
-            options={propertyOptions}
-            onChange={changeProperty}
-            infoText={locations.length === 0 ? "No authorized properties yet." : undefined}
-          />
-        </div>
-        <div className="sila-field" data-testid="cs2-ov-outlet">
-          <SilaSearchableSelect
-            label="Outlet"
-            placeholder={propertyFilter ? "All outlets in property" : "All outlets"}
-            value={outletFilter}
-            options={outletOptions}
-            onChange={changeOutlet}
-            disabled={Boolean(propertyFilter) && outletOptions.length <= 1}
-            infoText={
-              propertyFilter && outletOptions.length <= 1
-                ? "This property has no outlets."
-                : undefined
-            }
-          />
-        </div>
-        <div className="sila-field" data-testid="cs2-ov-kitchen">
-          <SilaSearchableSelect
-            label="Kitchen"
-            placeholder={
-              outletFilter ? "All kitchens for outlet" : propertyFilter ? "All kitchens in property" : "All kitchens"
-            }
-            value={kitchenFilter}
-            options={kitchenOptions}
-            onChange={setKitchenFilter}
-            disabled={Boolean(propertyFilter || outletFilter) && kitchenOptions.length <= 1}
-            infoText={
-              (propertyFilter || outletFilter) && kitchenOptions.length <= 1
-                ? "No kitchens match this filter."
-                : undefined
-            }
-          />
-        </div>
-        <div className="sila-field">
-          <label className="sila-label" htmlFor="cs2-ov-etype">Event Type</label>
-          <select id="cs2-ov-etype" className="sila-studio-select" style={{ width: "100%" }} value={eventTypeFilter} onChange={(e) => setEventTypeFilter(e.target.value)}>
-            <option value="ALL">All event types</option>
-            <option value="CORPORATE">Corporate Gala / Conference</option>
-            <option value="WEDDING">Wedding &amp; Social Banquet</option>
-          </select>
-        </div>
-      </section>
+      <RecipeLocationScopeFilters
+        value={locationScope}
+        onChange={onLocationScopeChange}
+        testId="culinary-overview-filters"
+        className="rsp-ov-location-filter"
+      />
 
       <div className="rsp-ov-bento" data-testid="culinary-overview-kpis">
         <OverviewBento
@@ -380,7 +168,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
             id: "total-recipes",
             label: "Total Recipes",
             value: totalRecipes,
-            hint: demoMode ? "Sample dataset" : "Live Recipe Master",
+            hint: "Live Recipe Master",
             onClick: () => openRecipes({}),
             drill: "Open all recipes",
           }}
@@ -398,7 +186,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
             id: "pos-failed",
             label: "POS Failed",
             value: posFailed,
-            hint: demoMode ? "Sample dataset" : "Needs mapping or stock posting",
+            hint: "Needs mapping or stock posting",
             tone: "rose",
             onClick: () => openRecipes({ view: "failed-pos" }),
             drill: "Open failed POS sale lines",
@@ -415,7 +203,7 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
             id: "upcoming-events",
             label: "Upcoming Events",
             value: upcomingEvents,
-            hint: demoMode ? "Sample dataset" : `Approved: ${eventDash?.approvedEvents ?? 0}`,
+            hint: `Approved: ${eventDash?.approvedEvents ?? 0}`,
             onClick: () => onOpenWorkspace("events"),
             drill: "Open Event Planner",
           }}

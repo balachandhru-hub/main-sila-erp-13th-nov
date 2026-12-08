@@ -9,7 +9,6 @@ import {
   getRecipes,
   type SilaRecipeListItem,
 } from "../../../api/silaMe/silaRecipeApi";
-import { getMyLocations, type SilaLocation } from "../../../api/silaMe/silaInventoryApi";
 import {
   DELETE_DRAFT_BODY,
   DELETE_DRAFT_CONFIRM_LABEL,
@@ -45,6 +44,7 @@ import SilaSubstitutionRulesPanel from "./swap/SilaSubstitutionRulesPanel";
 import SilaRecipeOutletReassign from "./swap/SilaRecipeOutletReassign";
 import SilaRecipeMenuPriceChange from "./swap/SilaRecipeMenuPriceChange";
 import RecipeLocationScopeFilters, {
+  EMPTY_RECIPE_LOCATION_SCOPE,
   type RecipeLocationScope,
 } from "./RecipeLocationScopeFilters";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
@@ -144,11 +144,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   const [categoryId, setCategoryId] = useState("");
   const [productClass, setProductClass] = useState("");
   const [itemMode, setItemMode] = useState("");
-  const [locationScope, setLocationScope] = useState<RecipeLocationScope>({
-    propertyId: "",
-    outletId: "",
-    locationId: "",
-  });
+  const [locationScope, setLocationScope] = useState<RecipeLocationScope>(EMPTY_RECIPE_LOCATION_SCOPE);
   const [sortBy, setSortBy] = useState<CatalogSortOption>("default");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -199,59 +195,44 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const hasLocationFilter = Boolean(
-        locationScope.propertyId || locationScope.outletId || locationScope.locationId,
-      );
-      const baseFilters = {
+      const selectedLocations = locationScope.selected;
+      const hasLocationFilter = Boolean(selectedLocations && !locationScope.allSelected);
+      const singleLocationId =
+        hasLocationFilter && selectedLocations && selectedLocations.size === 1
+          ? [...selectedLocations][0]
+          : undefined;
+      const singlePropertyId =
+        hasLocationFilter && locationScope.propertyIds && !locationScope.propertyIds.includes(",")
+          ? locationScope.propertyIds
+          : undefined;
+
+      const result = await getRecipes({
         status: status === ACTIVE_FILTER ? "" : status,
         active: status === ACTIVE_FILTER ? true : undefined,
         familyId,
         categoryId,
         productClass: productClass || undefined,
         itemMode: itemMode || undefined,
-        propertyId: locationScope.propertyId || undefined,
-        outletId: locationScope.outletId || undefined,
-        locationId: locationScope.locationId || undefined,
+        propertyId: singlePropertyId,
+        locationId: singleLocationId,
         search: appliedSearch,
-      };
-
-      // Location filters: ask the API when supported; also refine client-side so the catalog
-      // still scopes correctly if the Buyer host has not been rebuilt with the new params yet.
-      const result = await getRecipes({
-        ...baseFilters,
         index: hasLocationFilter ? 0 : page - 1,
         limit: hasLocationFilter ? 200 : pageSize,
       });
 
-      if (!hasLocationFilter) {
+      if (!hasLocationFilter || !selectedLocations) {
         setRows(result.items);
         setTotal(result.total);
         return;
       }
 
-      const locations: SilaLocation[] = await getMyLocations().catch(() => []);
-      const locationById = new Map(locations.map((location) => [location.id, location]));
-      const matchesScope = (outletLocationId: string): boolean => {
-        const location = locationById.get(outletLocationId);
-        if (locationScope.locationId) {
-          return outletLocationId === locationScope.locationId;
-        }
-        if (!location) return false;
-        if (locationScope.propertyId && location.propertyId !== locationScope.propertyId) return false;
-        if (locationScope.outletId) {
-          const matchesOutlet =
-            location.outletId === locationScope.outletId || location.id === locationScope.outletId;
-          if (!matchesOutlet) return false;
-        }
-        return true;
-      };
-
+      // Refine against the Live Inventory–style multi-select (also covers API hosts without scope params).
       const kept: SilaRecipeListItem[] = [];
       for (const item of result.items) {
         if (!item.outletCount) continue;
         try {
           const detail = await getRecipe(item.id);
-          if ((detail.outletPrices || []).some((row) => matchesScope(row.outletLocationId))) {
+          if ((detail.outletPrices || []).some((row) => selectedLocations.has(row.outletLocationId))) {
             kept.push(item);
           }
         } catch {
@@ -274,9 +255,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     categoryId,
     productClass,
     itemMode,
-    locationScope.propertyId,
-    locationScope.outletId,
-    locationScope.locationId,
+    locationScope.selected,
+    locationScope.allSelected,
+    locationScope.propertyIds,
     appliedSearch,
     page,
     pageSize,
@@ -387,11 +368,16 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     setItemMode("");
     setProductClass("");
     setCategoryId("");
-    setLocationScope({ propertyId: "", outletId: "", locationId: "" });
+    setLocationScope(EMPTY_RECIPE_LOCATION_SCOPE);
     setSearch("");
     setAppliedSearch("");
     setPage(1);
   };
+
+  const onLocationScopeChange = useCallback((next: RecipeLocationScope) => {
+    setLocationScope(next);
+    setPage(1);
+  }, []);
   const openRecipesWithStatus = (nextStatus: string) => {
     setPanelView("recipes");
     setStatus(nextStatus);
@@ -721,9 +707,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       productClass ||
       itemMode ||
       appliedSearch ||
-      locationScope.propertyId ||
-      locationScope.outletId ||
-      locationScope.locationId,
+      (locationScope.selected && !locationScope.allSelected),
   );
   const activeProductClassLabel = PRODUCT_CLASSES.find((cls) => cls.id === productClass)?.label;
   const activeCategoryName = categories.find((cat) => cat.id === categoryId)?.name;
@@ -786,9 +770,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     familyId ? (families.find((family) => family.id === familyId)?.name ?? "Family") : "",
     activeProductClassLabel ?? "",
     activeCategoryName ?? "",
-    locationScope.propertyId ? "Property" : "",
-    locationScope.outletId ? "Outlet" : "",
-    locationScope.locationId ? "Kitchen" : "",
+    locationScope.selected && !locationScope.allSelected ? "Property / outlet" : "",
     appliedSearch ? `"${appliedSearch}"` : "",
   ]
     .filter(Boolean)
@@ -895,10 +877,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
 
           <RecipeLocationScopeFilters
             value={locationScope}
-            onChange={(next) => {
-              setLocationScope(next);
-              setPage(1);
-            }}
+            onChange={onLocationScopeChange}
             testId="recipe-master-location-filters"
           />
 
