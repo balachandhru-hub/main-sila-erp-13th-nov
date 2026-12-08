@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -69,6 +69,7 @@ import {
 import CulinaryEventBuilderLanding, { type EventBuilderDraftForm } from "./CulinaryEventBuilderLanding";
 import CulinaryEventLivePanel from "./CulinaryEventLivePanel";
 import CulinaryEventReconcilePanel from "./CulinaryEventReconcilePanel";
+import CulinaryEventStudioHome, { type EventStudioHomeView } from "./CulinaryEventStudioHome";
 import CulinaryEventStudioPortionPanel from "./CulinaryEventStudioPortionPanel";
 import CulinaryRecurringPlansPanel from "./CulinaryRecurringPlansPanel";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
@@ -81,7 +82,20 @@ interface CulinaryEventPlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
 }
 
-type TopView = "dashboard" | "calendar" | "recurring" | "workspace";
+type TopView =
+  | "home"
+  | "builder"
+  | "dashboard"
+  | "calendar"
+  | "management"
+  | "recurring"
+  | "templates"
+  | "approvals"
+  | "closed"
+  | "intelligence"
+  | "reports"
+  | "setup"
+  | "workspace";
 /** Event Studio tabs — Phase 1 planning + Phase 2 live/reconcile. */
 type EventTab =
   | "overview"
@@ -108,40 +122,29 @@ const EVENT_TYPES = [
   "Staff Party",
   "Corporate Event",
   "Wedding",
-  "Conference",
-  "Gala Dinner",
-  "VIP Event",
-  "Birthday",
-  "Private Dining",
-  "Festive Event",
-  "Daily Breakfast",
-  "Daily Lunch",
-  "Daily Dinner",
+  "Banquet",
+  "Private Event",
+  "Guest Buffet",
   "Staff Breakfast",
   "Staff Lunch",
   "Staff Dinner",
-  "Sunday Brunch",
-  "Regular Buffet",
-  "Live BBQ",
-  "Corporate Gala",
-  "Wedding Banquet",
-  "Executive Dinner",
-  "Buffet Brunch",
-  "Ramadan Iftar",
-  "Suhoor",
+  "Conference",
+  "Catering",
+  "Daily Breakfast",
+  "Daily Lunch",
+  "Daily Dinner",
   "Cocktail Reception",
-  "Outside Catering",
   "Custom Event",
 ];
 
 const SERVICE_STYLES = [
   "BUFFET",
   "PLATED",
+  "LIVE_COUNTER",
+  "SET_MENU",
   "FAMILY_STYLE",
-  "LIVE_STATION",
   "COCKTAIL_RECEPTION",
-  "COFFEE_BREAK",
-  "CUSTOM",
+  "MIXED_SERVICE",
 ];
 
 const WIZARD_STEPS = [
@@ -169,7 +172,7 @@ const REPORT_CODES = [
 const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps> = ({
   onOpenWorkspace,
 }) => {
-  const [topView, setTopView] = useState<TopView>("dashboard");
+  const [topView, setTopView] = useState<TopView>("home");
   const [calendarMode, setCalendarMode] = useState<"month" | "week" | "agenda">("agenda");
   const [eventTab, setEventTab] = useState<EventTab>("overview");
   const [guestVarianceTolerance, setGuestVarianceTolerance] = useState(10);
@@ -383,7 +386,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     setStatusFilter(status);
     setAttentionFilter(attention);
     setSearchFilter("");
-    setTopView("dashboard");
+    setTopView("management");
     try {
       setEvents(await listCulinaryEvents({ status: status || undefined }));
     } catch (err: unknown) {
@@ -522,14 +525,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   };
 
   const handleConfirmNlDraft = async (draft: EventBuilderDraftForm) => {
-    if (!draft.startDate || !draft.name.trim() || draft.expectedGuests < 1) {
-      toastService.error("Fill mandatory event fields before creating.");
+    if (!draft.name.trim()) {
+      toastService.error("Give the draft an event name to continue.");
+      return;
+    }
+    if (!draft.startDate) {
+      toastService.info("Choose an event date to open the workspace. Dates are never invented.");
       return;
     }
     setCreatingFromNl(true);
     try {
-      const guests = draft.expectedGuests;
-      const isInternal = draft.commercialModel === "INTERNAL" || draft.commercialModel === "COMPLIMENTARY";
+      const guests = Math.max(0, draft.expectedGuests || 0);
+      const isInternal =
+        draft.commercialModel === "INTERNAL"
+        || draft.commercialModel === "COMPLIMENTARY"
+        || draft.commercialModel === "RECURRING_STAFF";
       const payload: SilaCulinaryUpsertEventRequest = {
         ...form,
         name: draft.name.trim(),
@@ -549,23 +559,49 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         adultsCount: guests,
         childrenCount: 0,
         vipCount: 0,
-        staffMealsCount: isInternal ? Math.max(1, Math.round(guests * 0.02)) : form.staffMealsCount,
+        staffMealsCount: isInternal && guests > 0 ? Math.max(1, Math.round(guests * 0.02)) : form.staffMealsCount,
         netPricePerGuest: isInternal ? 0 : form.netPricePerGuest || 0,
         serviceStyle: draft.serviceStyle || "BUFFET",
+        additionalAllowancePercent: draft.productionBuffer,
+        maxCapacity: draft.maxGuests > 0 ? draft.maxGuests : null,
         wizardStepCompleted: 1,
       };
       const created = await createCulinaryEvent(payload);
-      toastService.success(`Draft event ${created.eventCode} created from Culinary Intelligence.`);
+      toastService.success(`Draft event ${created.eventCode} opened in Event Studio.`);
       setNlPrompt("");
       setShowCreateModal(false);
       await refreshAll(created.id);
       setTopView("workspace");
-      setEventTab("wizard");
+      setEventTab("overview");
+      await loadTabData("overview", created);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to create event from brief.");
     } finally {
       setCreatingFromNl(false);
     }
+  };
+
+  const openHomeView = (view: EventStudioHomeView) => {
+    if (view === "live") {
+      void showEvents("IN_PROGRESS", null);
+      setTopView("management");
+      return;
+    }
+    if (view === "approvals") {
+      void showEvents("PENDING_APPROVAL", null);
+      setTopView("management");
+      return;
+    }
+    if (view === "closed") {
+      void showEvents("CLOSED", null);
+      setTopView("management");
+      return;
+    }
+    if (view === "templates") {
+      setTopView("templates");
+      return;
+    }
+    setTopView(view);
   };
 
   const handleSaveEvent = async (nextStep?: number) => {
@@ -616,89 +652,101 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     return sorted;
   }, [events, calendarMode]);
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const homeKpis = {
+    today: events.filter((ev) => ev.startDateUtc.slice(0, 10) === todayIso).length,
+    upcoming: dashboard?.upcomingEvents ?? 0,
+    live: events.filter((ev) => ev.status === "IN_PROGRESS" || ev.status === "PAUSED").length,
+    pendingApprovals: dashboard?.awaitingApprovalEvents ?? 0,
+    drafts: dashboard?.draftEvents ?? 0,
+    recurring: templates.filter((t) => (t.name || "").toLowerCase().includes("daily") || (t.name || "").toLowerCase().includes("staff")).length,
+  };
+
   return (
     <div className="cs2-shell aep-shell" data-testid="culinary-events-workspace">
-      <section className="aep-hero" aria-label="AI Event Builder">
-        <div className="aep-hero__copy">
-          <span className="aep-brand">
-            <Sparkles size={12} strokeWidth={2.2} aria-hidden="true" />
-            SILA
-          </span>
-          <p className="aep-kicker">AI Event Builder · Culinary Intelligence</p>
-          <h2 className="aep-title">What are we planning today?</h2>
-          <p className="aep-subtitle">
-            Describe the event in plain language. Local engines resolve guests, cuisine, and authorized kitchens —
-            dates and venues are never invented.
-          </p>
-        </div>
-        <div className="aep-hero__actions">
-          <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--secondary"
-            onClick={() => setTopView("calendar")}
-          >
-            <CalendarDays size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Calendar</span>
-          </button>
-          <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--primary"
-            onClick={() => setShowCreateModal((v) => !v)}
-            data-testid="new-event-btn"
-          >
-            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>{showCreateModal ? "Close New Event" : "Create Event"}</span>
-          </button>
-        </div>
-      </section>
-
-      <CulinaryEventBuilderLanding
-        prompt={nlPrompt}
-        onPromptChange={setNlPrompt}
-        locations={plannerLocations}
-        eventTypes={EVENT_TYPES}
-        serviceStyles={SERVICE_STYLES}
-        busy={creatingFromNl || loading}
-        onOpenCalendar={() => setTopView("calendar")}
-        onOpenManualCreate={() => setShowCreateModal(true)}
-        onConfirmDraft={(draft) => void handleConfirmNlDraft(draft)}
-      />
-
-      <CulinaryTabs<TopView>
-        ariaLabel="Event planner views"
-        testId="event-top-tabs"
-        active={topView}
-        onChange={setTopView}
-        tabs={[
-          { id: "dashboard", label: "Dashboard" },
-          { id: "calendar", label: "Event Calendar" },
-          { id: "recurring", label: "Recurring Plans" },
-          { id: "workspace", label: "Event Workspace" },
-        ]}
-      />
-
-      <div className="aep-kpi-wrap">
-        <CulinaryKpis
-          ariaLabel="Event planning metrics"
-          testId="event-kpis"
-          columns={6}
-          items={[
-            { id: "event-today", label: "Today's Events", value: events.filter((ev) => ev.startDateUtc.slice(0, 10) === new Date().toISOString().slice(0, 10)).length, tone: "sky", drillLabel: "Show today's events", onClick: () => { setCalendarMode("agenda"); setTopView("calendar"); } },
-            { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
-            { id: "event-pending", label: "Pending Approvals", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
-            { id: "event-live", label: "Live Events", value: events.filter((ev) => ev.status === "IN_PROGRESS" || ev.status === "PAUSED").length, tone: "indigo", drillLabel: "Show in-progress events", onClick: () => void showEvents("IN_PROGRESS", null) },
-            { id: "event-guests", label: "Expected Guests", value: (dashboard?.totalPlannedGuests ?? 0).toLocaleString(), tone: "indigo", drillLabel: "Show events with planned guests", onClick: () => void showEvents("", null) },
-            { id: "event-cost", label: "Planned Event Cost", value: dashboard?.budgetVsCost?.length
-              ? `${(dashboard.budgetVsCost.reduce((s, row) => s + (row.estimatedCost ?? 0), 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-              : "—", tone: "green", drillLabel: "Budget vs cost chart", onClick: () => void showEvents("", null) },
-            { id: "event-attention", label: "Requires Attention", value: (dashboard?.aboveBudgetEvents ?? 0) + (dashboard?.dietaryReviewPendingEvents ?? 0) + (dashboard?.incompleteMenuEvents ?? 0), tone: "rose", drillLabel: "Show over-budget events", selected: attentionFilter === "over-budget", onClick: () => void showEvents("", "over-budget") },
-            { id: "event-mrp", label: "Pending Material Reqs", value: dashboard?.readyForMrpEvents ?? 0, tone: "green", drillLabel: "Show approved events ready for Event MRP", onClick: () => void showEvents("APPROVED", null) },
-            { id: "event-draft", label: "Draft Events", value: dashboard?.draftEvents ?? 0, tone: "lavender", drillLabel: "Show draft events", selected: statusFilter === "DRAFT", onClick: () => void showEvents("DRAFT", null) },
-          ]}
+      {topView === "home" ? (
+        <CulinaryEventStudioHome
+          kpis={homeKpis}
+          onOpen={openHomeView}
+          onCreateManual={() => {
+            setShowCreateModal(true);
+            setTopView("management");
+          }}
         />
-      </div>
+      ) : null}
 
-      {showCreateModal && (
+      {topView === "builder" ? (
+        <CulinaryEventBuilderLanding
+          prompt={nlPrompt}
+          onPromptChange={setNlPrompt}
+          locations={plannerLocations}
+          eventTypes={EVENT_TYPES}
+          serviceStyles={SERVICE_STYLES}
+          busy={creatingFromNl || loading}
+          onBack={() => setTopView("home")}
+          onConfirmDraft={(draft) => void handleConfirmNlDraft(draft)}
+        />
+      ) : null}
+
+      {topView !== "home" && topView !== "builder" ? (
+        <>
+          <div className="aep-compact-bar">
+            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setTopView("home")}>
+              Event Studio
+            </button>
+            <CulinaryTabs<TopView>
+              ariaLabel="Event Studio views"
+              testId="event-top-tabs"
+              active={topView === "workspace" ? "workspace" : topView}
+              onChange={(next) => setTopView(next)}
+              tabs={[
+                { id: "dashboard", label: "Dashboard" },
+                { id: "management", label: "Management" },
+                { id: "calendar", label: "Calendar" },
+                { id: "recurring", label: "Recurring" },
+                { id: "workspace", label: "Workspace" },
+                { id: "intelligence", label: "Intelligence" },
+                { id: "reports", label: "Reports" },
+                { id: "setup", label: "Setup" },
+              ]}
+            />
+            <button
+              type="button"
+              className="sila-studio-btn sila-studio-btn--primary"
+              onClick={() => setShowCreateModal((v) => !v)}
+              data-testid="new-event-btn"
+            >
+              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+              <span>{showCreateModal ? "Close form" : "Create Event"}</span>
+            </button>
+          </div>
+
+          {(topView === "dashboard" || topView === "management") ? (
+            <div className="aep-kpi-wrap">
+              <CulinaryKpis
+                ariaLabel="Event planning metrics"
+                testId="event-kpis"
+                columns={6}
+                items={[
+                  { id: "event-today", label: "Today's Events", value: homeKpis.today, tone: "sky", drillLabel: "Show today's events", onClick: () => { setCalendarMode("agenda"); setTopView("calendar"); } },
+                  { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
+                  { id: "event-pending", label: "Pending Approvals", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
+                  { id: "event-live", label: "Live Events", value: homeKpis.live, tone: "indigo", drillLabel: "Show in-progress events", onClick: () => void showEvents("IN_PROGRESS", null) },
+                  { id: "event-guests", label: "Expected Guests", value: (dashboard?.totalPlannedGuests ?? 0).toLocaleString(), tone: "indigo", drillLabel: "Show events with planned guests", onClick: () => void showEvents("", null) },
+                  { id: "event-cost", label: "Planned Event Cost", value: dashboard?.budgetVsCost?.length
+                    ? `${(dashboard.budgetVsCost.reduce((s, row) => s + (row.estimatedCost ?? 0), 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                    : "—", tone: "green", drillLabel: "Budget vs cost chart", onClick: () => void showEvents("", null) },
+                  { id: "event-attention", label: "Requires Attention", value: (dashboard?.aboveBudgetEvents ?? 0) + (dashboard?.dietaryReviewPendingEvents ?? 0) + (dashboard?.incompleteMenuEvents ?? 0), tone: "rose", drillLabel: "Show over-budget events", selected: attentionFilter === "over-budget", onClick: () => void showEvents("", "over-budget") },
+                  { id: "event-mrp", label: "Pending Material Reqs", value: dashboard?.readyForMrpEvents ?? 0, tone: "green", drillLabel: "Show approved events ready for Event MRP", onClick: () => void showEvents("APPROVED", null) },
+                  { id: "event-draft", label: "Draft Events", value: dashboard?.draftEvents ?? 0, tone: "lavender", drillLabel: "Show draft events", selected: statusFilter === "DRAFT", onClick: () => void showEvents("DRAFT", null) },
+                ]}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {showCreateModal && topView !== "home" && topView !== "builder" && (
         <form className="cs2-card" onSubmit={handleCreateEvent} data-testid="event-create-form">
           <div className="cs2-card__head">
             <h3 className="cs2-card__title">Create New Event</h3>
@@ -773,13 +821,13 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         </form>
       )}
 
-      {topView === "dashboard" && (
+      {(topView === "dashboard" || topView === "management") && (
         <>
           <div className="cs2-grid-2">
             <section className="cs2-card" id="event-directory">
               <div className="cs2-card__head">
                 <h3 className="cs2-card__title">
-                  Events Directory
+                  {topView === "management" ? "Event Management" : "Events Directory"}
                   {attentionFilter ? ` · ${attentionFilter === "over-budget" ? "Over Budget" : "Dietary Review Pending"}` : statusFilter ? ` · ${statusFilter}` : ""}
                 </h3>
                 <div style={{ display: "flex", gap: 6 }}>
@@ -850,37 +898,119 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             </section>
           </div>
 
-          <section className="cs2-card" data-testid="event-historical-intelligence">
-            <div className="cs2-card__head">
-              <h3 className="cs2-card__title">Event Intelligence · Historical Learning</h3>
-              <span className="cs2-badge cs2-badge--indigo">Verified closures only</span>
+        </>
+      )}
+
+      {topView === "intelligence" && (
+        <section className="cs2-card" data-testid="event-historical-intelligence">
+          <div className="cs2-card__head">
+            <h3 className="cs2-card__title">Event Intelligence</h3>
+            <span className="cs2-badge cs2-badge--indigo">Verified closures only</span>
+          </div>
+          {historicalSnapshots.length === 0 ? (
+            <div className="aep-empty" style={{ padding: "0.85rem 1.1rem 1.1rem" }}>
+              No learning snapshots yet. Complete operational closure and capture a snapshot from Reconciliation.
             </div>
-            {historicalSnapshots.length === 0 ? (
-              <div className="aep-empty" style={{ padding: "0.85rem 1.1rem 1.1rem" }}>
-                No learning snapshots yet. Complete operational closure and capture a snapshot from Reconciliation.
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: 8, padding: "0.85rem 1.1rem 1.1rem" }}>
-                {historicalSnapshots.slice(0, 8).map((snap) => (
-                  <div key={snap.id} className="aep-event-row">
-                    <div>
-                      <div className="aep-event-row__title">
-                        {snap.snapshotNumber || "Snapshot"} · {snap.eventType || "Event"} · {snap.mealPeriod || "—"}
-                      </div>
-                      <div className="aep-event-row__meta">
-                        Guests {snap.actualGuestCount ?? "—"}
-                        {snap.actualFoodCost != null ? ` · Actual food cost ${snap.actualFoodCost.toFixed(2)}` : ""}
-                        {snap.totalWasteCost != null ? ` · Waste ${snap.totalWasteCost.toFixed(2)}` : ""}
-                        {snap.capturedAtUtc ? ` · ${String(snap.capturedAtUtc).slice(0, 10)}` : ""}
-                        {snap.validatedForTraining ? " · Training-ready" : " · Review maturity"}
-                      </div>
+          ) : (
+            <div style={{ display: "grid", gap: 8, padding: "0.85rem 1.1rem 1.1rem" }}>
+              {historicalSnapshots.slice(0, 8).map((snap) => (
+                <div key={snap.id} className="aep-event-row">
+                  <div>
+                    <div className="aep-event-row__title">
+                      {snap.snapshotNumber || "Snapshot"} · {snap.eventType || "Event"} · {snap.mealPeriod || "—"}
+                    </div>
+                    <div className="aep-event-row__meta">
+                      Guests {snap.actualGuestCount ?? "—"}
+                      {snap.actualFoodCost != null ? ` · Actual food cost ${snap.actualFoodCost.toFixed(2)}` : ""}
+                      {snap.totalWasteCost != null ? ` · Waste ${snap.totalWasteCost.toFixed(2)}` : ""}
+                      {snap.capturedAtUtc ? ` · ${String(snap.capturedAtUtc).slice(0, 10)}` : ""}
+                      {snap.validatedForTraining ? " · Training-ready" : " · Review maturity"}
                     </div>
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {topView === "templates" && (
+        <section className="cs2-card" data-testid="event-templates-view">
+          <div className="cs2-card__head">
+            <h3 className="cs2-card__title">Event Templates</h3>
+          </div>
+          <div style={{ display: "grid", gap: 10, padding: "0.85rem 1.1rem 1.1rem" }}>
+            {templates.length === 0 ? (
+              <div className="aep-empty">No templates yet. Save an approved event as a template from Review.</div>
+            ) : (
+              templates.map((tpl) => (
+                <div key={tpl.id} className="aep-event-row">
+                  <div>
+                    <div className="aep-event-row__title">{tpl.name}</div>
+                    <div className="aep-event-row__meta">{tpl.eventType || "Template"} · {tpl.defaultServiceStyle || "—"}</div>
+                  </div>
+                  <div className="aep-event-row__actions">
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--primary"
+                      onClick={async () => {
+                        try {
+                          const created = await createEventFromTemplate(tpl.id, {
+                            ...form,
+                            name: `${tpl.name} Event`,
+                            startDateUtc: new Date().toISOString(),
+                            endDateUtc: new Date().toISOString(),
+                          });
+                          await refreshAll(created.id);
+                          setTopView("workspace");
+                          setEventTab("overview");
+                          toastService.success(`Created ${created.eventCode} from template.`);
+                        } catch (err: unknown) {
+                          toastService.error(err instanceof Error ? err.message : "Template create failed.");
+                        }
+                      }}
+                    >
+                      Use template
+                    </button>
+                  </div>
+                </div>
+              ))
             )}
-          </section>
-        </>
+          </div>
+        </section>
+      )}
+
+      {topView === "reports" && (
+        <section className="cs2-card" data-testid="event-reports-view">
+          <div className="cs2-card__head">
+            <h3 className="cs2-card__title">Event Reports</h3>
+          </div>
+          <div style={{ display: "grid", gap: 8, padding: "0.85rem 1.1rem 1.1rem" }}>
+            {REPORT_CODES.map((r) => (
+              <div key={r.code} className="aep-event-row">
+                <div className="aep-event-row__title">{r.label}</div>
+                <div className="aep-event-row__meta">Open an event workspace to export {r.code}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {topView === "setup" && (
+        <section className="cs2-card" data-testid="event-setup-view">
+          <div className="cs2-card__head">
+            <h3 className="cs2-card__title">Event Studio Setup</h3>
+          </div>
+          <div style={{ padding: "0.85rem 1.1rem 1.1rem", display: "grid", gap: 10 }}>
+            <p className="aep-empty" style={{ padding: 0 }}>
+              Event types, service styles, and kitchen defaults resolve from Location Master and Culinary Intelligence setup.
+              Configure AI Engine flags under Culinary AI Engine Setup when needed.
+            </p>
+            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => onOpenWorkspace("ai-setup")}>
+              Open Culinary AI Engine Setup
+            </button>
+          </div>
+        </section>
       )}
 
       {topView === "recurring" && (

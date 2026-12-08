@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { CalendarDays, Mic, Sparkles } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import {
   inferCulinaryEventBriefFromPrompt,
   pickDefaultKitchen,
@@ -10,9 +10,31 @@ import {
 import "./CulinaryEventBuilderLanding.css";
 
 const EXAMPLES = [
-  "Planning for a staff party in JBR for 1000 guests, Continental food.",
-  "Corporate dinner for 120 guests next Monday, plated service, Halal.",
-  "Daily staff lunch for 800 people, buffet.",
+  "Staff party",
+  "Planning for a staff party in JBR for 1000 guests, continental food.",
+  "Daily staff lunch for 800 people.",
+  "Arabic buffet tomorrow for 250 guests.",
+];
+
+const CUISINES = [
+  "Continental",
+  "Arabic",
+  "Indian",
+  "South Indian",
+  "Asian",
+  "Mediterranean",
+  "Italian",
+  "Chinese",
+  "International",
+];
+
+const COMMERCIAL_MODELS = [
+  { value: "INTERNAL", label: "Internal Staff Event" },
+  { value: "REVENUE", label: "Commercial Event" },
+  { value: "COMPLIMENTARY", label: "Complimentary Event" },
+  { value: "PACKAGE", label: "Package-Based Event" },
+  { value: "HOTEL_GUEST", label: "Hotel Guest Meal" },
+  { value: "RECURRING_STAFF", label: "Recurring Staff Meal" },
 ];
 
 export type EventBuilderDraftForm = {
@@ -22,6 +44,10 @@ export type EventBuilderDraftForm = {
   serviceStyle: string;
   venueName: string;
   expectedGuests: number;
+  minGuests: number;
+  maxGuests: number;
+  guestVarianceTolerance: number;
+  productionBuffer: number;
   startDate: string;
   startTime: string;
   endTime: string;
@@ -39,9 +65,7 @@ interface CulinaryEventBuilderLandingProps {
   eventTypes: string[];
   serviceStyles: string[];
   busy?: boolean;
-  voiceEnabled?: boolean;
-  onOpenCalendar: () => void;
-  onOpenManualCreate: () => void;
+  onBack: () => void;
   onConfirmDraft: (draft: EventBuilderDraftForm, brief: InferredCulinaryEventBrief) => void;
 }
 
@@ -55,30 +79,34 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
   eventTypes,
   serviceStyles,
   busy = false,
-  voiceEnabled = false,
-  onOpenCalendar,
-  onOpenManualCreate,
+  onBack,
   onConfirmDraft,
 }) => {
   const [brief, setBrief] = useState<InferredCulinaryEventBrief | null>(null);
   const [draft, setDraft] = useState<EventBuilderDraftForm | null>(null);
+  const [cuisines, setCuisines] = useState<string[]>([]);
 
   const defaultKitchen = useMemo(() => pickDefaultKitchen(locations), [locations]);
 
   const buildDraftFromBrief = (next: InferredCulinaryEventBrief): EventBuilderDraftForm => {
     const resolved = resolveEventLocationFromHint(next.propertyHint || next.venueHint, locations);
     const kitchen = resolved || defaultKitchen;
+    const guests = next.expectedGuests ?? 0;
     return {
-      name: next.eventName,
+      name: next.eventName || next.rawBrief.slice(0, 80) || "Untitled event draft",
       eventType: next.eventType || eventTypes[0] || "Custom Event",
       cuisine: next.cuisine || "",
       serviceStyle: next.serviceStyle || "BUFFET",
       venueName: resolved?.locationName || next.venueHint || "",
-      expectedGuests: next.expectedGuests ?? 0,
+      expectedGuests: guests,
+      minGuests: guests > 0 ? Math.round(guests * 0.9) : 0,
+      maxGuests: guests > 0 ? Math.round(guests * 1.1) : 0,
+      guestVarianceTolerance: 10,
+      productionBuffer: 5,
       startDate: next.startDateHint || "",
       startTime: next.startTimeHint || "12:00",
       endTime: next.endTimeHint || "15:00",
-      commercialModel: next.commercialModel || "REVENUE",
+      commercialModel: next.commercialModel || "INTERNAL",
       kitchenLocationId: kitchen?.locationId || "",
       outletLocationId: kitchen?.locationId || "",
       propertyId: kitchen?.propertyId || resolved?.propertyId || "",
@@ -93,24 +121,54 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
     };
   };
 
-  const handleInfer = () => {
-    const next = inferCulinaryEventBriefFromPrompt(prompt);
+  const applyInfer = (text: string) => {
+    const next = inferCulinaryEventBriefFromPrompt(text);
     setBrief(next);
-    setDraft(buildDraftFromBrief(next));
+    const built = buildDraftFromBrief(next);
+    setDraft(built);
+    setCuisines(built.cuisine ? [built.cuisine] : []);
   };
 
-  const missing = useMemo(() => {
+  const followUps = useMemo(() => {
     if (!draft) return [] as string[];
     const list: string[] = [];
-    if (!draft.name.trim()) list.push("Event name");
-    if (!draft.startDate) list.push("Event date");
-    if (!draft.expectedGuests || draft.expectedGuests < 1) list.push("Expected guests");
+    if (!draft.eventType) list.push("Which event type is this?");
+    if (!draft.expectedGuests || draft.expectedGuests < 1) list.push("How many guests are expected?");
+    if (!draft.startDate) list.push("Which date should we plan for?");
+    if (!draft.cuisine && cuisines.length === 0) list.push("Which cuisine(s) should the menu cover?");
+    if (!draft.kitchenLocationId) list.push("Which kitchen will produce this event?");
+    if (!draft.serviceStyle) list.push("What service style should we use?");
     return list;
-  }, [draft]);
+  }, [draft, cuisines.length]);
+
+  const patchDraft = (patch: Partial<EventBuilderDraftForm>) => {
+    if (!draft) return;
+    setDraft({ ...draft, ...patch });
+  };
+
+  const toggleCuisine = (c: string) => {
+    setCuisines((prev) => {
+      const next = prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c];
+      patchDraft({ cuisine: next.join(", ") });
+      return next;
+    });
+  };
 
   return (
     <div className="aeb-landing" data-testid="culinary-event-builder-landing">
+      <div className="aeb-landing__toolbar">
+        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onBack}>
+          <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
+          <span>Event Studio</span>
+        </button>
+        <span className="aeb-landing__meta">CULINARY INTELLIGENCE · local engines validate intent</span>
+      </div>
+
       <div className="aeb-landing__composer">
+        <h3 className="aeb-landing__heading">AI Event Builder</h3>
+        <p className="aeb-landing__lead">
+          Type a short brief like “Staff party” or a full plan. Culinary Intelligence will ask only for what is missing.
+        </p>
         <textarea
           className="aeb-landing__input"
           value={prompt}
@@ -121,7 +179,7 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              handleInfer();
+              applyInfer(prompt);
             }
           }}
         />
@@ -133,9 +191,7 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
               disabled={busy}
               onClick={() => {
                 onPromptChange(example);
-                const next = inferCulinaryEventBriefFromPrompt(example);
-                setBrief(next);
-                setDraft(buildDraftFromBrief(next));
+                applyInfer(example);
               }}
             >
               {example.length > 54 ? `${example.slice(0, 54)}…` : example}
@@ -144,125 +200,160 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
         </div>
         <div className="aeb-landing__actions">
           <div className="aeb-landing__actions-left">
-            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onOpenCalendar}>
-              <CalendarDays size={14} strokeWidth={2} aria-hidden="true" />
-              <span>Event Calendar</span>
-            </button>
-            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onOpenManualCreate}>
-              <span>Create Event</span>
-            </button>
-            {voiceEnabled ? (
+            {defaultKitchen ? (
               <span className="aeb-landing__meta">
-                <Mic size={12} aria-hidden="true" /> SILA Voice ready
+                Default kitchen: <strong>{defaultKitchen.locationName}</strong>
               </span>
             ) : (
-              <span className="aeb-landing__meta">Local Culinary Intelligence · no invented dates</span>
+              <span className="aeb-landing__meta">Select a kitchen during confirmation</span>
             )}
           </div>
           <div className="aeb-landing__actions-right">
             <button
               type="button"
               className="sila-studio-btn sila-studio-btn--primary"
-              disabled={busy || prompt.trim().length < 4}
-              onClick={handleInfer}
+              disabled={busy || prompt.trim().length < 3}
+              onClick={() => applyInfer(prompt)}
               data-testid="event-builder-infer-btn"
             >
               <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-              <span>AI Event Builder</span>
+              <span>Interpret brief</span>
             </button>
           </div>
         </div>
-        {defaultKitchen ? (
-          <div className="aeb-landing__defaults">
-            <span>
-              Default kitchen: <strong>{defaultKitchen.locationName}</strong> ({defaultKitchen.locationCode})
-            </span>
-            <span>Source: VERIFIED DATA · Location Master</span>
-          </div>
-        ) : (
-          <div className="aeb-landing__defaults">Kitchen default unavailable — select during confirmation.</div>
-        )}
       </div>
 
       {brief && draft ? (
         <section className="aeb-landing__draft" data-testid="event-builder-draft">
           <div className="aeb-landing__draft-head">
             <div>
-              <h3>Draft event · confirm before create</h3>
+              <h3>Confirm event draft</h3>
               <div className="aeb-landing__meta">
-                Local extraction first. Property / kitchen resolved only from authorized locations.
+                Incomplete drafts are allowed. Dates and guest counts are never invented.
               </div>
             </div>
           </div>
 
-          {missing.length > 0 ? (
-            <div className="aeb-landing__missing" role="status">
-              Missing mandatory: {missing.join(", ")}. Fill before creating.
+          {followUps.length > 0 ? (
+            <div className="aeb-landing__followups" role="status" data-testid="event-builder-followups">
+              <strong>Helpful next steps</strong>
+              <ul>
+                {followUps.map((q) => (
+                  <li key={q}>{q}</li>
+                ))}
+              </ul>
             </div>
           ) : null}
+
+          <div className="aeb-landing__chip-block">
+            <span className="aeb-landing__chip-label">Event type</span>
+            <div className="aeb-landing__chips">
+              {eventTypes.slice(0, 14).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={draft.eventType === t ? "is-active" : undefined}
+                  onClick={() => patchDraft({ eventType: t })}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="aeb-landing__chip-block">
+            <span className="aeb-landing__chip-label">Service style</span>
+            <div className="aeb-landing__chips">
+              {serviceStyles.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={draft.serviceStyle === s ? "is-active" : undefined}
+                  onClick={() => patchDraft({ serviceStyle: s })}
+                >
+                  {s.replace(/_/g, " ")}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="aeb-landing__chip-block">
+            <span className="aeb-landing__chip-label">Cuisine (multi-select)</span>
+            <div className="aeb-landing__chips">
+              {CUISINES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={cuisines.includes(c) ? "is-active" : undefined}
+                  onClick={() => toggleCuisine(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="aeb-landing__draft-grid">
             <div className="aeb-landing__field">
               <label>Event name</label>
-              <input
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
+              <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
               <span className="aeb-landing__source">{sourceLabel(brief, "eventName")}</span>
             </div>
             <div className="aeb-landing__field">
-              <label>Event type</label>
-              <select
-                value={draft.eventType}
-                onChange={(e) => setDraft({ ...draft, eventType: e.target.value })}
-              >
-                {eventTypes.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              <span className="aeb-landing__source">{sourceLabel(brief, "eventType")}</span>
-            </div>
-            <div className="aeb-landing__field">
-              <label>Cuisine</label>
-              <input
-                value={draft.cuisine}
-                onChange={(e) => setDraft({ ...draft, cuisine: e.target.value })}
-                placeholder="Not invented if missing"
-              />
-              <span className="aeb-landing__source">{sourceLabel(brief, "cuisine")}</span>
-            </div>
-            <div className="aeb-landing__field">
-              <label>Service style</label>
-              <select
-                value={draft.serviceStyle}
-                onChange={(e) => setDraft({ ...draft, serviceStyle: e.target.value })}
-              >
-                {serviceStyles.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              <span className="aeb-landing__source">{sourceLabel(brief, "serviceStyle")}</span>
-            </div>
-            <div className="aeb-landing__field">
-              <label>Expected guests *</label>
+              <label>Expected guests</label>
               <input
                 type="number"
-                min={1}
+                min={0}
                 value={draft.expectedGuests || ""}
-                onChange={(e) => setDraft({ ...draft, expectedGuests: Number(e.target.value) || 0 })}
+                onChange={(e) => {
+                  const guests = Number(e.target.value) || 0;
+                  patchDraft({
+                    expectedGuests: guests,
+                    minGuests: guests > 0 ? Math.round(guests * (1 - draft.guestVarianceTolerance / 100)) : 0,
+                    maxGuests: guests > 0 ? Math.round(guests * (1 + draft.guestVarianceTolerance / 100)) : 0,
+                  });
+                }}
               />
               <span className="aeb-landing__source">{sourceLabel(brief, "expectedGuests")}</span>
             </div>
             <div className="aeb-landing__field">
-              <label>Event date *</label>
+              <label>Guest variance tolerance (%)</label>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                value={draft.guestVarianceTolerance}
+                onChange={(e) => {
+                  const tol = Number(e.target.value) || 0;
+                  const guests = draft.expectedGuests;
+                  patchDraft({
+                    guestVarianceTolerance: tol,
+                    minGuests: guests > 0 ? Math.round(guests * (1 - tol / 100)) : 0,
+                    maxGuests: guests > 0 ? Math.round(guests * (1 + tol / 100)) : 0,
+                  });
+                }}
+              />
+              <span className="aeb-landing__source">
+                {draft.minGuests || "—"} – {draft.maxGuests || "—"} guests
+              </span>
+            </div>
+            <div className="aeb-landing__field">
+              <label>Production buffer (%)</label>
+              <input
+                type="range"
+                min={0}
+                max={25}
+                value={draft.productionBuffer}
+                onChange={(e) => patchDraft({ productionBuffer: Number(e.target.value) || 0 })}
+              />
+              <span className="aeb-landing__source">{draft.productionBuffer}%</span>
+            </div>
+            <div className="aeb-landing__field">
+              <label>Event date</label>
               <input
                 type="date"
                 value={draft.startDate}
-                onChange={(e) => setDraft({ ...draft, startDate: e.target.value })}
+                onChange={(e) => patchDraft({ startDate: e.target.value })}
               />
               <span className="aeb-landing__source">
                 {brief.startDateHint ? sourceLabel(brief, "startDateHint") : "REQUIRES VERIFICATION"}
@@ -273,7 +364,7 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
               <input
                 type="time"
                 value={draft.startTime}
-                onChange={(e) => setDraft({ ...draft, startTime: e.target.value })}
+                onChange={(e) => patchDraft({ startTime: e.target.value })}
               />
             </div>
             <div className="aeb-landing__field">
@@ -281,14 +372,14 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
               <input
                 type="time"
                 value={draft.endTime}
-                onChange={(e) => setDraft({ ...draft, endTime: e.target.value })}
+                onChange={(e) => patchDraft({ endTime: e.target.value })}
               />
             </div>
             <div className="aeb-landing__field">
-              <label>Venue / property hint</label>
+              <label>Venue / property</label>
               <input
                 value={draft.venueName}
-                onChange={(e) => setDraft({ ...draft, venueName: e.target.value })}
+                onChange={(e) => patchDraft({ venueName: e.target.value })}
                 placeholder="Resolved from Location Master when matched"
               />
               <span className="aeb-landing__source">{sourceLabel(brief, "venueHint")}</span>
@@ -299,8 +390,7 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
                 value={draft.kitchenLocationId}
                 onChange={(e) => {
                   const loc = locations.find((l) => l.locationId === e.target.value);
-                  setDraft({
-                    ...draft,
+                  patchDraft({
                     kitchenLocationId: e.target.value,
                     outletLocationId: e.target.value,
                     propertyId: loc?.propertyId || draft.propertyId,
@@ -320,11 +410,13 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
               <label>Commercial model</label>
               <select
                 value={draft.commercialModel}
-                onChange={(e) => setDraft({ ...draft, commercialModel: e.target.value })}
+                onChange={(e) => patchDraft({ commercialModel: e.target.value })}
               >
-                <option value="REVENUE">Revenue-generating</option>
-                <option value="INTERNAL">Internal / staff</option>
-                <option value="COMPLIMENTARY">Complimentary</option>
+                {COMMERCIAL_MODELS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
               </select>
               <span className="aeb-landing__source">{sourceLabel(brief, "commercialModel")}</span>
             </div>
@@ -337,6 +429,7 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
               onClick={() => {
                 setBrief(null);
                 setDraft(null);
+                setCuisines([]);
               }}
             >
               Discard draft
@@ -344,11 +437,16 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
             <button
               type="button"
               className="sila-studio-btn sila-studio-btn--primary"
-              disabled={busy || missing.length > 0}
+              disabled={busy || !draft.name.trim()}
               data-testid="event-builder-confirm-btn"
-              onClick={() => onConfirmDraft(draft, brief)}
+              onClick={() =>
+                onConfirmDraft(
+                  { ...draft, cuisine: cuisines.join(", ") || draft.cuisine },
+                  brief,
+                )
+              }
             >
-              Confirm & create draft event
+              Open Event Studio workspace
             </button>
           </div>
         </section>

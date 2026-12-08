@@ -300,7 +300,7 @@ const CulinaryMenuStudioWorkspace: React.FC<CulinaryMenuStudioWorkspaceProps> = 
             className="sila-btn sila-btn--sm sila-btn--primary"
             onClick={() => onOpenWorkspace("events")}
           >
-            Open AI Event Builder
+            Open Event Studio
           </button>
         </div>
       </div>

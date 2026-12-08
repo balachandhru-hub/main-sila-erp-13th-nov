@@ -43,12 +43,12 @@ export const getIntelligenceFocusMeta = (
       return {
         title:
           kind === "events"
-            ? "AI Event Builder"
+            ? "Event Studio"
             : kind === "mrp"
               ? "Event Material Requirements"
               : "Event Procurement",
         siblings: [
-          { kind: "events", label: "AI Event Builder" },
+          { kind: "events", label: "Event Studio" },
           { kind: "mrp", label: "Event MRP" },
           { kind: "procurement", label: "Event Procurement" },
         ],
