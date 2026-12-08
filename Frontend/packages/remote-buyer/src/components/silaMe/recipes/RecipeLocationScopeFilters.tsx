@@ -30,6 +30,8 @@ interface RecipeLocationScopeFiltersProps {
   onChange: (next: RecipeLocationScope) => void;
   testId?: string;
   className?: string;
+  /** Header sits beside "Recipe Studio" title; panel is a glass block under the toolbar. */
+  variant?: "header" | "panel";
 }
 
 const toScope = (tree: SilaPropertyNode[], selected: Set<string>): RecipeLocationScope => {
@@ -50,6 +52,7 @@ const RecipeLocationScopeFilters: React.FC<RecipeLocationScopeFiltersProps> = ({
   onChange,
   testId = "recipe-location-scope-filters",
   className = "",
+  variant = "panel",
 }) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
   const [ready, setReady] = useState(false);
@@ -81,6 +84,31 @@ const RecipeLocationScopeFilters: React.FC<RecipeLocationScopeFiltersProps> = ({
   }, [ready, tree, locations, value.selected, onChange]);
 
   const selected = value.selected ?? new Set<string>();
+  const picker =
+    tree.length === 0 ? (
+      <p className="rsp-location-filters__empty">No authorized properties or outlets yet.</p>
+    ) : (
+      <SilaLocationTreePicker
+        tree={tree}
+        selected={selected}
+        onApply={(next) => onChange(toScope(tree, next))}
+      />
+    );
+
+  if (variant === "header") {
+    return (
+      <div
+        className={`rsp-location-filters rsp-location-filters--header ${className}`.trim()}
+        aria-label="Property and outlet filter"
+        data-testid={testId}
+      >
+        <span className="rsp-location-filters__kicker">Property / outlet</span>
+        <div className="rsp-location-filters__tree" data-testid={`${testId}-tree`}>
+          {picker}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section
@@ -90,15 +118,7 @@ const RecipeLocationScopeFilters: React.FC<RecipeLocationScopeFiltersProps> = ({
     >
       <div className="rsp-location-filters__tree" data-testid={`${testId}-tree`}>
         <span className="sila-label">Property / outlet</span>
-        {tree.length === 0 ? (
-          <p className="rsp-location-filters__empty">No authorized properties or outlets yet.</p>
-        ) : (
-          <SilaLocationTreePicker
-            tree={tree}
-            selected={selected}
-            onApply={(next) => onChange(toScope(tree, next))}
-          />
-        )}
+        {picker}
       </div>
     </section>
   );

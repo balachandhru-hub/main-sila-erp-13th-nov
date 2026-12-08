@@ -49,9 +49,11 @@ export const RspHeader: React.FC<{
   ariaLabel?: string;
 }> = ({ title, subtitle, actions, adornment, testId = "recipe-studio-header", ariaLabel = "Recipe Studio actions" }) => (
   <header className="rsp-header" data-testid={testId}>
-    <div className="rsp-header__main">
-      <h1 className="rsp-title">{title}</h1>
-      <p className="rsp-subtitle">{subtitle}</p>
+    <div className="rsp-header__brand">
+      <div className="rsp-header__main">
+        <h1 className="rsp-title">{title}</h1>
+        <p className="rsp-subtitle">{subtitle}</p>
+      </div>
       {adornment ? <div className="rsp-adornment">{adornment}</div> : null}
     </div>
     <div className="rsp-actions" role="toolbar" aria-label={ariaLabel}>

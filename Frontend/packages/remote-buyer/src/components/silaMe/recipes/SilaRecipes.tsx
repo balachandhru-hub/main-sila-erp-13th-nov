@@ -592,6 +592,14 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     <RspHeader
       title="Recipe Studio"
       subtitle="Intelligent Culinary Workspace"
+      adornment={
+        <RecipeLocationScopeFilters
+          value={locationScope}
+          onChange={onLocationScopeChange}
+          variant="header"
+          testId="recipe-studio-location-filters"
+        />
+      }
       actions={
         <>
           <RspIconButton
@@ -873,12 +881,6 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
             advancedTestId="recipe-category-filters-toggle"
             advancedExpanded={showFiltersDrawer}
             onAdvanced={() => setShowFiltersDrawer(true)}
-          />
-
-          <RecipeLocationScopeFilters
-            value={locationScope}
-            onChange={onLocationScopeChange}
-            testId="recipe-master-location-filters"
           />
 
           {filtered && <RspFilterBanner text={filterSummary} onReset={clearRecipeFilters} />}

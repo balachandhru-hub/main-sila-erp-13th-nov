@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -17,10 +17,6 @@ import {
   getEventDashboard,
   type SilaCulinaryEventDashboard,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
-import RecipeLocationScopeFilters, {
-  EMPTY_RECIPE_LOCATION_SCOPE,
-  type RecipeLocationScope,
-} from "../RecipeLocationScopeFilters";
 import type { CulinaryWorkspaceKind, SilaRecipeCatalogQuery } from "../silaRecipeRoutes";
 import "./CulinarySuite.css";
 import "../SilaRecipeStudioProto.css";
@@ -123,7 +119,6 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
     if (onOpenRecipeView) onOpenRecipeView(query);
     else onOpenWorkspace("list");
   };
-  const [locationScope, setLocationScope] = useState<RecipeLocationScope>(EMPTY_RECIPE_LOCATION_SCOPE);
   const [lifecycleDash, setLifecycleDash] = useState<SilaCulinaryLifecycleDashboard | null>(null);
   const [mrqDash, setMrqDash] = useState<SilaCulinaryMaterialRequestDashboard | null>(null);
   const [eventDash, setEventDash] = useState<SilaCulinaryEventDashboard | null>(null);
@@ -132,10 +127,6 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
     getLifecycleDashboard().then(setLifecycleDash).catch(() => {});
     getMaterialRequestDashboard().then(setMrqDash).catch(() => {});
     getEventDashboard().then(setEventDash).catch(() => {});
-  }, []);
-
-  const onLocationScopeChange = useCallback((next: RecipeLocationScope) => {
-    setLocationScope(next);
   }, []);
 
   const totalRecipes = dashboard?.totalRecipes ?? totalCatalogCount;
@@ -152,13 +143,6 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
 
   return (
     <div className="cs2-shell rsp-overview" data-testid="culinary-overview-workspace">
-      <RecipeLocationScopeFilters
-        value={locationScope}
-        onChange={onLocationScopeChange}
-        testId="culinary-overview-filters"
-        className="rsp-ov-location-filter"
-      />
-
       <div className="rsp-ov-bento" data-testid="culinary-overview-kpis">
         <OverviewBento
           title="Catalog Health"
