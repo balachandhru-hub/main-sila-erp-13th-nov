@@ -20,6 +20,7 @@ assert.match(studio, /Resolve Issues/);
 assert.match(studio, /Outlet & POS Assignment/);
 assert.match(studio, /recipe-creation-outlet-add/);
 assert.match(studio, /recipe-creation-outlet-active/);
+assert.match(studio, /Search outlet code or name/);
 assert.doesNotMatch(studio, /rcs-outlet-chip/);
 assert.match(studio, /MaterialResolutionDrawer/);
 assert.doesNotMatch(studio, /Continue to Material Mapping/);

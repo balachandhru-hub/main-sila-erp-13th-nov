@@ -19,12 +19,24 @@ export interface SilaRecipeOutletReassignProps {
   onApplied?: () => void;
 }
 
+type OutletDraft = {
+  id: string;
+  label: string;
+  menuPrice: string;
+  posCode: string;
+  posItem: string;
+  currency: string | null;
+};
+
 const isAssignableLocation = (loc: SilaLocation): boolean => {
   const type = (loc.locationType || "").toUpperCase();
   return type.includes("OUTLET") || type.includes("STORE") || type.includes("KITCHEN") || type.includes("BAR");
 };
 
-/** Swap-style drawer: reassign a recipe's outlet assignments to other kitchens/outlets. */
+const locationLabel = (loc: SilaLocation): string =>
+  `${loc.locationName} (${loc.locationCode})${loc.propertyName ? ` · ${loc.propertyName}` : ""}`;
+
+/** Swap-style drawer: reassign outlets with searchable add + per-outlet POS/price. */
 const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
   recipeId,
   recipeName,
@@ -34,11 +46,11 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
 }) => {
   const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
   const [locations, setLocations] = useState<SilaLocation[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<OutletDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [addId, setAddId] = useState("");
+  const [outletSearch, setOutletSearch] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,8 +60,15 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
       setDetail(recipe);
       const assignable = locs.filter(isAssignableLocation);
       setLocations(assignable.length ? assignable : locs);
-      const current = (recipe.outletPrices || []).map((row) => row.outletLocationId).filter(Boolean);
-      setSelectedIds(current);
+      const current = (recipe.outletPrices || []).map((row) => ({
+        id: row.outletLocationId,
+        label: `${row.locationName || "Outlet"}${row.locationCode ? ` (${row.locationCode})` : ""}`,
+        menuPrice: row.menuPrice != null ? String(row.menuPrice) : "",
+        posCode: row.posCode || recipe.posCode || "",
+        posItem: row.posItem || recipe.posItem || "",
+        currency: row.currency ?? recipe.currency ?? null,
+      }));
+      setDrafts(current);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not load recipe outlets.");
     } finally {
@@ -61,51 +80,65 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
     void load();
   }, [load]);
 
-  const selectedRows = useMemo(() => {
-    return selectedIds.map((id) => {
-      const loc = locations.find((row) => row.id === id);
-      const existing = detail?.outletPrices?.find((row) => row.outletLocationId === id);
-      return {
-        id,
-        label: loc ? `${loc.locationName} (${loc.locationCode})` : existing?.locationName || id,
-        menuPrice: existing?.menuPrice ?? 0,
-        posCode: existing?.posCode ?? detail?.posCode ?? "",
-        posItem: existing?.posItem ?? detail?.posItem ?? "",
-        currency: existing?.currency ?? detail?.currency ?? null,
-      };
-    });
-  }, [selectedIds, locations, detail]);
+  const selectedIds = useMemo(() => new Set(drafts.map((row) => row.id)), [drafts]);
 
-  const availableToAdd = useMemo(
-    () => locations.filter((loc) => !selectedIds.includes(loc.id)),
-    [locations, selectedIds],
-  );
+  const searchHits = useMemo(() => {
+    const q = outletSearch.trim().toUpperCase();
+    if (q.length < 1) return [];
+    return locations
+      .filter((loc) => !selectedIds.has(loc.id))
+      .filter((loc) =>
+        `${loc.locationCode} ${loc.locationName} ${loc.propertyName ?? ""}`.toUpperCase().includes(q),
+      )
+      .slice(0, 10);
+  }, [locations, selectedIds, outletSearch]);
 
-  const addOutlet = (id: string) => {
-    if (!id || selectedIds.includes(id)) return;
-    setSelectedIds((prev) => [...prev, id]);
-    setAddId("");
+  const addOutlet = (loc: SilaLocation) => {
+    if (selectedIds.has(loc.id)) return;
+    setDrafts((prev) => [
+      ...prev,
+      {
+        id: loc.id,
+        label: locationLabel(loc),
+        menuPrice: "",
+        posCode: detail?.posCode || "",
+        posItem: detail?.posItem || "",
+        currency: detail?.currency ?? null,
+      },
+    ]);
+    setOutletSearch("");
+  };
+
+  const updateDraft = (id: string, patch: Partial<OutletDraft>) => {
+    setDrafts((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
 
   const removeOutlet = (id: string) => {
-    setSelectedIds((prev) => prev.filter((row) => row !== id));
+    setDrafts((prev) => prev.filter((row) => row.id !== id));
   };
 
   const save = async () => {
     if (!detail || !canManage) return;
-    if (!selectedIds.length) {
+    if (!drafts.length) {
       toastService.error("Select at least one outlet.");
       return;
+    }
+    for (const row of drafts) {
+      const price = Number(row.menuPrice);
+      if (row.menuPrice.trim() !== "" && (!Number.isFinite(price) || price < 0)) {
+        toastService.error(`Enter a valid menu price for ${row.label}.`);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
     try {
-      const outletPrices: SilaRecipeOutletPriceWrite[] = selectedRows.map((row) => ({
+      const outletPrices: SilaRecipeOutletPriceWrite[] = drafts.map((row) => ({
         outletLocationId: row.id,
-        menuPrice: Number.isFinite(row.menuPrice) ? row.menuPrice : 0,
+        menuPrice: row.menuPrice.trim() === "" ? 0 : Number(row.menuPrice),
         currency: row.currency,
-        posCode: row.posCode || null,
-        posItem: row.posItem || null,
+        posCode: row.posCode.trim() || null,
+        posItem: row.posItem.trim() || null,
       }));
       const payload = writeFromDetail(detail);
       await updateRecipe(recipeId, { ...payload, outletPrices });
@@ -137,7 +170,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
               <Store size={18} aria-hidden style={{ verticalAlign: "-3px", marginRight: 6 }} />
               Reassign outlets
             </h2>
-            <p>{recipeName || detail?.name || "Recipe"} · keep POS/price per outlet or add new kitchens</p>
+            <p>{recipeName || detail?.name || "Recipe"} · set POS code and menu price per outlet</p>
           </div>
           <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" onClick={onClose} aria-label="Close">
             <X size={16} aria-hidden />
@@ -152,46 +185,96 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
             <>
               <div className="sis-section">
                 <h3>Add outlet</h3>
-                <label className="sis-line">
-                  <span className="sis-meta">Kitchen / outlet</span>
-                  <select
-                    className="sila-input"
-                    value={addId}
-                    data-testid="recipe-outlet-reassign-add"
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setAddId(next);
-                      addOutlet(next);
-                    }}
-                    disabled={!canManage || busy}
-                  >
-                    <option value="">Select outlet to assign…</option>
-                    {availableToAdd.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.locationName} ({loc.locationCode})
-                        {loc.propertyName ? ` · ${loc.propertyName}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="sis-search">
+                  <label className="sis-line">
+                    <span className="sis-meta">Kitchen / outlet</span>
+                    <input
+                      className="sila-input"
+                      value={outletSearch}
+                      placeholder="Search outlet code or name…"
+                      data-testid="recipe-outlet-reassign-search"
+                      disabled={!canManage || busy}
+                      onChange={(event) => setOutletSearch(event.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                  {outletSearch.trim() ? (
+                    <div className="sis-search__results" role="listbox" aria-label="Matching outlets">
+                      {searchHits.length === 0 ? (
+                        <button type="button" disabled>
+                          No matching outlets
+                        </button>
+                      ) : (
+                        searchHits.map((loc) => (
+                          <button
+                            key={loc.id}
+                            type="button"
+                            role="option"
+                            data-testid={`recipe-outlet-reassign-hit-${loc.id}`}
+                            onClick={() => addOutlet(loc)}
+                          >
+                            <strong>{loc.locationName}</strong>
+                            <span className="sis-meta">
+                              {loc.locationCode}
+                              {loc.propertyName ? ` · ${loc.propertyName}` : ""}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <p className="sis-meta">Type to search kitchens / outlets, then pick one to assign.</p>
+                  )}
+                </div>
               </div>
 
               <div className="sis-section">
-                <h3>Assigned outlets ({selectedRows.length})</h3>
-                {selectedRows.length === 0 ? (
+                <h3>Assigned outlets ({drafts.length})</h3>
+                {drafts.length === 0 ? (
                   <p className="sis-meta">No outlets assigned yet.</p>
                 ) : (
                   <div className="sis-ing-list">
-                    {selectedRows.map((row) => (
-                      <div key={row.id} className="sis-line" style={{ borderBottom: "1px solid var(--sis-line)", paddingBottom: "0.55rem" }}>
+                    {drafts.map((row) => (
+                      <div
+                        key={row.id}
+                        className="sis-line"
+                        style={{ borderBottom: "1px solid var(--sis-line)", paddingBottom: "0.65rem" }}
+                        data-testid={`recipe-outlet-reassign-row-${row.id}`}
+                      >
                         <strong>{row.label}</strong>
-                        <span className="sis-meta">
-                          POS {row.posCode || "—"} · Price {row.menuPrice || 0}
-                        </span>
+                        <div className="sis-impact" style={{ marginTop: "0.45rem" }}>
+                          <label className="sis-line">
+                            <span className="sis-meta">POS code</span>
+                            <input
+                              className="sila-input"
+                              value={row.posCode}
+                              placeholder="e.g. POS-BC-01"
+                              disabled={!canManage || busy}
+                              onChange={(event) =>
+                                updateDraft(row.id, { posCode: event.target.value.toUpperCase() })
+                              }
+                              aria-label={`POS code for ${row.label}`}
+                            />
+                          </label>
+                          <label className="sis-line">
+                            <span className="sis-meta">Menu price</span>
+                            <input
+                              className="sila-input"
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={row.menuPrice}
+                              placeholder="0.00"
+                              disabled={!canManage || busy}
+                              onChange={(event) => updateDraft(row.id, { menuPrice: event.target.value })}
+                              aria-label={`Menu price for ${row.label}`}
+                            />
+                          </label>
+                        </div>
                         <button
                           type="button"
                           className="sila-btn sila-btn--ghost sila-btn--sm"
-                          disabled={!canManage || busy || selectedRows.length <= 1}
+                          disabled={!canManage || busy || drafts.length <= 1}
                           onClick={() => removeOutlet(row.id)}
                         >
                           Remove
@@ -213,7 +296,7 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
             type="button"
             className="sila-btn sila-btn--primary"
             data-testid="recipe-outlet-reassign-save"
-            disabled={!canManage || busy || loading || !selectedIds.length}
+            disabled={!canManage || busy || loading || !drafts.length}
             onClick={() => void save()}
           >
             {busy ? "Saving…" : "Save assignment"}

@@ -221,11 +221,23 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   const [activeOutletLocationId, setActiveOutletLocationId] = useState<string>(
     selectedLocationIds[0] ?? "",
   );
+  const [outletAddSearch, setOutletAddSearch] = useState("");
 
   const selectedLocations = useMemo(
     () => locations.filter((loc) => selectedLocationIds.includes(loc.locationId)),
     [locations, selectedLocationIds],
   );
+
+  const outletAddHits = useMemo(() => {
+    const q = outletAddSearch.trim().toUpperCase();
+    if (q.length < 1) return [];
+    return locations
+      .filter((loc) => !selectedLocationIds.includes(loc.locationId))
+      .filter((loc) =>
+        `${loc.locationCode} ${loc.locationName} ${loc.outletName ?? ""}`.toUpperCase().includes(q),
+      )
+      .slice(0, 10);
+  }, [locations, selectedLocationIds, outletAddSearch]);
 
   useEffect(() => {
     if (!selectedLocationIds.length) return;
@@ -936,30 +948,42 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
               <div className="rcs-outlet-dropdowns">
                 <label>
                   Add kitchen / outlet
-                  <select
+                  <input
                     data-testid="recipe-creation-outlet-add"
-                    value=""
+                    value={outletAddSearch}
                     disabled={!locations.length}
-                    onChange={(event) => {
-                      const nextId = event.target.value;
-                      if (!nextId || selectedLocationIds.includes(nextId)) return;
-                      onLocationIdsChange([...selectedLocationIds, nextId]);
-                      setActiveOutletLocationId(nextId);
-                    }}
-                  >
-                    <option value="">
-                      {locations.length ? "Select outlet to assign…" : "No kitchens in Location Master"}
-                    </option>
-                    {locations
-                      .filter((loc) => !selectedLocationIds.includes(loc.locationId))
-                      .map((loc) => (
-                        <option key={loc.locationId} value={loc.locationId}>
-                          {loc.locationName}
-                          {loc.outletName ? ` · ${loc.outletName}` : ""}
-                          {loc.locationCode ? ` (${loc.locationCode})` : ""}
-                        </option>
-                      ))}
-                  </select>
+                    placeholder={
+                      locations.length ? "Search outlet code or name…" : "No kitchens in Location Master"
+                    }
+                    onChange={(event) => setOutletAddSearch(event.target.value)}
+                    autoComplete="off"
+                  />
+                  {outletAddSearch.trim() ? (
+                    <div className="rcs-outlet-search-results" role="listbox" aria-label="Matching outlets">
+                      {outletAddHits.length === 0 ? (
+                        <div className="rcs-outlet-search-empty">No matching outlets</div>
+                      ) : (
+                        outletAddHits.map((loc) => (
+                          <button
+                            key={loc.locationId}
+                            type="button"
+                            role="option"
+                            onClick={() => {
+                              onLocationIdsChange([...selectedLocationIds, loc.locationId]);
+                              setActiveOutletLocationId(loc.locationId);
+                              setOutletAddSearch("");
+                            }}
+                          >
+                            <strong>{loc.locationName}</strong>
+                            <span>
+                              {loc.locationCode}
+                              {loc.outletName ? ` · ${loc.outletName}` : ""}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : null}
                 </label>
 
                 <label>
