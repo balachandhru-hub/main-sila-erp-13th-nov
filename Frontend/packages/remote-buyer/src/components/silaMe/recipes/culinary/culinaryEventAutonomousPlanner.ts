@@ -69,9 +69,11 @@ export type AutonomousPlanRequest = {
     description: string;
     brief: string;
   };
-  strategy?: "BALANCED" | "LOWEST_COST" | "PREMIUM" | "STOCK_AWARE" | "HISTORICAL";
+  strategy?: string;
   baseForm: SilaCulinaryUpsertEventRequest;
   createPlanAlternatives?: boolean;
+  requiredCourses?: string[];
+  dietaryRequirements?: string[];
 };
 
 export type AutonomousPlanResult = {
@@ -174,8 +176,10 @@ export async function runAutonomousEventPlan(
       naturalLanguageBrief: d.brief || d.description,
       eventTheme: d.eventType,
       cuisinePreferences: d.cuisine ? d.cuisine.split(",").map((x) => x.trim()).filter(Boolean) : [],
-      requiredCourses: ["Welcome Drinks", "Starters", "Salads", "Main Courses", "Side Dishes", "Desserts", "Beverages"],
-      requiredDietaryTags: [],
+      requiredCourses: request.requiredCourses?.length
+        ? request.requiredCourses
+        : ["Starters", "Main Courses", "Desserts", "Beverages"],
+      requiredDietaryTags: request.dietaryRequirements || [],
       excludedAllergens: [],
       strategy: request.strategy || "BALANCED",
       allowMissingRecipeSuggestions: true,

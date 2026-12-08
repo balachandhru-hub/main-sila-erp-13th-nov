@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Sparkles } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -83,6 +82,8 @@ import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
 import "../SilaStudioProtoTheme.css";
 import "./CulinaryEventPlannerPremium.css";
+import "./CulinaryAiRecipeBuilderLanding.css";
+import "../creationStudio/RecipeCreationStudio.css";
 
 interface CulinaryEventPlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
@@ -188,6 +189,16 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [prepareStages, setPrepareStages] = useState<AutonomousPlanStage[]>(createInitialAutonomousStages());
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [assistantPrompt, setAssistantPrompt] = useState("");
+  const [assistantProposal, setAssistantProposal] = useState<{
+    summary: string;
+    currentPlan: string;
+    proposedPlan: string;
+    costDelta: string;
+    portionDelta: string;
+    stockImpact: string;
+    procurementImpact: string;
+    apply: () => Promise<void>;
+  } | null>(null);
   const [recalcBusy, setRecalcBusy] = useState(false);
 
   // Create / Edit Wizard State
@@ -232,12 +243,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [recipeCourse, setRecipeCourse] = useState("Main Courses");
   const [publishedRecipes, setPublishedRecipes] = useState<SilaCulinaryPublishedRecipeSearchItem[]>([]);
 
-  // AI Generation & MILP Optimization
   const [aiBrief, setAiBrief] = useState("International corporate gala buffet for 500 guests with halal main courses and gluten-free dessert option");
   const [aiStrategy, setAiStrategy] = useState("BALANCED");
-  const [aiCourses, setAiCourses] = useState("Starters, Main Courses, Desserts, Cold Beverages");
-  const [aiDietary, setAiDietary] = useState("HALAL");
-  const [aiExclAllergens, setAiExclAllergens] = useState("");
   const [aiGenResult, setAiGenResult] = useState<SilaCulinaryAiMenuGenerateResult | null>(null);
   const [optMaxBudget, setOptMaxBudget] = useState("");
   const [optResult, setOptResult] = useState<SilaCulinaryMenuOptimizeResult | null>(null);
@@ -541,9 +548,14 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             ...draft,
             brief: nlPrompt || draft.description,
           },
-          strategy: "BALANCED",
-          baseForm: form,
-          createPlanAlternatives: true,
+          strategy: draft.strategy || "BALANCED",
+          requiredCourses: draft.requiredCourses,
+          dietaryRequirements: draft.dietaryRequirements,
+          baseForm: {
+            ...form,
+            combinedMenuBudget: draft.targetBudget ?? form.combinedMenuBudget,
+          },
+          createPlanAlternatives: draft.strategy === "BALANCED",
         },
         setPrepareStages,
       );
@@ -591,46 +603,81 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const handleAssistantApply = async () => {
     if (!selectedEvent || !assistantPrompt.trim()) return;
     const text = assistantPrompt.toLowerCase();
+    const currentGuests = selectedEvent.expectedGuests || selectedEvent.planningGuests || 0;
+    const currentCost = selectedEvent.totalEstimatedMenuCost;
     try {
-      if (/guest|1200|increase guests|reduce guests/.test(text)) {
+      if (/guest|1200|750|increase guests|reduce guests/.test(text)) {
         const match = assistantPrompt.match(/(\d{2,5})/);
-        const guests = match ? Number(match[1]) : selectedEvent.expectedGuests;
-        await handleGuestRecalc(guests);
-        toastService.success(`Guest plan updated to ${guests}.`);
+        const guests = match ? Number(match[1]) : currentGuests;
+        setAssistantProposal({
+          summary: `Increase guests to ${guests}`,
+          currentPlan: `${currentGuests} guests · ${selectedEvent.primaryMenu?.lines.length ?? 0} recipes`,
+          proposedPlan: `${guests} guests · portions and materials recalculated locally`,
+          costDelta: currentCost != null && currentGuests > 0
+            ? `Est. food cost scales ~${((guests / currentGuests - 1) * 100).toFixed(0)}%`
+            : "Recalculated on apply",
+          portionDelta: `${currentGuests} → ${guests} planning guests`,
+          stockImpact: "Ingredient explosion refreshed against kitchen stock",
+          procurementImpact: "Shortages and PR drafts recalculated",
+          apply: async () => {
+            await handleGuestRecalc(guests);
+            toastService.success(`Guest plan updated to ${guests}.`);
+          },
+        });
       } else if (/budget|15%|reduce.*cost|econom/.test(text)) {
-        const opt = await optimizeCulinaryEventMenu(selectedEvent.id, {
-          strategy: "LOWEST_COST",
-          maxBudget: selectedEvent.combinedMenuBudget
-            ? Number(selectedEvent.combinedMenuBudget) * 0.85
-            : selectedEvent.totalEstimatedMenuCost
-              ? Number(selectedEvent.totalEstimatedMenuCost) * 0.85
-              : null,
-          requiredDietaryTags: [],
-          excludedAllergens: [],
-          applyChanges: true,
+        const target = currentCost != null ? Number(currentCost) * 0.85 : null;
+        setAssistantProposal({
+          summary: "Reduce food cost by ~15%",
+          currentPlan: currentCost != null ? `Food cost ${selectedEvent.currency} ${Number(currentCost).toFixed(0)}` : "Current menu cost",
+          proposedPlan: target != null ? `Target ~${selectedEvent.currency} ${target.toFixed(0)} via stock-aware selection` : "Lowest-cost menu pass",
+          costDelta: "≈ −15% food cost (local optimizer)",
+          portionDelta: "Portions unchanged unless uptake shifts",
+          stockImpact: "Prefer materials with available stock",
+          procurementImpact: "External purchase requirement should decrease",
+          apply: async () => {
+            const opt = await optimizeCulinaryEventMenu(selectedEvent.id, {
+              strategy: "LOWEST_COST",
+              maxBudget: selectedEvent.combinedMenuBudget
+                ? Number(selectedEvent.combinedMenuBudget) * 0.85
+                : target,
+              requiredDietaryTags: [],
+              excludedAllergens: [],
+              applyChanges: true,
+            });
+            await openEvent(selectedEvent.id);
+            await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
+            toastService.success(opt.feasible ? "Economical menu adjustments applied." : "Budget optimization needs review.");
+          },
         });
-        await openEvent(selectedEvent.id);
-        await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
-        toastService.success(opt.feasible ? "Economical menu adjustments applied." : "Budget optimization needs review.");
       } else if (/premium|continental|vegetarian|replace|fish|chicken/.test(text)) {
-        await generateCulinaryAiMenu(selectedEvent.id, {
-          naturalLanguageBrief: assistantPrompt,
-          eventTheme: selectedEvent.eventType,
-          cuisinePreferences: /continental/i.test(assistantPrompt) ? ["Continental"] : [],
-          requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
-          requiredDietaryTags: /vegetarian/i.test(assistantPrompt) ? ["Vegetarian"] : [],
-          excludedAllergens: [],
-          strategy: /premium/i.test(assistantPrompt) ? "PREMIUM" : "BALANCED",
-          allowMissingRecipeSuggestions: true,
-          applyToMenu: true,
+        setAssistantProposal({
+          summary: assistantPrompt.trim(),
+          currentPlan: `${selectedEvent.primaryMenu?.lines.length ?? 0} recipes on primary menu`,
+          proposedPlan: "Menu refresh from Culinary Intelligence + local validation",
+          costDelta: "Recalculated after recipe selection",
+          portionDelta: "Participation retained where recipes map",
+          stockImpact: "Feasibility checked against kitchen inventory",
+          procurementImpact: "MRP lines refreshed for new materials",
+          apply: async () => {
+            await generateCulinaryAiMenu(selectedEvent.id, {
+              naturalLanguageBrief: assistantPrompt,
+              eventTheme: selectedEvent.eventType,
+              cuisinePreferences: /continental/i.test(assistantPrompt) ? ["Continental"] : [],
+              requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
+              requiredDietaryTags: /vegetarian/i.test(assistantPrompt) ? ["Vegetarian"] : [],
+              excludedAllergens: [],
+              strategy: /premium/i.test(assistantPrompt) ? "PREMIUM" : "BALANCED",
+              allowMissingRecipeSuggestions: true,
+              applyToMenu: true,
+            });
+            await openEvent(selectedEvent.id);
+            await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
+            toastService.success("Menu refreshed from Culinary Intelligence.");
+          },
         });
-        await openEvent(selectedEvent.id);
-        await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
-        toastService.success("Menu refreshed from Culinary Intelligence.");
       } else {
-        toastService.info("Try: increase guests to 1200, reduce budget by 15%, or make the menu more continental.");
+        toastService.info("Try: increase guests to 750, reduce food cost by 15%, or add two vegetarian dishes.");
       }
-      setAssistantPrompt("");
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Assistant request failed.");
     }
@@ -753,6 +800,14 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           stages={prepareStages}
           onBack={() => setTopView("home")}
           onPrepareEvent={(draft) => void handlePrepareMyEvent(draft)}
+          onOpenManual={() => {
+            setShowCreateModal(true);
+            setTopView("management");
+          }}
+          onOpenTemplates={() => setTopView("templates")}
+          onOpenPrevious={() => {
+            void showEvents("", null);
+          }}
         />
       ) : null}
 
@@ -760,7 +815,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         <>
           <div className="aep-compact-bar">
             <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setTopView("home")}>
-              Event Studio
+              Event Studio home
             </button>
             <CulinaryTabs<TopView>
               ariaLabel="Event Studio views"
@@ -768,25 +823,14 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               active={topView === "workspace" ? "workspace" : topView}
               onChange={(next) => setTopView(next)}
               tabs={[
-                { id: "dashboard", label: "Dashboard" },
-                { id: "management", label: "Management" },
+                { id: "dashboard", label: "Overview" },
+                { id: "management", label: "All Events" },
                 { id: "calendar", label: "Calendar" },
                 { id: "recurring", label: "Recurring" },
                 { id: "workspace", label: "Workspace" },
                 { id: "intelligence", label: "Intelligence" },
-                { id: "reports", label: "Reports" },
-                { id: "setup", label: "Setup" },
               ]}
             />
-            <button
-              type="button"
-              className="sila-studio-btn sila-studio-btn--primary"
-              onClick={() => setShowCreateModal((v) => !v)}
-              data-testid="new-event-btn"
-            >
-              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-              <span>{showCreateModal ? "Close form" : "Create Event"}</span>
-            </button>
           </div>
 
           {(topView === "dashboard" || topView === "management") ? (
@@ -1131,72 +1175,57 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           {!selectedEvent ? (
             <div className="cs2-card" style={{ padding: "1.25rem 1.35rem" }}>
               <div className="aep-empty" style={{ padding: 0 }}>
-                Select an event from the Dashboard or click New Event to open the premium workspace.
+                Select an event from All Events, or Create Event from Event Studio home.
               </div>
             </div>
           ) : (
-            <>
-              <div className="cs2-banner cs2-banner--phase aep-event-header" role="status" data-testid="event-studio-header">
-                <div>
-                  <strong>
-                    {selectedEvent.eventCode} — {selectedEvent.name} (Rev {selectedEvent.revisionNumber}
-                    {selectedEvent.approvedRevisionNumber ? ` · Approved Baseline v${selectedEvent.approvedRevisionNumber}` : ""})
-                  </strong>
-                  <div>
-                    {selectedEvent.eventType} · {selectedEvent.startDateUtc.slice(0, 10)} · {selectedEvent.venueName || "Venue TBD"}
-                    {selectedEvent.kitchenLocationId ? " · Kitchen assigned" : " · Kitchen TBD"} · Expected {selectedEvent.expectedGuests} → Planning {selectedEvent.planningGuests}
+            <div className={`rcs-shell rcs-shell--ai-draft${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
+              <header className="rcs-header aep-event-header" data-testid="event-studio-header">
+                <div className="rcs-header__identity">
+                  <div className="rcs-eyebrow">Event Studio</div>
+                  <h2 className="rcs-title">{selectedEvent.name}</h2>
+                  <div className="rcs-subtitle">
+                    {selectedEvent.eventCode} · {selectedEvent.eventType} · {selectedEvent.startDateUtc.slice(0, 10)} · {selectedEvent.venueName || "Venue TBD"}
+                    {selectedEvent.responsibleChef ? ` · ${selectedEvent.responsibleChef}` : ""}
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <div className="rcs-header__actions">
                   <span className={`cs2-badge ${selectedEvent.status === "APPROVED" ? "cs2-badge--live" : "cs2-badge--indigo"}`}>{selectedEvent.status}</span>
                   <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={async () => {
                     const dup = await duplicateCulinaryEvent(selectedEvent.id);
                     toastService.success(`Duplicated as ${dup.eventCode}.`);
                     await refreshAll(dup.id);
                   }}>Duplicate</button>
-                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("mrp")}>
-                    Event MRP
-                  </button>
-                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("event-pnl")}>
-                    Event P&amp;L
-                  </button>
                 </div>
+              </header>
+
+              <div className="rcs-kpi" data-testid="event-studio-kpi-strip">
+                <div className="rcs-kpi__card rcs-kpi__card--blue"><em>Guests</em><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
+                <div className="rcs-kpi__card"><em>Recipes</em><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
+                <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong>
+                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                    ? `${selectedEvent.currency} ${selectedEvent.totalEstimatedMenuCost.toFixed(0)}`
+                    : "—"}
+                </strong></div>
+                <div className="rcs-kpi__card"><em>Cost / guest</em><strong>
+                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
+                    ? `${selectedEvent.currency} ${(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests).toFixed(2)}`
+                    : "—"}
+                </strong></div>
+                <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget var.</em><strong>
+                  {selectedEvent.remainingMenuBudget != null ? `${selectedEvent.currency} ${selectedEvent.remainingMenuBudget.toFixed(0)}` : "—"}
+                </strong></div>
+                <div className="rcs-kpi__card"><em>Revenue</em><strong>
+                  {(selectedEvent.netPricePerGuest ?? 0) > 0
+                    ? `${selectedEvent.currency} ${((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests).toFixed(0)}`
+                    : "Internal"}
+                </strong></div>
+                <div className="rcs-kpi__card rcs-kpi__card--rose"><em>Readiness</em><strong>
+                  {readiness?.readyForApproval ? "Ready" : readiness ? `${readiness.blockedCount} block` : "—"}
+                </strong></div>
               </div>
 
-              <div className="aep-live-kpi" data-testid="event-studio-kpi-strip">
-                <div><span>Selected recipes</span><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
-                <div><span>Planned guests</span><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
-                <div>
-                  <span>Planned food cost</span>
-                  <strong>
-                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                      ? `${selectedEvent.currency} ${selectedEvent.totalEstimatedMenuCost.toFixed(2)}`
-                      : "Unavailable"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Cost / guest</span>
-                  <strong>
-                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                      ? `${selectedEvent.currency} ${(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests).toFixed(2)}`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Net revenue</span>
-                  <strong>
-                    {selectedEvent.costVisible
-                      ? `${selectedEvent.currency} ${((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests).toFixed(2)}`
-                      : "Restricted"}
-                  </strong>
-                </div>
-                <div>
-                  <span>Food cost %</span>
-                  <strong>{selectedEvent.costVisible ? `${(selectedEvent.menuCostPercent ?? 0).toFixed(1)}%` : "—"}</strong>
-                </div>
-              </div>
-
-              <div className="cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
+              <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
                 {EVENT_STUDIO_TABS.map((tab) => (
                   <button
                     key={tab.id}
@@ -1211,6 +1240,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   </button>
                 ))}
               </div>
+
+              <div className="rcs-main">
 
               {eventTab === "overview" && (
                 <>
@@ -1534,100 +1565,74 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   </section>
                 </div>
 
-                <div className="cs2-grid-2" style={{ marginTop: 12 }}>
-                  <section className="cs2-card">
-                    <div className="cs2-card__head"><h3 className="cs2-card__title">Culinary Intelligence · Recommend Menu</h3></div>
-                    <div className="sila-field"><label className="sila-label">Event Culinary Brief</label><textarea className="sila-input" rows={3} value={aiBrief} onChange={(e) => setAiBrief(e.target.value)} /></div>
-                    <div className="cs2-form-grid" style={{ marginTop: 8 }}>
-                      <div className="sila-field"><label className="sila-label">Required Courses (comma-sep)</label><input className="sila-input" value={aiCourses} onChange={(e) => setAiCourses(e.target.value)} /></div>
-                      <div className="sila-field"><label className="sila-label">Dietary Tags</label><input className="sila-input" value={aiDietary} onChange={(e) => setAiDietary(e.target.value)} /></div>
-                      <div className="sila-field"><label className="sila-label">Exclude Allergens</label><input className="sila-input" value={aiExclAllergens} onChange={(e) => setAiExclAllergens(e.target.value)} /></div>
-                      <div className="sila-field"><label className="sila-label">Strategy</label>
-                        <select className="sila-select" value={aiStrategy} onChange={(e) => setAiStrategy(e.target.value)}>
-                          <option value="BALANCED">Balanced</option>
-                          <option value="LOWEST_COST">Lowest Cost</option>
-                          <option value="HIGHEST_MARGIN">Highest Margin</option>
-                        </select>
-                      </div>
+                <section className="cs2-card" style={{ marginTop: 12 }}>
+                  <div className="cs2-card__head">
+                    <h3 className="cs2-card__title">Menu planning preferences</h3>
+                  </div>
+                  <div className="aeb-strategy" style={{ padding: "0 1rem 1rem" }}>
+                    {[
+                      { id: "BALANCED", label: "Balanced Menu", hint: "Variety and cost" },
+                      { id: "LOWEST_COST", label: "Reduce Food Cost", hint: "Meet target budget" },
+                      { id: "STOCK_AWARE", label: "Use Available Stock", hint: "Stock-first selection" },
+                      { id: "PREMIUM", label: "Improve Variety", hint: "Premium options" },
+                    ].map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={aiStrategy === s.id ? "is-active" : undefined}
+                        disabled={aiBusy}
+                        onClick={async () => {
+                          setAiStrategy(s.id);
+                          setAiBusy(true);
+                          try {
+                            if (s.id === "LOWEST_COST") {
+                              const res = await optimizeCulinaryEventMenu(selectedEvent.id, {
+                                maxBudget: optMaxBudget ? Number(optMaxBudget) : selectedEvent.combinedMenuBudget ?? undefined,
+                                requiredDietaryTags: [],
+                                excludedAllergens: [],
+                                strategy: "LOWEST_COST",
+                                applyChanges: true,
+                              });
+                              setOptResult(res);
+                              await openEvent(selectedEvent.id);
+                              toastService.success(res.feasible ? "Menu adjusted to reduce food cost." : "Cost target needs review.");
+                            } else {
+                              const res = await generateCulinaryAiMenu(selectedEvent.id, {
+                                naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
+                                cuisinePreferences: [],
+                                requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
+                                requiredDietaryTags: [],
+                                excludedAllergens: [],
+                                strategy: s.id,
+                                allowMissingRecipeSuggestions: true,
+                                applyToMenu: true,
+                              });
+                              setAiGenResult(res);
+                              await openEvent(selectedEvent.id);
+                              toastService.success("Menu refreshed.");
+                            }
+                          } finally {
+                            setAiBusy(false);
+                          }
+                        }}
+                      >
+                        <strong>{s.label}</strong>
+                        <span>{s.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {(aiGenResult || optResult) ? (
+                    <div style={{ padding: "0 1rem 1rem", fontSize: 13 }}>
+                      {aiGenResult ? <div>{aiGenResult.explanation}</div> : null}
+                      {optResult ? (
+                        <div>
+                          Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
+                          {optResult.savings != null ? ` · Saved ${optResult.savings}` : ""}
+                        </div>
+                      ) : null}
                     </div>
-                    <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" disabled={aiBusy} onClick={async () => {
-                        setAiBusy(true);
-                        try {
-                          const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                            naturalLanguageBrief: aiBrief,
-                            cuisinePreferences: [],
-                            requiredCourses: aiCourses.split(",").map((s) => s.trim()).filter(Boolean),
-                            requiredDietaryTags: aiDietary.split(",").map((s) => s.trim()).filter(Boolean),
-                            excludedAllergens: aiExclAllergens.split(",").map((s) => s.trim()).filter(Boolean),
-                            strategy: aiStrategy,
-                            allowMissingRecipeSuggestions: true,
-                            applyToMenu: false,
-                          });
-                          setAiGenResult(res);
-                        } finally { setAiBusy(false); }
-                      }}>Preview AI Menu</button>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" disabled={aiBusy} onClick={async () => {
-                        setAiBusy(true);
-                        try {
-                          const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                            naturalLanguageBrief: aiBrief,
-                            cuisinePreferences: [],
-                            requiredCourses: aiCourses.split(",").map((s) => s.trim()).filter(Boolean),
-                            requiredDietaryTags: aiDietary.split(",").map((s) => s.trim()).filter(Boolean),
-                            excludedAllergens: aiExclAllergens.split(",").map((s) => s.trim()).filter(Boolean),
-                            strategy: aiStrategy,
-                            allowMissingRecipeSuggestions: true,
-                            applyToMenu: true,
-                          });
-                          setAiGenResult(res);
-                          await openEvent(selectedEvent.id);
-                          toastService.success("AI menu applied to event.");
-                        } finally { setAiBusy(false); }
-                      }}>Generate &amp; Apply</button>
-                    </div>
-                    {aiGenResult && (
-                      <div style={{ marginTop: 12, fontSize: 13 }}>
-                        <div><strong>{aiGenResult.menuTitle}</strong> (Culinary Intelligence)</div>
-                        <div>{aiGenResult.explanation}</div>
-                        <ul>{aiGenResult.proposedLines.map((l, idx) => <li key={idx}>[{l.courseName}] {l.dishName} ({l.lineStatus})</li>)}</ul>
-                      </div>
-                    )}
-                  </section>
-
-                  <section className="cs2-card">
-                    <div className="cs2-card__head"><h3 className="cs2-card__title">Local Menu Optimizer</h3></div>
-                    <div className="sila-field">
-                      <label className="sila-label">Max Budget ({selectedEvent.currency})</label>
-                      <input type="number" className="sila-input" value={optMaxBudget} onChange={(e) => setOptMaxBudget(e.target.value)} placeholder="Leave blank to use event budget" />
-                    </div>
-                    <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" disabled={aiBusy} onClick={async () => {
-                        setAiBusy(true);
-                        try {
-                          const res = await optimizeCulinaryEventMenu(selectedEvent.id, {
-                            maxBudget: optMaxBudget ? Number(optMaxBudget) : undefined,
-                            requiredDietaryTags: [],
-                            excludedAllergens: aiExclAllergens.split(",").map((s) => s.trim()).filter(Boolean),
-                            strategy: "LOWEST_COST",
-                            applyChanges: false,
-                          });
-                          setOptResult(res);
-                        } finally { setAiBusy(false); }
-                      }}>Run MILP Optimization</button>
-                    </div>
-                    {optResult && (
-                      <div style={{ marginTop: 12, fontSize: 13 }}>
-                        <div>Feasible: <strong>{optResult.feasible ? "YES" : "NO"}</strong> ({optResult.solver})</div>
-                        <div>Before: {optResult.beforeCost ?? "—"} → After: {optResult.afterCost ?? "—"} (Savings: {optResult.savings ?? 0})</div>
-                        <div>{optResult.explanation}</div>
-                        {optResult.conflictingConstraints.length > 0 && (
-                          <div style={{ color: "#b91c1c" }}>Conflicts: {optResult.conflictingConstraints.join("; ")}</div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                </div>
+                  ) : null}
+                </section>
                 </>
               )}
 
@@ -1701,19 +1706,43 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   </div>
                   <table className="sila-table" style={{ width: "100%" }}>
                     <thead>
-                      <tr><th>Dish</th><th>Ingredient</th><th>Material</th><th>Required</th><th>On-Hand</th><th>Indicator</th></tr>
+                      <tr>
+                        <th>Material</th>
+                        <th>Required</th>
+                        <th>Available</th>
+                        <th>Reserved</th>
+                        <th>Incoming</th>
+                        <th>Transfer</th>
+                        <th>Net shortage</th>
+                        <th>External PR</th>
+                      </tr>
                     </thead>
                     <tbody>
-                      {materialPreview.map((m, idx) => (
-                        <tr key={idx}>
-                          <td>{m.dishName}</td>
-                          <td>{m.ingredientName}</td>
-                          <td>{m.materialCode ? `${m.materialCode} — ${m.materialDescription}` : "Unmapped"}</td>
-                          <td>{m.requiredQty} {m.recipeUom}</td>
-                          <td>{m.onHandStock != null ? `${m.onHandStock} ${m.baseUom || ""}` : "Unknown"}</td>
-                          <td><span className={`cs2-badge ${m.stockIndicator === "SUFFICIENT" ? "cs2-badge--live" : "cs2-badge--warn"}`}>{m.stockIndicator}</span></td>
-                        </tr>
-                      ))}
+                      {materialPreview.length === 0 ? (
+                        <tr><td colSpan={8}>Requirements calculate automatically when the event plan is generated.</td></tr>
+                      ) : (
+                        materialPreview.map((m, idx) => {
+                          const required = Number(m.requiredQty) || 0;
+                          const onHand = m.onHandStock != null ? Number(m.onHandStock) : null;
+                          const shortage = onHand == null ? null : Math.max(0, required - onHand);
+                          return (
+                            <tr key={idx}>
+                              <td>{m.materialCode ? `${m.materialCode} — ${m.materialDescription}` : m.ingredientName}</td>
+                              <td>{required} {m.recipeUom}</td>
+                              <td>{onHand != null ? `${onHand} ${m.baseUom || ""}` : "—"}</td>
+                              <td>—</td>
+                              <td>—</td>
+                              <td>—</td>
+                              <td>{shortage != null ? `${shortage} ${m.recipeUom}` : "—"}</td>
+                              <td>
+                                <span className={`cs2-badge ${shortage && shortage > 0 ? "cs2-badge--warn" : "cs2-badge--live"}`}>
+                                  {shortage != null && shortage > 0 ? "Draft PR needed" : "Covered"}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </section>
@@ -1743,13 +1772,45 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               {eventTab === "costing" && (
                 <section className="cs2-card">
                   <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Costing &amp; P&amp;L · What-If Simulation</h3>
+                    <h3 className="cs2-card__title">Costing &amp; P&amp;L</h3>
                     <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("event-pnl")}>
                       Open Event P&amp;L Studio
                     </button>
                   </div>
+                  <div className="rcs-kpi" style={{ marginBottom: 16 }} data-testid="event-costing-summary">
+                    <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong>
+                      {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                        ? `${selectedEvent.currency} ${selectedEvent.totalEstimatedMenuCost.toFixed(0)}`
+                        : "—"}
+                    </strong></div>
+                    <div className="rcs-kpi__card"><em>Cost / guest</em><strong>
+                      {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
+                        ? `${selectedEvent.currency} ${(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests).toFixed(2)}`
+                        : "—"}
+                    </strong></div>
+                    <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget</em><strong>
+                      {selectedEvent.combinedMenuBudget != null
+                        ? `${selectedEvent.currency} ${Number(selectedEvent.combinedMenuBudget).toFixed(0)}`
+                        : "—"}
+                    </strong></div>
+                    <div className="rcs-kpi__card"><em>Budget variance</em><strong>
+                      {selectedEvent.remainingMenuBudget != null
+                        ? `${selectedEvent.currency} ${selectedEvent.remainingMenuBudget.toFixed(0)}`
+                        : "—"}
+                    </strong></div>
+                    <div className="rcs-kpi__card rcs-kpi__card--blue"><em>Net revenue</em><strong>
+                      {(selectedEvent.netPricePerGuest ?? 0) > 0
+                        ? `${selectedEvent.currency} ${((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests).toFixed(0)}`
+                        : "Internal"}
+                    </strong></div>
+                    <div className="rcs-kpi__card"><em>Contribution</em><strong>
+                      {(selectedEvent.netPricePerGuest ?? 0) > 0 && selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                        ? `${selectedEvent.currency} ${(((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests) - selectedEvent.totalEstimatedMenuCost).toFixed(0)}`
+                        : "—"}
+                    </strong></div>
+                  </div>
                   <p style={{ margin: "0 0 10px", fontSize: 12, color: "#64748b" }}>
-                    Local simulation only — does not modify approved snapshots. Internal staff events should keep net price at 0 (no invented revenue).
+                    Values from SILA local engines. Revenue and contribution show only when a commercial net price is set — never fabricated.
                   </p>
                   <div className="cs2-form-grid">
                     <div className="sila-field"><label className="sila-label">Simulated Guaranteed Guests</label><input type="number" className="sila-input" value={simGuests} onChange={(e) => setSimGuests(Number(e.target.value) || 0)} /></div>
@@ -1762,9 +1823,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   {simResult && (
                     <div className="cs2-kpi-grid" style={{ marginTop: 12 }}>
                       <div className="cs2-kpi"><span className="cs2-kpi__label">Planning Guests</span><span className="cs2-kpi__value">{simResult.planningGuests}</span></div>
-                      <div className="cs2-kpi"><span className="cs2-kpi__label">Est. Revenue</span><span className="cs2-kpi__value">{simResult.currency} {(simResult.estimatedRevenue ?? 0).toLocaleString()}</span></div>
+                      <div className="cs2-kpi"><span className="cs2-kpi__label">Est. Revenue</span><span className="cs2-kpi__value">{(simResult.estimatedRevenue ?? 0) > 0 ? `${simResult.currency} ${(simResult.estimatedRevenue ?? 0).toLocaleString()}` : "—"}</span></div>
                       <div className="cs2-kpi"><span className="cs2-kpi__label">Total Menu Cost</span><span className="cs2-kpi__value">{simResult.currency} {(simResult.totalMenuCost ?? 0).toLocaleString()}</span></div>
-                      <div className="cs2-kpi"><span className="cs2-kpi__label">Menu Cost %</span><span className="cs2-kpi__value">{(simResult.menuCostPercent ?? 0).toFixed(1)}%</span></div>
+                      <div className="cs2-kpi"><span className="cs2-kpi__label">Menu Cost %</span><span className="cs2-kpi__value">{(simResult.estimatedRevenue ?? 0) > 0 ? `${(simResult.menuCostPercent ?? 0).toFixed(1)}%` : "—"}</span></div>
                     </div>
                   )}
                   <hr style={{ margin: "14px 0", borderColor: "#e2e8f0" }} />
@@ -1948,51 +2009,114 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </section>
               )}
 
-              <aside className={`aep-assistant${assistantOpen ? " is-open" : ""}`} data-testid="event-culinary-assistant">
-                <div className="aep-assistant__head">
-                  <strong>Culinary Intelligence</strong>
-                  <button type="button" onClick={() => setAssistantOpen((v) => !v)}>
+              </div>
+
+              <aside className="rcs-intel" data-testid="event-culinary-assistant">
+                <div className="rcs-intel__head">
+                  <h3>Culinary Intelligence</h3>
+                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setAssistantOpen((v) => !v)}>
                     {assistantOpen ? "Hide" : "Show"}
                   </button>
                 </div>
-                {assistantOpen ? (
-                  <div className="aep-assistant__body">
-                    <p>Ask for menu, guest, or budget changes. SILA calculates the impact before you apply.</p>
-                    <div className="aeb-landing__chips">
-                      {["Increase guests to 1200", "Reduce the food budget by 15%", "Make the menu more continental", "Add two vegetarian options"].map((q) => (
-                        <button key={q} type="button" onClick={() => setAssistantPrompt(q)}>{q}</button>
-                      ))}
-                    </div>
+                <div className="rcs-intel__body">
+                  <p>Ask for menu, guest, or budget changes. SILA proposes the impact before you apply.</p>
+                  <div className="rcs-intel__chips">
+                    {["Increase guests to 750", "Reduce food cost by 15%", "Make the menu more continental", "Add two vegetarian options"].map((q) => (
+                      <button key={q} type="button" onClick={() => setAssistantPrompt(q)}>{q}</button>
+                    ))}
+                  </div>
+                  <div className="rcs-intel__prompt">
                     <textarea
                       value={assistantPrompt}
                       onChange={(e) => setAssistantPrompt(e.target.value)}
                       placeholder="e.g. Replace chicken with fish"
-                      rows={2}
+                      rows={3}
                     />
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
                       type="button"
-                      className="sila-studio-btn sila-studio-btn--primary"
+                      className="sila-studio-btn sila-studio-btn--secondary"
                       disabled={!assistantPrompt.trim() || recalcBusy}
                       onClick={() => void handleAssistantApply()}
                     >
-                      Apply Changes
+                      Compare
+                    </button>
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--primary"
+                      disabled={!assistantProposal || recalcBusy}
+                      onClick={async () => {
+                        if (!assistantProposal) return;
+                        setRecalcBusy(true);
+                        try {
+                          await assistantProposal.apply();
+                          setAssistantProposal(null);
+                          setAssistantPrompt("");
+                        } finally {
+                          setRecalcBusy(false);
+                        }
+                      }}
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--secondary"
+                      onClick={() => {
+                        setAssistantProposal(null);
+                        setAssistantPrompt("");
+                      }}
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--secondary"
+                      disabled={!selectedEvent}
+                      onClick={() => {
+                        if (!selectedEvent) return;
+                        void openEvent(selectedEvent.id);
+                        setAssistantProposal(null);
+                        toastService.info("Reloaded current draft.");
+                      }}
+                    >
+                      Undo
                     </button>
                   </div>
-                ) : null}
+                  {assistantProposal ? (
+                    <div className="aep-assistant-compare" data-testid="event-assistant-compare">
+                      <strong>{assistantProposal.summary}</strong>
+                      <div><em>Current</em> {assistantProposal.currentPlan}</div>
+                      <div><em>Proposed</em> {assistantProposal.proposedPlan}</div>
+                      <div><em>Cost</em> {assistantProposal.costDelta}</div>
+                      <div><em>Portions</em> {assistantProposal.portionDelta}</div>
+                      <div><em>Stock</em> {assistantProposal.stockImpact}</div>
+                      <div><em>Procurement</em> {assistantProposal.procurementImpact}</div>
+                    </div>
+                  ) : null}
+                </div>
               </aside>
 
-              <div className="aep-sticky-footer" data-testid="event-studio-sticky-footer">
-                <span>{recalcBusy ? "Updating dependent calculations…" : "Event Studio"}</span>
-                <div style={{ display: "flex", gap: 8 }}>
+              <footer className="rcs-footer" data-testid="event-studio-sticky-footer">
+                <div className="rcs-footer__status">
+                  <span>{selectedEvent.status}</span>
+                  <span>{recalcBusy ? "Updating calculations…" : `Rev ${selectedEvent.revisionNumber}`}</span>
+                  <span>{readiness?.readyForApproval ? "Ready for approval" : readiness ? `${readiness.warningCount} warnings` : "Draft"}</span>
+                </div>
+                <div className="rcs-footer__actions">
+                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setTopView("home")}>
+                    Cancel
+                  </button>
                   <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => void handleSaveEvent()} disabled={!selectedEvent}>
-                    Save draft
+                    Save Draft
                   </button>
                   <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => handleTabSelect("review")}>
                     Review &amp; Approval
                   </button>
                 </div>
-              </div>
-            </>
+              </footer>
+            </div>
           )}
         </>
       )}

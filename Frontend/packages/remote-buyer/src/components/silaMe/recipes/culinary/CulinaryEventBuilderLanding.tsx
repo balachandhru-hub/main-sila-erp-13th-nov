@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Wand2 } from "lucide-react";
+import { ChevronDown, Sparkles } from "lucide-react";
 import {
   inferCulinaryEventBriefFromPrompt,
   pickDefaultKitchen,
@@ -8,17 +8,36 @@ import {
   type InferredCulinaryEventBrief,
 } from "./culinaryEventBriefInference";
 import type { AutonomousPlanStage } from "./culinaryEventAutonomousPlanner";
+import "./CulinaryAiRecipeBuilderLanding.css";
 import "./CulinaryEventBuilderLanding.css";
 
-const QUICK_PROMPTS = [
-  "JBR Event",
-  "Staff party",
-  "Continental buffet for 1000 guests",
+const EXAMPLES = [
+  "Staff party in JBR for 1000 guests, continental buffet",
+  "International corporate gala buffet for 500 guests",
   "Daily staff lunch for 800 people",
-  "Arabic dinner next Saturday",
+  "Arabic dinner next Saturday for 250 guests",
+];
+
+const SERVICE_CARDS = [
+  { id: "BUFFET", label: "Buffet" },
+  { id: "PLATED", label: "Plated" },
+  { id: "LIVE_COUNTER", label: "Live Counter" },
+  { id: "SET_MENU", label: "Set Menu" },
+  { id: "FAMILY_STYLE", label: "Family Style" },
 ];
 
 const CUISINES = ["Continental", "Arabic", "Indian", "South Indian", "Asian", "Mediterranean", "Italian", "Chinese", "International"];
+
+const STRATEGY_CARDS = [
+  { id: "BALANCED", label: "Balanced", hint: "Variety and cost balance" },
+  { id: "LOWEST_COST", label: "Economical", hint: "Reduce food cost" },
+  { id: "PREMIUM", label: "Premium", hint: "Higher-quality options" },
+  { id: "STOCK_AWARE", label: "Stock Optimized", hint: "Use available stock" },
+  { id: "HISTORICAL", label: "Historical Menu", hint: "Comparable past events" },
+];
+
+const COURSE_OPTIONS = ["Welcome Drinks", "Starters", "Salads", "Soups", "Main Courses", "Side Dishes", "Live Counters", "Desserts", "Beverages"];
+const DIETARY_OPTIONS = ["Halal", "Vegetarian", "Vegan", "Gluten-Free", "Dairy-Free", "Nut-Free"];
 
 export type EventBuilderDraftForm = {
   name: string;
@@ -39,7 +58,14 @@ export type EventBuilderDraftForm = {
   outletLocationId: string;
   propertyId: string;
   description: string;
+  strategy: string;
+  mealPeriod: string;
+  requiredCourses: string[];
+  dietaryRequirements: string[];
+  targetBudget: number | null;
 };
+
+type CreationMode = "ai" | "manual" | "previous" | "template";
 
 interface CulinaryEventBuilderLandingProps {
   prompt: string;
@@ -51,6 +77,9 @@ interface CulinaryEventBuilderLandingProps {
   stages?: AutonomousPlanStage[];
   onBack: () => void;
   onPrepareEvent: (draft: EventBuilderDraftForm, brief: InferredCulinaryEventBrief) => void;
+  onOpenManual: () => void;
+  onOpenTemplates: () => void;
+  onOpenPrevious: () => void;
 }
 
 const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = ({
@@ -58,30 +87,24 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
   onPromptChange,
   locations,
   eventTypes,
-  serviceStyles,
   busy = false,
   stages = [],
   onBack,
   onPrepareEvent,
+  onOpenManual,
+  onOpenTemplates,
+  onOpenPrevious,
 }) => {
+  const [mode, setMode] = useState<CreationMode>("ai");
   const [brief, setBrief] = useState<InferredCulinaryEventBrief | null>(null);
   const [draft, setDraft] = useState<EventBuilderDraftForm | null>(null);
   const [cuisines, setCuisines] = useState<string[]>([]);
-  const [stepAsked, setStepAsked] = useState<Set<string>>(new Set());
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [asked, setAsked] = useState<Set<string>>(new Set());
 
   const defaultKitchen = useMemo(() => pickDefaultKitchen(locations), [locations]);
-  const matchingLocations = useMemo(() => {
-    if (!brief?.venueHint && !brief?.propertyHint) return [] as CulinaryEventLocationCandidate[];
-    const hint = (brief.propertyHint || brief.venueHint || "").toLowerCase();
-    return locations.filter(
-      (l) =>
-        l.locationName.toLowerCase().includes(hint)
-        || (l.locationCode || "").toLowerCase().includes(hint)
-        || (l.propertyName || "").toLowerCase().includes(hint),
-    );
-  }, [brief, locations]);
 
-  const buildDraftFromBrief = (next: InferredCulinaryEventBrief): EventBuilderDraftForm => {
+  const buildDraft = (next: InferredCulinaryEventBrief): EventBuilderDraftForm => {
     const resolved = resolveEventLocationFromHint(next.propertyHint || next.venueHint, locations);
     const kitchen = resolved || defaultKitchen;
     const guests = next.expectedGuests ?? 0;
@@ -104,75 +127,128 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
       outletLocationId: kitchen?.locationId || "",
       propertyId: kitchen?.propertyId || resolved?.propertyId || "",
       description: next.rawBrief,
+      strategy: "BALANCED",
+      mealPeriod: next.mealPeriod || "",
+      requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
+      dietaryRequirements: next.dietaryTags || [],
+      targetBudget: null,
     };
   };
 
   const applyPrompt = (text: string) => {
     const next = inferCulinaryEventBriefFromPrompt(text);
     setBrief(next);
-    const built = buildDraftFromBrief(next);
+    const built = buildDraft(next);
     setDraft(built);
     setCuisines(built.cuisine ? [built.cuisine] : []);
-    setStepAsked(new Set());
+    setAsked(new Set());
+    setCustomizeOpen(true);
   };
 
-  const nextQuestion = useMemo(() => {
-    if (!draft) return null as null | { key: string; question: string; kind: "guests" | "date" | "type" | "cuisine" | "kitchen" | "service" | "location" };
-    if ((!draft.expectedGuests || draft.expectedGuests < 1) && !stepAsked.has("guests")) {
-      return { key: "guests", question: "How many guests should we plan for?", kind: "guests" as const };
+  const patch = (p: Partial<EventBuilderDraftForm>) => {
+    if (!draft) return;
+    setDraft({ ...draft, ...p });
+  };
+
+  const missingQuestion = useMemo(() => {
+    if (!draft) return null as null | { key: string; text: string };
+    if ((!draft.expectedGuests || draft.expectedGuests < 1) && !asked.has("guests")) {
+      return { key: "guests", text: "How many guests should we plan for?" };
     }
-    if (!draft.startDate && !stepAsked.has("date")) {
-      return { key: "date", question: "Which date is this event?", kind: "date" as const };
+    if (!draft.startDate && !asked.has("date")) {
+      return { key: "date", text: "Which date is this event?" };
     }
-    if (!draft.eventType && !stepAsked.has("type")) {
-      return { key: "type", question: "What type of event is this?", kind: "type" as const };
-    }
-    if (!draft.cuisine && cuisines.length === 0 && !stepAsked.has("cuisine")) {
-      return { key: "cuisine", question: "Which cuisine should the menu cover?", kind: "cuisine" as const };
-    }
-    if (matchingLocations.length > 1 && !draft.kitchenLocationId && !stepAsked.has("location")) {
-      return { key: "location", question: "Which property or kitchen should we use?", kind: "location" as const };
-    }
-    if (!draft.kitchenLocationId && !stepAsked.has("kitchen")) {
-      return { key: "kitchen", question: "Which kitchen will produce this event?", kind: "kitchen" as const };
-    }
-    if (!draft.serviceStyle && !stepAsked.has("service")) {
-      return { key: "service", question: "What service style should we use?", kind: "service" as const };
+    if (!draft.kitchenLocationId && !asked.has("kitchen")) {
+      return { key: "kitchen", text: "Which kitchen will produce this event?" };
     }
     return null;
-  }, [draft, cuisines.length, matchingLocations.length, stepAsked]);
-
-  const patchDraft = (patch: Partial<EventBuilderDraftForm>) => {
-    if (!draft) return;
-    setDraft({ ...draft, ...patch });
-  };
+  }, [draft, asked]);
 
   const ready = Boolean(draft?.name.trim() && draft?.startDate);
 
+  const handleMode = (next: CreationMode) => {
+    setMode(next);
+    if (next === "manual") onOpenManual();
+    if (next === "template") onOpenTemplates();
+    if (next === "previous") onOpenPrevious();
+  };
+
   return (
-    <div className="aeb-landing" data-testid="culinary-event-builder-landing">
-      <div className="aeb-landing__toolbar">
-        <h3 className="aeb-landing__heading">Plan with Culinary Intelligence</h3>
-        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onBack}>
-          Event Studio home
-        </button>
+    <div className="arb-landing aeb-arb" data-testid="culinary-event-builder-landing">
+      <div className="arb-landing__hero">
+        <div className="arb-landing__brand" aria-hidden>
+          <span className="arb-landing__mark">SILA</span>
+        </div>
+        <p className="arb-landing__question">What are we planning today?</p>
+        <p className="arb-landing__subtitle">Create complete culinary events with SILA Culinary Intelligence.</p>
       </div>
 
-      <div className="aeb-landing__composer">
-        <textarea
-          className="aeb-landing__input"
-          value={prompt}
-          disabled={busy}
-          placeholder="What are we planning today?"
-          aria-label="What are we planning today?"
-          rows={3}
-          onChange={(e) => onPromptChange(e.target.value)}
-          onBlur={() => {
-            if (prompt.trim().length >= 2) applyPrompt(prompt);
-          }}
-        />
-        <div className="aeb-landing__examples">
-          {QUICK_PROMPTS.map((example) => (
+      <div className="aeb-modes" role="tablist" aria-label="Event creation modes">
+        {[
+          { id: "ai" as const, label: "AI Builder" },
+          { id: "manual" as const, label: "Manual Creation" },
+          { id: "previous" as const, label: "Repeat Previous Event" },
+          { id: "template" as const, label: "Use Template" },
+        ].map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === m.id}
+            className={mode === m.id ? "is-active" : undefined}
+            onClick={() => handleMode(m.id)}
+            disabled={busy}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+
+      <form
+        className="arb-landing__composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          let nextBrief = brief;
+          let nextDraft = draft;
+          let nextCuisines = cuisines;
+          if ((!nextDraft || !nextBrief) && prompt.trim().length >= 2) {
+            nextBrief = inferCulinaryEventBriefFromPrompt(prompt);
+            nextDraft = buildDraft(nextBrief);
+            nextCuisines = nextDraft.cuisine ? [nextDraft.cuisine] : [];
+            setBrief(nextBrief);
+            setDraft(nextDraft);
+            setCuisines(nextCuisines);
+            setCustomizeOpen(true);
+          }
+          if (!nextDraft || !nextBrief) return;
+          const canGenerate = Boolean(nextDraft.name.trim() && nextDraft.startDate);
+          if (!canGenerate) {
+            setAsked(new Set());
+            return;
+          }
+          onPrepareEvent(
+            { ...nextDraft, cuisine: nextCuisines.join(", ") || nextDraft.cuisine },
+            nextBrief
+          );
+        }}
+      >
+        <label className="arb-landing__input-wrap">
+          <span className="sr-only">Event brief</span>
+          <textarea
+            className="arb-landing__input"
+            rows={3}
+            value={prompt}
+            placeholder="Describe the event — guests, cuisine, venue, and service style…"
+            disabled={busy}
+            onChange={(e) => onPromptChange(e.target.value)}
+            onBlur={() => {
+              if (prompt.trim().length >= 2 && !draft) applyPrompt(prompt);
+            }}
+          />
+        </label>
+
+        <div className="arb-landing__examples" aria-label="Example prompts">
+          {EXAMPLES.map((example) => (
             <button
               key={example}
               type="button"
@@ -186,211 +262,315 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
             </button>
           ))}
         </div>
-        <div className="aeb-landing__actions">
+
+        {draft ? (
+          <div className="aeb-prefs" data-testid="event-builder-draft">
+            <div className="aeb-prefs__grid">
+              <label>
+                <span>Event name</span>
+                <input value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
+              </label>
+              <label>
+                <span>Event type</span>
+                <select value={draft.eventType} onChange={(e) => patch({ eventType: e.target.value })}>
+                  {eventTypes.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Event date</span>
+                <input type="date" value={draft.startDate} onChange={(e) => patch({ startDate: e.target.value })} />
+              </label>
+              <label>
+                <span>Expected guests</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={draft.expectedGuests || ""}
+                  onChange={(e) => {
+                    const guests = Number(e.target.value) || 0;
+                    patch({
+                      expectedGuests: guests,
+                      minGuests: guests > 0 ? Math.round(guests * 0.9) : 0,
+                      maxGuests: guests > 0 ? Math.round(guests * 1.1) : 0,
+                    });
+                  }}
+                />
+              </label>
+              <label>
+                <span>Kitchen</span>
+                <select
+                  value={draft.kitchenLocationId}
+                  onChange={(e) => {
+                    const loc = locations.find((l) => l.locationId === e.target.value);
+                    patch({
+                      kitchenLocationId: e.target.value,
+                      outletLocationId: e.target.value,
+                      propertyId: loc?.propertyId || draft.propertyId,
+                      venueName: loc?.locationName || draft.venueName,
+                    });
+                  }}
+                >
+                  <option value="">Select kitchen</option>
+                  {locations.map((loc) => (
+                    <option key={loc.locationId} value={loc.locationId}>
+                      {loc.locationName} ({loc.locationCode})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Venue</span>
+                <input value={draft.venueName} onChange={(e) => patch({ venueName: e.target.value })} />
+              </label>
+              <label>
+                <span>Property</span>
+                <input
+                  value={draft.propertyId}
+                  onChange={(e) => patch({ propertyId: e.target.value })}
+                  placeholder="From Location Master"
+                />
+              </label>
+              <label>
+                <span>Meal period</span>
+                <select value={draft.mealPeriod} onChange={(e) => patch({ mealPeriod: e.target.value })}>
+                  <option value="">Not set</option>
+                  <option value="Breakfast">Breakfast</option>
+                  <option value="Lunch">Lunch</option>
+                  <option value="Dinner">Dinner</option>
+                  <option value="Brunch">Brunch</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="aeb-card-row" aria-label="Service style">
+              {SERVICE_CARDS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={draft.serviceStyle === s.id ? "is-active" : undefined}
+                  onClick={() => patch({ serviceStyle: s.id })}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="aeb-card-row" aria-label="Cuisine">
+              {CUISINES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={cuisines.includes(c) ? "is-active" : undefined}
+                  onClick={() => {
+                    const next = cuisines.includes(c) ? cuisines.filter((x) => x !== c) : [...cuisines, c];
+                    setCuisines(next);
+                    patch({ cuisine: next.join(", ") });
+                  }}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            <div className="aeb-strategy" aria-label="Planning strategy">
+              {STRATEGY_CARDS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={draft.strategy === s.id ? "is-active" : undefined}
+                  onClick={() => patch({ strategy: s.id })}
+                >
+                  <strong>{s.label}</strong>
+                  <span>{s.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {missingQuestion ? (
+          <div className="aeb-ask" data-testid="event-builder-followups">
+            <strong>{missingQuestion.text}</strong>
+            {missingQuestion.key === "guests" ? (
+              <div className="aeb-ask__row">
+                <input
+                  type="range"
+                  min={50}
+                  max={2000}
+                  step={10}
+                  value={draft?.expectedGuests || 200}
+                  onChange={(e) => patch({ expectedGuests: Number(e.target.value) || 0 })}
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={draft?.expectedGuests || ""}
+                  onChange={(e) => patch({ expectedGuests: Number(e.target.value) || 0 })}
+                />
+                <button type="button" onClick={() => setAsked((s) => new Set(s).add("guests"))}>Confirm</button>
+              </div>
+            ) : null}
+            {missingQuestion.key === "date" ? (
+              <div className="aeb-ask__row">
+                <input type="date" value={draft?.startDate || ""} onChange={(e) => patch({ startDate: e.target.value })} />
+                <button type="button" onClick={() => setAsked((s) => new Set(s).add("date"))}>Confirm</button>
+              </div>
+            ) : null}
+            {missingQuestion.key === "kitchen" ? (
+              <div className="aeb-card-row">
+                {locations.slice(0, 10).map((loc) => (
+                  <button
+                    key={loc.locationId}
+                    type="button"
+                    onClick={() => {
+                      patch({
+                        kitchenLocationId: loc.locationId,
+                        outletLocationId: loc.locationId,
+                        propertyId: loc.propertyId || draft?.propertyId || "",
+                        venueName: loc.locationName,
+                      });
+                      setAsked((s) => new Set(s).add("kitchen"));
+                    }}
+                  >
+                    {loc.locationName}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="arb-landing__actions">
           <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--secondary"
-            disabled={busy || prompt.trim().length < 2}
-            onClick={() => applyPrompt(prompt)}
-          >
-            Continue
-          </button>
-          <button
-            type="button"
-            className="sila-studio-btn sila-studio-btn--primary"
-            disabled={busy || !ready}
+            type="submit"
+            className="arb-landing__generate"
+            disabled={busy || (!ready && prompt.trim().length < 2)}
             data-testid="event-builder-confirm-btn"
-            onClick={() => {
-              if (!draft || !brief) return;
-              onPrepareEvent(
-                { ...draft, cuisine: cuisines.join(", ") || draft.cuisine },
-                brief,
-              );
-            }}
           >
-            <Wand2 size={14} strokeWidth={2} aria-hidden="true" />
-            <span>Prepare My Event</span>
+            <Sparkles size={16} aria-hidden />
+            {busy ? "Generating event plan…" : "Generate Event Plan"}
+          </button>
+          <button type="button" className="arb-landing__stock" onClick={onBack} disabled={busy}>
+            Event Studio home
           </button>
         </div>
-      </div>
+      </form>
 
-      {brief && draft ? (
-        <section className="aeb-landing__draft" data-testid="event-builder-draft">
-          <div className="aeb-landing__summary">
-            <div><strong>{draft.name}</strong></div>
-            <div className="aeb-landing__meta">
-              {[draft.eventType, draft.venueName || null, draft.expectedGuests ? `${draft.expectedGuests} guests` : null, draft.startDate || null, draft.cuisine || null]
-                .filter(Boolean)
-                .join(" · ")}
+      <button
+        type="button"
+        className="arb-landing__customize-toggle"
+        aria-expanded={customizeOpen}
+        onClick={() => setCustomizeOpen((v) => !v)}
+      >
+        Additional preferences
+        <ChevronDown size={14} aria-hidden className={customizeOpen ? "is-open" : undefined} />
+      </button>
+
+      {customizeOpen && draft ? (
+        <div className="arb-landing__customize aeb-customize">
+          <label>
+            <span>Production buffer %</span>
+            <input
+              type="number"
+              min={0}
+              max={25}
+              value={draft.productionBuffer}
+              onChange={(e) => patch({ productionBuffer: Number(e.target.value) || 0 })}
+            />
+          </label>
+          <label>
+            <span>Guest variance %</span>
+            <input
+              type="number"
+              min={0}
+              max={30}
+              value={draft.guestVarianceTolerance}
+              onChange={(e) => patch({ guestVarianceTolerance: Number(e.target.value) || 0 })}
+            />
+          </label>
+          <label>
+            <span>Target budget</span>
+            <input
+              type="number"
+              min={0}
+              value={draft.targetBudget ?? ""}
+              placeholder="Optional"
+              onChange={(e) => patch({ targetBudget: e.target.value ? Number(e.target.value) : null })}
+            />
+          </label>
+          <label>
+            <span>Meal period</span>
+            <select value={draft.mealPeriod} onChange={(e) => patch({ mealPeriod: e.target.value })}>
+              <option value="">Not set</option>
+              <option value="Breakfast">Breakfast</option>
+              <option value="Lunch">Lunch</option>
+              <option value="Dinner">Dinner</option>
+              <option value="Brunch">Brunch</option>
+            </select>
+          </label>
+          <div className="aeb-customize__block">
+            <span>Required courses</span>
+            <div className="aeb-card-row">
+              {COURSE_OPTIONS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={draft.requiredCourses.includes(c) ? "is-active" : undefined}
+                  onClick={() => {
+                    const next = draft.requiredCourses.includes(c)
+                      ? draft.requiredCourses.filter((x) => x !== c)
+                      : [...draft.requiredCourses, c];
+                    patch({ requiredCourses: next });
+                  }}
+                >
+                  {c}
+                </button>
+              ))}
             </div>
           </div>
-
-          {nextQuestion ? (
-            <div className="aeb-landing__followups" data-testid="event-builder-followups">
-              <strong>{nextQuestion.question}</strong>
-              {nextQuestion.kind === "guests" ? (
-                <div className="aeb-landing__inline">
-                  <input
-                    type="range"
-                    min={50}
-                    max={2000}
-                    step={10}
-                    value={draft.expectedGuests || 200}
-                    onChange={(e) => {
-                      const guests = Number(e.target.value) || 0;
-                      patchDraft({
-                        expectedGuests: guests,
-                        minGuests: Math.round(guests * 0.9),
-                        maxGuests: Math.round(guests * 1.1),
-                      });
-                    }}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    value={draft.expectedGuests || ""}
-                    onChange={(e) => patchDraft({ expectedGuests: Number(e.target.value) || 0 })}
-                  />
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setStepAsked((s) => new Set(s).add("guests"))}>
-                    Confirm guests
-                  </button>
-                </div>
-              ) : null}
-              {nextQuestion.kind === "date" ? (
-                <div className="aeb-landing__inline">
-                  <input type="date" value={draft.startDate} onChange={(e) => patchDraft({ startDate: e.target.value })} />
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setStepAsked((s) => new Set(s).add("date"))}>
-                    Confirm date
-                  </button>
-                </div>
-              ) : null}
-              {nextQuestion.kind === "type" ? (
-                <div className="aeb-landing__chips">
-                  {eventTypes.slice(0, 12).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      className={draft.eventType === t ? "is-active" : undefined}
-                      onClick={() => {
-                        patchDraft({ eventType: t });
-                        setStepAsked((s) => new Set(s).add("type"));
-                      }}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {nextQuestion.kind === "cuisine" ? (
-                <div className="aeb-landing__chips">
-                  {CUISINES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={cuisines.includes(c) ? "is-active" : undefined}
-                      onClick={() => {
-                        const next = cuisines.includes(c) ? cuisines.filter((x) => x !== c) : [...cuisines, c];
-                        setCuisines(next);
-                        patchDraft({ cuisine: next.join(", ") });
-                      }}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setStepAsked((s) => new Set(s).add("cuisine"))}>
-                    Continue
-                  </button>
-                </div>
-              ) : null}
-              {nextQuestion.kind === "service" ? (
-                <div className="aeb-landing__chips">
-                  {serviceStyles.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className={draft.serviceStyle === s ? "is-active" : undefined}
-                      onClick={() => {
-                        patchDraft({ serviceStyle: s });
-                        setStepAsked((s0) => new Set(s0).add("service"));
-                      }}
-                    >
-                      {s.replace(/_/g, " ")}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {(nextQuestion.kind === "kitchen" || nextQuestion.kind === "location") ? (
-                <div className="aeb-landing__chips">
-                  {(matchingLocations.length > 1 ? matchingLocations : locations).slice(0, 12).map((loc) => (
-                    <button
-                      key={loc.locationId}
-                      type="button"
-                      className={draft.kitchenLocationId === loc.locationId ? "is-active" : undefined}
-                      onClick={() => {
-                        patchDraft({
-                          kitchenLocationId: loc.locationId,
-                          outletLocationId: loc.locationId,
-                          propertyId: loc.propertyId || draft.propertyId,
-                          venueName: loc.locationName,
-                        });
-                        setStepAsked((s) => {
-                          const n = new Set(s);
-                          n.add("kitchen");
-                          n.add("location");
-                          return n;
-                        });
-                      }}
-                    >
-                      {loc.locationName}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+          <div className="aeb-customize__block">
+            <span>Dietary requirements</span>
+            <div className="aeb-card-row">
+              {DIETARY_OPTIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={draft.dietaryRequirements.includes(d) ? "is-active" : undefined}
+                  onClick={() => {
+                    const next = draft.dietaryRequirements.includes(d)
+                      ? draft.dietaryRequirements.filter((x) => x !== d)
+                      : [...draft.dietaryRequirements, d];
+                    patch({ dietaryRequirements: next });
+                  }}
+                >
+                  {d}
+                </button>
+              ))}
             </div>
-          ) : (
-            <div className="aeb-landing__ready">Ready to prepare the complete event plan.</div>
-          )}
-
-          <div className="aeb-landing__compact-grid">
-            <label>
-              Event name
-              <input value={draft.name} onChange={(e) => patchDraft({ name: e.target.value })} />
-            </label>
-            <label>
-              Guests
-              <input
-                type="number"
-                min={0}
-                value={draft.expectedGuests || ""}
-                onChange={(e) => patchDraft({ expectedGuests: Number(e.target.value) || 0 })}
-              />
-            </label>
-            <label>
-              Date
-              <input type="date" value={draft.startDate} onChange={(e) => patchDraft({ startDate: e.target.value })} />
-            </label>
-            <label>
-              Production buffer %
-              <input
-                type="range"
-                min={0}
-                max={25}
-                value={draft.productionBuffer}
-                onChange={(e) => patchDraft({ productionBuffer: Number(e.target.value) || 0 })}
-              />
-            </label>
           </div>
-        </section>
+        </div>
       ) : null}
 
       {busy || stages.some((s) => s.status !== "pending") ? (
-        <section className="aeb-landing__progress" data-testid="event-prepare-progress">
-          <h4>Preparing your event</h4>
+        <section className="aeb-progress" data-testid="event-prepare-progress" aria-live="polite">
+          <h2>Generating your event plan</h2>
           <ul>
             {stages.map((stage) => (
               <li key={stage.id} data-status={stage.status}>
                 <span>{stage.label}</span>
-                <em>{stage.status === "running" ? "In progress" : stage.status === "done" ? (stage.detail || "Done") : stage.status === "failed" ? (stage.detail || "Failed") : stage.status === "skipped" ? "Skipped" : "Waiting"}</em>
+                <em>
+                  {stage.status === "running"
+                    ? "In progress"
+                    : stage.status === "done"
+                      ? stage.detail || "Done"
+                      : stage.status === "failed"
+                        ? stage.detail || "Failed"
+                        : stage.status === "skipped"
+                          ? "Skipped"
+                          : "Waiting"}
+                </em>
               </li>
             ))}
           </ul>

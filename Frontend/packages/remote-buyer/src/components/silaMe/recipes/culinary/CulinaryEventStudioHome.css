@@ -3,21 +3,19 @@
   --aes-ink: #0f2744;
   --aes-muted: #5b6b7c;
   --aes-line: #cfe3f7;
-  --aes-soft: #f5faff;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 16px;
+  padding: 8px 0 24px;
   background: #fff;
 }
 
 .aes-home__top {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.75rem 0.85rem;
-  border: 1px solid var(--aes-line);
-  border-radius: 12px;
-  background: #fff;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 
 .aes-home__title {
@@ -29,46 +27,70 @@
 }
 
 .aes-home__subtitle {
-  margin: 0.2rem 0 0;
+  margin: 4px 0 0;
   color: var(--aes-muted);
   font-size: 0.9rem;
+}
+
+.aes-home__create,
+.aes-home__prepare {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 10px;
+  padding: 0 16px;
+  background: var(--aes-blue);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aes-home__create:disabled,
+.aes-home__prepare:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .aes-home__nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 8px;
 }
 
-.aes-home__nav button {
+.aes-home__nav button,
+.aes-home__chip {
+  height: 36px;
   border: 1px solid var(--aes-line);
   background: #fff;
   color: var(--aes-ink);
   border-radius: 999px;
-  padding: 0.35rem 0.75rem;
+  padding: 0 12px;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
 }
 
-.aes-home__nav button:hover {
+.aes-home__nav button:hover,
+.aes-home__chip:hover {
   border-color: #8cbcf0;
   color: var(--aes-blue);
 }
 
 .aes-home__command {
   display: grid;
-  gap: 0.65rem;
-  padding: 0.85rem;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--aes-line);
-  border-radius: 12px;
-  background: linear-gradient(180deg, #ffffff 0%, var(--aes-soft) 100%);
+  border-radius: 16px;
+  background: #fff;
 }
 
 .aes-home__command-row {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.65rem;
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -84,58 +106,24 @@
   max-height: 96px;
   resize: vertical;
   border: 1px solid #d7e6f5;
-  border-radius: 10px;
-  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  padding: 12px 14px;
   font: inherit;
   font-size: 0.98rem;
   color: var(--aes-ink);
-  background: #fff;
-}
-
-.aes-home__prepare {
-  min-width: 11rem;
-  justify-content: center;
+  background: #f7fbff;
 }
 
 .aes-home__command-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-}
-
-.aes-home__chip {
-  border: 1px solid var(--aes-line);
-  background: #fff;
-  color: var(--aes-ink);
-  border-radius: 999px;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.aes-home__chip:hover {
-  border-color: #8cbcf0;
-  color: var(--aes-blue);
-}
-
-.aes-home__voice {
-  margin-left: auto;
-  font-size: 0.75rem;
-  color: var(--aes-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
+  gap: 8px;
 }
 
 .aes-home__kpis {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.55rem;
+  gap: 12px;
 }
 
 @media (max-width: 1100px) {
@@ -153,18 +141,15 @@
 .aes-home__kpi {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 4px;
   align-items: flex-start;
-  padding: 0.7rem 0.8rem;
+  min-height: 72px;
+  padding: 12px;
   border: 1px solid var(--aes-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: #fff;
   cursor: pointer;
   text-align: left;
-}
-
-.aes-home__kpi:hover {
-  border-color: #8cbcf0;
 }
 
 .aes-home__kpi-label {
@@ -184,7 +169,7 @@
 .aes-home__panels {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.65rem;
+  gap: 12px;
 }
 
 @media (max-width: 960px) {
@@ -201,8 +186,8 @@
 
 .aes-home__panel {
   display: grid;
-  gap: 0.45rem;
-  padding: 0.85rem;
+  gap: 8px;
+  padding: 16px;
   border: 1px solid var(--aes-line);
   border-radius: 12px;
   background: #fff;
@@ -211,7 +196,7 @@
 .aes-home__panel header {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 8px;
   color: var(--aes-blue);
 }
 
