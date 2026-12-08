@@ -1,8 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ChevronDown, FileUp, Mic, Sparkles, Warehouse } from "lucide-react";
 import { getRecipes, type SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
-import type { CulinaryRecipeDraftSummary } from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import {
+  suggestCulinaryDishNames,
+  type CulinaryDishNameSuggestion,
+  type CulinaryRecipeDraftSummary,
+} from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import "./CulinaryAiRecipeBuilderLanding.css";
+
+type LandingDishSuggestion = {
+  key: string;
+  name: string;
+  subtitle: string;
+  corrected: boolean;
+};
 
 export type AiBuilderQuickAction = "generate" | "stock" | "document" | "photo";
 
@@ -164,9 +175,10 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
   voiceEnabled = false,
   showInlineRecentDrafts = false,
 }) => {
-  const [suggestions, setSuggestions] = useState<SilaRecipeListItem[]>([]);
+  const [suggestions, setSuggestions] = useState<LandingDishSuggestion[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const debounceRef = useRef<number | null>(null);
+  const suggestSeqRef = useRef(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -174,15 +186,61 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
     const q = prompt.trim();
     if (q.length < 2) {
       setSuggestions([]);
+      setSuggesting(false);
       return undefined;
     }
     debounceRef.current = window.setTimeout(() => {
+      const seq = ++suggestSeqRef.current;
       setSuggesting(true);
-      getRecipes({ search: q, active: true, limit: 6 })
-        .then((page) => setSuggestions(page.items))
-        .catch(() => setSuggestions([]))
-        .finally(() => setSuggesting(false));
-    }, 280);
+
+      const catalogPromise = suggestCulinaryDishNames({
+        query: q,
+        limit: 6,
+        allowLlmCorrection: false,
+      }).catch(() => null);
+
+      const masterPromise = getRecipes({ search: q, limit: 4 })
+        .then((page) => page.items)
+        .catch(() => [] as SilaRecipeListItem[]);
+
+      void Promise.all([catalogPromise, masterPromise])
+        .then(([catalog, master]) => {
+          if (seq !== suggestSeqRef.current) return;
+          const rows: LandingDishSuggestion[] = [];
+          const seen = new Set<string>();
+
+          const push = (name: string, subtitle: string, corrected: boolean, key: string) => {
+            const normalized = name.trim().toLowerCase();
+            if (!normalized || seen.has(normalized)) return;
+            seen.add(normalized);
+            rows.push({ key, name: name.trim(), subtitle, corrected });
+          };
+
+          (catalog?.suggestions || []).forEach((row: CulinaryDishNameSuggestion, index) => {
+            const label =
+              row.corrected || (catalog?.corrected && index === 0)
+                ? "Suggested dish · auto-correct"
+                : row.source === "gemini"
+                  ? "Suggested dish · AI"
+                  : "Suggested dish";
+            push(row.name, label, Boolean(row.corrected), `catalog-${row.name}-${index}`);
+          });
+
+          master.forEach((row) => {
+            push(
+              row.name,
+              `Existing SILA Recipe · ${row.recipeCode}`,
+              false,
+              `master-${row.id}`,
+            );
+          });
+
+          setSuggestions(rows.slice(0, 8));
+        })
+        .finally(() => {
+          if (seq === suggestSeqRef.current) setSuggesting(false);
+        });
+    }, 220);
     return () => {
       if (debounceRef.current) window.clearTimeout(debounceRef.current);
     };
@@ -225,21 +283,23 @@ const CulinaryAiRecipeBuilderLanding: React.FC<CulinaryAiRecipeBuilderLandingPro
 
         {(suggesting || suggestions.length > 0) && prompt.trim().length >= 2 ? (
           <div className="arb-landing__suggest" role="listbox" aria-label="Dish suggestions">
-            {suggesting ? <div className="arb-landing__suggest-item is-muted">Searching Recipe Master…</div> : null}
+            {suggesting ? <div className="arb-landing__suggest-item is-muted">Finding dish names…</div> : null}
             {suggestions.map((row) => (
               <button
-                key={row.id}
+                key={row.key}
                 type="button"
                 role="option"
                 className="arb-landing__suggest-item"
                 onClick={() => onPromptChange(row.name)}
               >
                 <strong>{row.name}</strong>
-                <span>Existing SILA Recipe · {row.recipeCode}</span>
+                <span>{row.subtitle}{row.corrected ? " · typo fixed" : ""}</span>
               </button>
             ))}
             {!suggesting && suggestions.length === 0 ? (
-              <div className="arb-landing__suggest-item is-muted">No existing Recipe Master match — AI can generate a new draft.</div>
+              <div className="arb-landing__suggest-item is-muted">
+                No close match yet — keep typing, or Generate and AI will correct the dish name.
+              </div>
             ) : null}
           </div>
         ) : null}

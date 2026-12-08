@@ -569,6 +569,31 @@ namespace Buyer.Domain.Dtos
         public string? PreferredProvider { get; set; }
     }
 
+    public class CulinaryDishNameSuggestRequestDto
+    {
+        public string Query { get; set; } = string.Empty;
+        public int Limit { get; set; } = 8;
+        /// <summary>When true and local confidence is weak, culinary engine may ask Gemini to correct the dish title.</summary>
+        public bool AllowLlmCorrection { get; set; }
+    }
+
+    public class CulinaryDishNameSuggestionDto
+    {
+        public string Name { get; set; } = string.Empty;
+        public decimal Score { get; set; }
+        public string Source { get; set; } = "catalog";
+        public bool Corrected { get; set; }
+    }
+
+    public class CulinaryDishNameSuggestResponseDto
+    {
+        public string Query { get; set; } = string.Empty;
+        public string CorrectedName { get; set; } = string.Empty;
+        public bool Corrected { get; set; }
+        public List<CulinaryDishNameSuggestionDto> Suggestions { get; set; } = new();
+        public string Source { get; set; } = "catalog";
+    }
+
     public class CulinaryOutletAssignmentDto
     {
         [JsonPropertyName("location_id")]

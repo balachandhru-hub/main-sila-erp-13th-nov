@@ -6,6 +6,7 @@ import {
   scoreDishPhotoTitle,
   significantDishTokens,
 } from "../../components/silaMe/recipes/creationStudio/dishPhotoRelevance";
+import { suggestDishNamesLocal } from "./culinaryDishNameSuggestLocal";
 
 const BASE = "/api/v1/buyer/sila/culinary-recipes";
 
@@ -716,6 +717,100 @@ export const cancelCulinaryGeneration = async (generationReference: string): Pro
     await axiosInstance.post(`${BASE}/cancel-generation/${encodeURIComponent(generationReference)}`);
   } catch {
     // Best-effort server cancellation
+  }
+};
+
+export interface CulinaryDishNameSuggestion {
+  name: string;
+  score: number;
+  source: string;
+  corrected: boolean;
+}
+
+export interface CulinaryDishNameSuggestResponse {
+  query: string;
+  correctedName: string;
+  corrected: boolean;
+  suggestions: CulinaryDishNameSuggestion[];
+  source: string;
+}
+
+const readDishSuggestField = <T,>(row: Record<string, unknown>, camel: string, snake: string): T | undefined => {
+  const value = row[camel] ?? row[snake] ?? row[camel[0]?.toUpperCase() + camel.slice(1)];
+  return value as T | undefined;
+};
+
+export const suggestCulinaryDishNames = async (req: {
+  query: string;
+  limit?: number;
+  allowLlmCorrection?: boolean;
+}): Promise<CulinaryDishNameSuggestResponse> => {
+  const query = (req.query || "").trim();
+  if (query.length < 2) {
+    return {
+      query,
+      correctedName: query,
+      corrected: false,
+      suggestions: [],
+      source: "empty",
+    };
+  }
+
+  const local = (): CulinaryDishNameSuggestResponse => {
+    const fallback = suggestDishNamesLocal(query, req.limit ?? 8);
+    return {
+      query: fallback.query,
+      correctedName: fallback.correctedName,
+      corrected: fallback.corrected,
+      suggestions: fallback.suggestions,
+      source: fallback.source === "empty" ? "empty" : "local-catalog",
+    };
+  };
+
+  try {
+    const res = await axiosInstance.post<Record<string, unknown>>(`${BASE}/suggest-dish-names`, {
+      query,
+      limit: req.limit ?? 8,
+      allowLlmCorrection: Boolean(req.allowLlmCorrection),
+    }, { timeout: req.allowLlmCorrection ? 45000 : 12000 });
+
+    const raw = (res.data || {}) as Record<string, unknown>;
+    const suggestionsRaw = (readDishSuggestField<unknown[]>(raw, "suggestions", "suggestions") || []) as Array<
+      Record<string, unknown>
+    >;
+    const suggestions: CulinaryDishNameSuggestion[] = suggestionsRaw
+      .map((row) => ({
+        name: String(readDishSuggestField<string>(row, "name", "name") || "").trim(),
+        score: Number(readDishSuggestField<number>(row, "score", "score") ?? 0),
+        source: String(readDishSuggestField<string>(row, "source", "source") || "catalog"),
+        corrected: Boolean(readDishSuggestField<boolean>(row, "corrected", "corrected")),
+      }))
+      .filter((row) => row.name.length > 0);
+
+    if (!suggestions.length) {
+      return local();
+    }
+
+    const correctedName = String(
+      readDishSuggestField<string>(raw, "correctedName", "corrected_name") ||
+        suggestions[0]?.name ||
+        query,
+    ).trim();
+    const corrected = Boolean(
+      readDishSuggestField<boolean>(raw, "corrected", "corrected") ??
+        correctedName.toLowerCase() !== query.toLowerCase(),
+    );
+
+    return {
+      query: String(readDishSuggestField<string>(raw, "query", "query") || query),
+      correctedName,
+      corrected,
+      suggestions,
+      source: String(readDishSuggestField<string>(raw, "source", "source") || "catalog"),
+    };
+  } catch {
+    // Buyer proxy may be unavailable while culinary engine catalog still works locally.
+    return local();
   }
 };
 

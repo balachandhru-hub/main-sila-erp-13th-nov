@@ -46,6 +46,9 @@ namespace Buyer.Application.Features.Shared
         Task<CulinaryDishCoverDto> GenerateDishCoverAsync(
             Guid organizationId, Guid userId, Guid roleId, CulinaryGenerateDishCoverRequestDto request, CancellationToken cancellationToken);
 
+        Task<CulinaryDishNameSuggestResponseDto> SuggestDishNamesAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryDishNameSuggestRequestDto request, CancellationToken cancellationToken);
+
         Task CancelGenerationAsync(
             Guid organizationId, Guid userId, string generationReference, CancellationToken cancellationToken);
 
@@ -929,6 +932,67 @@ namespace Buyer.Application.Features.Shared
                 $"Cover generated via Culinary Intelligence; source={dto.Source}; dish={Truncate(request.RecipeName, 80)}", userId);
             await _repository.SaveAsync();
             return dto;
+        }
+
+        public async Task<CulinaryDishNameSuggestResponseDto> SuggestDishNamesAsync(
+            Guid organizationId, Guid userId, Guid roleId, CulinaryDishNameSuggestRequestDto request, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaAccess.RequireAnyPermission(_repository, _logger, buyer.Id, userId, roleId,
+                Common.PERM_SILA_ME_RECIPE_VIEW, Common.PERM_SILA_ME_RECIPE_MANAGE, Common.PERM_SILA_ME_RECIPE_APPROVE);
+
+            string query = (request.Query ?? string.Empty).Trim();
+            if (query.Length < 2)
+            {
+                return new CulinaryDishNameSuggestResponseDto
+                {
+                    Query = query,
+                    CorrectedName = query,
+                    Corrected = false,
+                    Suggestions = new List<CulinaryDishNameSuggestionDto>(),
+                    Source = "empty",
+                };
+            }
+
+            SilaCulinaryAiConfiguration cfg = await GetOrCreateAiConfigAsync(buyer.Id);
+            string? geminiKey = cfg.AllowExternalAi && cfg.GeminiEnabled ? UnprotectOrNull(cfg.ProtectedGeminiApiKey) : null;
+            int limit = Math.Clamp(request.Limit <= 0 ? 8 : request.Limit, 1, 12);
+
+            try
+            {
+                CulinaryDishNameSuggestResponseDto engine = await PostCulinaryEngineAsync<CulinaryDishNameSuggestResponseDto>(
+                    "/v1/recipes/suggest-dish-names",
+                    new
+                    {
+                        query,
+                        limit,
+                        allow_llm_correction = request.AllowLlmCorrection,
+                        gemini_enabled = cfg.AllowExternalAi && cfg.GeminiEnabled && !string.IsNullOrWhiteSpace(geminiKey),
+                        gemini_api_key = geminiKey,
+                        gemini_model = string.IsNullOrWhiteSpace(cfg.GeminiModel) ? "gemini-3.5-flash-lite" : cfg.GeminiModel,
+                    },
+                    timeoutSeconds: Math.Min(Math.Max(cfg.RequestTimeoutSeconds <= 0 ? 20 : cfg.RequestTimeoutSeconds, 8), 45),
+                    cancellationToken);
+
+                engine.Query = string.IsNullOrWhiteSpace(engine.Query) ? query : engine.Query.Trim();
+                engine.CorrectedName = string.IsNullOrWhiteSpace(engine.CorrectedName)
+                    ? (engine.Suggestions.FirstOrDefault()?.Name ?? query)
+                    : engine.CorrectedName.Trim();
+                engine.Suggestions ??= new List<CulinaryDishNameSuggestionDto>();
+                return engine;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Dish-name suggest failed for buyer {BuyerId}; returning empty list.", buyer.Id);
+                return new CulinaryDishNameSuggestResponseDto
+                {
+                    Query = query,
+                    CorrectedName = query,
+                    Corrected = false,
+                    Suggestions = new List<CulinaryDishNameSuggestionDto>(),
+                    Source = "fallback",
+                };
+            }
         }
 
         public async Task CancelGenerationAsync(

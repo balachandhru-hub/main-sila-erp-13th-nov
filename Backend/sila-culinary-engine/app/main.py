@@ -5,6 +5,11 @@ from pydantic import BaseModel
 from app.agents.recipe_agent import RecipeIntelligenceAgent
 from app.engines.bottle_vision import BottleVisionResult, analyze_bottle
 from app.engines.dish_cover import generate_dish_cover
+from app.engines.dish_name_suggest import (
+    DishNameSuggestRequest,
+    DishNameSuggestResponse,
+    suggest_dish_names,
+)
 from app.engines.documents import extract_recipe_document, validate_and_prepare_dish_image
 from app.engines.material_eval import run_material_evaluation
 from app.engines.material_index import get_index_manager
@@ -362,6 +367,12 @@ def post_validate_recipe(payload: StructuredRecipePayload) -> dict:
 @app.post("/v1/recipes/normalize-ingredient")
 def post_normalize_ingredient(description: str) -> dict:
     return normalize_ingredient_text(description)
+
+
+@app.post("/v1/recipes/suggest-dish-names", response_model=DishNameSuggestResponse)
+def post_suggest_dish_names(req: DishNameSuggestRequest) -> DishNameSuggestResponse:
+    """AJAX dish-name typeahead + typo correction before recipe generation."""
+    return suggest_dish_names(req)
 
 
 @app.post("/v1/recipes/convert-uom")

@@ -19,6 +19,7 @@ import {
   restoreCulinaryRecipeDraftRevision,
   saveCulinaryRecipeDraft,
   scaleCulinaryRecipeV2,
+  suggestCulinaryDishNames,
   type CulinaryConversationTurn,
   type CulinaryDishImagePrepared,
   type CulinaryDocumentExtract,
@@ -634,7 +635,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
     const forceMode: CulinaryGenerationMode | undefined =
       action === "stock" ? "AVAILABLE_INGREDIENTS" : undefined;
-    const prompt =
+    let prompt =
       action === "stock" && !landingPrompt.trim()
         ? "What can I cook with available kitchen stock?"
         : landingPrompt.trim();
@@ -643,7 +644,40 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       return;
     }
 
+    // Auto-correct misspelled dish titles before Gemini receives the brief.
+    let correctedDishName: string | null = null;
+    if (action === "generate" || !forceMode) {
+      try {
+        setGenerationStage("Correcting dish name…");
+        const suggest = await suggestCulinaryDishNames({
+          query: prompt,
+          limit: 5,
+          allowLlmCorrection: true,
+        });
+        if (suggest.correctedName?.trim()) {
+          const nextName = suggest.correctedName.trim();
+          const looksLikeDishTitle = prompt.length <= 80 && !/\n/.test(prompt);
+          if (suggest.corrected && nextName.toLowerCase() !== prompt.toLowerCase()) {
+            correctedDishName = nextName;
+            if (looksLikeDishTitle) {
+              prompt = nextName;
+              setLandingPrompt(nextName);
+            }
+            toastService.info(`Using corrected dish name: ${nextName}`);
+          } else if (!suggest.corrected && looksLikeDishTitle && nextName) {
+            // Canonicalize casing/spacing from catalog even when already close.
+            correctedDishName = nextName;
+          }
+        }
+      } catch {
+        // Suggestion is best-effort; generation still proceeds with the typed prompt.
+      } finally {
+        setGenerationStage(null);
+      }
+    }
+
     const inferred = inferCulinaryBriefFromPrompt(prompt, { forceMode });
+    const resolvedRecipeName = (correctedDishName || inferred.recipeName).trim() || inferred.recipeName;
     const mergedDietary = Array.from(
       new Set([...splitCsvList(dietaryText), ...inferred.dietaryPreferences])
     );
@@ -667,7 +701,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
         ? context.availableStock.slice(0, 12).map((s) => s.materialId)
         : selectedStockIds;
 
-    setRecipeName(inferred.recipeName);
+    setRecipeName(resolvedRecipeName);
     setAdditionalInstructions(notes);
     setServings(nextServings);
     setTargetCostPerServing(nextCost);
@@ -681,7 +715,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
 
     await handleGenerate(undefined, {
       generationMode: inferred.generationMode,
-      recipeName: inferred.recipeName,
+      recipeName: resolvedRecipeName,
       additionalInstructions: notes,
       servings: nextServings,
       spiceLevel: nextSpice,

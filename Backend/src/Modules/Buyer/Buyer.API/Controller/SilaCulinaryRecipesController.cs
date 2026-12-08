@@ -137,6 +137,19 @@ namespace Buyer.API.Controllers
         }
 
         [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-recipes/suggest-dish-names")]
+        [ApiAuthorization(AnyOf = "VIEW_SILA_RECIPE|MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
+        [SwaggerOperation("SuggestCulinaryDishNames")]
+        [SwaggerResponse(200, type: typeof(CulinaryDishNameSuggestResponseDto))]
+        public async Task<IActionResult> SuggestDishNames(
+            [FromBody] CulinaryDishNameSuggestRequestDto request, CancellationToken cancellationToken)
+        {
+            CulinaryDishNameSuggestResponseDto result = await _service.SuggestDishNamesAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), request ?? new CulinaryDishNameSuggestRequestDto(), cancellationToken);
+            return Ok(result);
+        }
+
+        [HttpPost]
         [Route("api/v1/buyer/sila/culinary-recipes/cancel-generation/{generationReference}")]
         [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE|MANAGE_SILA_MASTER_DATA")]
         [SwaggerOperation("CancelCulinaryGeneration")]

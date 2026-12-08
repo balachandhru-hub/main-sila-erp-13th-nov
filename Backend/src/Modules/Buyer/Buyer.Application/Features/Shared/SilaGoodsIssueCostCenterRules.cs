@@ -251,4 +251,13 @@ namespace Buyer.Application.Features.Shared
             };
         }
     }
+
+    /// <summary>The cost center Goods Issue resolved and the rule that decided it.</summary>
+    public record SilaGoodsIssueCostCenterResolution(string? CostCenter, string Source, Guid? MappingId)
+    {
+        public const string STORAGE_MAPPING = "STORAGE_MAPPING";
+        public const string PLANT_MAPPING = "PLANT_MAPPING";
+        public const string LOCATION = "LOCATION";
+        public const string NONE = "NONE";
+    }
 }
