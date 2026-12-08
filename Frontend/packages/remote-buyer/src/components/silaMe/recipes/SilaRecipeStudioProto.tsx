@@ -20,7 +20,8 @@ import {
   TrendingUp,
   Trash2,
   ArrowLeftRight,
-  Files,
+  CircleDollarSign,
+  Store,
   X,
 } from "lucide-react";
 import { getRecipe } from "../../../api/silaMe/silaRecipeApi";
@@ -572,7 +573,8 @@ interface RspCatalogProps {
   onEdit: (row: SilaRecipeListItem) => void;
   onDelete: (row: SilaRecipeListItem) => void;
   onSwap?: (row: SilaRecipeListItem) => void;
-  onClone?: (row: SilaRecipeListItem) => void;
+  onReassignOutlet?: (row: SilaRecipeListItem) => void;
+  onPriceChange?: (row: SilaRecipeListItem) => void;
 }
 
 type RspRowActions = Omit<RspCatalogProps, "rows" | "viewMode">;
@@ -596,18 +598,20 @@ const stopClick = (action: () => void) => (event: React.MouseEvent) => {
   action();
 };
 
-/** Icon-only Swap + Clone actions shared by grid, compact, and list views. */
+/** Icon-only Swap + Reassign + Price actions shared by grid, compact, and list views. */
 const RspSwapCloneIcons: React.FC<{
   row: SilaRecipeListItem;
   canManage: boolean;
   onSwap?: (row: SilaRecipeListItem) => void;
-  onClone?: (row: SilaRecipeListItem) => void;
+  onReassignOutlet?: (row: SilaRecipeListItem) => void;
+  onPriceChange?: (row: SilaRecipeListItem) => void;
   className?: string;
-}> = ({ row, canManage, onSwap, onClone, className }) => {
+}> = ({ row, canManage, onSwap, onReassignOutlet, onPriceChange, className }) => {
   const canAct = canManage && row.status !== "INACTIVE";
   const showSwap = canAct && Boolean(onSwap);
-  const showClone = canAct && Boolean(onClone);
-  if (!showSwap && !showClone) return null;
+  const showReassign = canAct && Boolean(onReassignOutlet);
+  const showPrice = canAct && Boolean(onPriceChange);
+  if (!showSwap && !showReassign && !showPrice) return null;
   return (
     <div className={cx("rsp-icon-actions", className)} role="group" aria-label={`Recipe actions for ${row.name}`}>
       {showSwap ? (
@@ -615,21 +619,35 @@ const RspSwapCloneIcons: React.FC<{
           type="button"
           className="rsp-icon-btn"
           aria-label={`Swap on ${row.name}`}
+          title="Swap ingredient"
           data-testid="recipe-card-swap-ingredient"
           onClick={stopClick(() => onSwap?.(row))}
         >
           <ArrowLeftRight size={14} aria-hidden="true" />
         </button>
       ) : null}
-      {showClone ? (
+      {showReassign ? (
         <button
           type="button"
           className="rsp-icon-btn"
-          aria-label={`Clone ${row.name}`}
-          data-testid="recipe-card-clone"
-          onClick={stopClick(() => onClone?.(row))}
+          aria-label={`Reassign outlets for ${row.name}`}
+          title="Reassign outlets"
+          data-testid="recipe-card-reassign-outlet"
+          onClick={stopClick(() => onReassignOutlet?.(row))}
         >
-          <Files size={14} aria-hidden="true" />
+          <Store size={14} aria-hidden="true" />
+        </button>
+      ) : null}
+      {showPrice ? (
+        <button
+          type="button"
+          className="rsp-icon-btn"
+          aria-label={`Change prices for ${row.name}`}
+          title="Price change"
+          data-testid="recipe-card-price-change"
+          onClick={stopClick(() => onPriceChange?.(row))}
+        >
+          <CircleDollarSign size={14} aria-hidden="true" />
         </button>
       ) : null}
     </div>
@@ -643,7 +661,8 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   onEdit,
   onDelete,
   onSwap,
-  onClone,
+  onReassignOutlet,
+  onPriceChange,
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
@@ -689,7 +708,7 @@ const RspCard: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
           <h3 className="rsp-card__title" title={row.name}>
             {row.name}
           </h3>
-          <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onClone={onClone} />
+          <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
         </div>
         <p className="rsp-card__meta" title={`${row.recipeCode} ${metaLine(row).join(" · ")}`}>
           {metaLine(row).map((part, index) => (
@@ -727,7 +746,8 @@ const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   canManage,
   onOpen,
   onSwap,
-  onClone,
+  onReassignOutlet,
+  onPriceChange,
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
@@ -756,7 +776,7 @@ const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
         </div>
       </div>
       <div className="rsp-row__side">
-        <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onClone={onClone} className="rsp-icon-actions--row" />
+        <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} className="rsp-icon-actions--row" />
         <div className="rsp-row__pos">
           <span className="rsp-foot-label">POS reference</span>
           {pos ? (
@@ -779,12 +799,13 @@ const RspRow: React.FC<{ row: SilaRecipeListItem } & RspRowActions> = ({
   );
 };
 
-const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions, "canManage" | "onOpen" | "onSwap" | "onClone">> = ({
+const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions, "canManage" | "onOpen" | "onSwap" | "onReassignOutlet" | "onPriceChange">> = ({
   row,
   canManage,
   onOpen,
   onSwap,
-  onClone,
+  onReassignOutlet,
+  onPriceChange,
 }) => {
   const cost = portionCostOf(row);
   const pos = posOf(row);
@@ -812,7 +833,7 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions,
           </div>
         </div>
         <div className="rsp-compact__head-right">
-          <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onClone={onClone} className="rsp-icon-actions--compact" />
+          <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} className="rsp-icon-actions--compact" />
           <span className={`rsp-compact__dot rsp-compact__dot--${tone}`} title={recipeLabel(row.status)} aria-label={recipeLabel(row.status)} />
         </div>
       </div>
@@ -829,16 +850,16 @@ const RspCompactCard: React.FC<{ row: SilaRecipeListItem } & Pick<RspRowActions,
 };
 
 export const RspCatalog: React.FC<RspCatalogProps> = (props) => {
-  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap, onClone } = props;
+  const { rows, viewMode, canManage, onOpen, onEdit, onDelete, onSwap, onReassignOutlet, onPriceChange } = props;
   return (
     <div className={cx("rsp-grid", viewMode === "compact" && "rsp-grid--compact", viewMode === "list" && "rsp-grid--list")} role="list" data-testid="recipe-catalog">
       {rows.map((row) =>
         viewMode === "list" ? (
-          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onClone={onClone} />
+          <RspRow key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
         ) : viewMode === "compact" ? (
-          <RspCompactCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onSwap={onSwap} onClone={onClone} />
+          <RspCompactCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
         ) : (
-          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onClone={onClone} />
+          <RspCard key={row.id} row={row} canManage={canManage} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} />
         ),
       )}
     </div>
@@ -892,12 +913,13 @@ interface RspQuickViewProps {
   onClose: () => void;
   onOpenFull: (row: SilaRecipeListItem) => void;
   onEdit: (row: SilaRecipeListItem) => void;
-  onClone?: (row: SilaRecipeListItem) => void;
+  onReassignOutlet?: (row: SilaRecipeListItem) => void;
+  onPriceChange?: (row: SilaRecipeListItem) => void;
   onSwap?: (row: SilaRecipeListItem) => void;
   onOpenPos?: () => void;
 }
 
-export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onClose, onOpenFull, onEdit, onClone, onSwap, onOpenPos }) => {
+export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onClose, onOpenFull, onEdit, onReassignOutlet, onPriceChange, onSwap, onOpenPos }) => {
   const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [visible, setVisible] = useState(false);
@@ -1046,7 +1068,7 @@ export const RspQuickView: React.FC<RspQuickViewProps> = ({ row, canManage, onCl
             <ArrowUpRight size={13} aria-hidden="true" /> Open full recipe
           </button>
           <div className="rsp-drawer__head-right">
-            <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onClone={onClone} className="rsp-icon-actions--drawer" />
+            <RspSwapCloneIcons row={row} canManage={canManage} onSwap={onSwap} onReassignOutlet={onReassignOutlet} onPriceChange={onPriceChange} className="rsp-icon-actions--drawer" />
             {canEditRow(row, canManage) ? (
               <button type="button" className="rsp-btn rsp-btn--primary" onClick={() => onEdit(row)}>
                 <Pencil size={13} aria-hidden="true" /> Edit recipe

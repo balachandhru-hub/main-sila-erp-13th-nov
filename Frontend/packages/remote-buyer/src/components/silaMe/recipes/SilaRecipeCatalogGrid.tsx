@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeftRight, Files } from "lucide-react";
+import { ArrowLeftRight, CircleDollarSign, Store } from "lucide-react";
 import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import { costPerServing, formatCost, formatQty, recipeLabel } from "./recipeFormat";
 import { formatProductClassLabel } from "./recipeHospitality";
@@ -14,7 +14,8 @@ interface SilaRecipeCatalogGridProps {
   onEdit?: (recipeId: string) => void;
   onDelete?: (recipe: SilaRecipeListItem) => void;
   onSwap?: (recipe: SilaRecipeListItem) => void;
-  onClone?: (recipe: SilaRecipeListItem) => void;
+  onReassignOutlet?: (recipe: SilaRecipeListItem) => void;
+  onPriceChange?: (recipe: SilaRecipeListItem) => void;
 }
 
 function mapStatusTone(status: string): "success" | "warning" | "danger" | "info" | "neutral" {
@@ -42,7 +43,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
   onEdit,
   onDelete,
   onSwap,
-  onClone,
+  onReassignOutlet,
+  onPriceChange,
 }) => (
   <RecipeGrid variant={variant}>
     {rows.map((row) => {
@@ -52,7 +54,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           : null;
       const canEdit = canManage && Boolean(onEdit) && row.status !== "INACTIVE" && row.status !== "PENDING_APPROVAL";
       const canSwap = canManage && Boolean(onSwap) && row.status !== "INACTIVE";
-      const canClone = canManage && Boolean(onClone) && row.status !== "INACTIVE";
+      const canReassign = canManage && Boolean(onReassignOutlet) && row.status !== "INACTIVE";
+      const canPrice = canManage && Boolean(onPriceChange) && row.status !== "INACTIVE";
       const canDeleteDraft = canManage && row.status === "DRAFT" && Boolean(onDelete);
       const canDeleteInactive = canManage && row.status === "INACTIVE" && Boolean(onDelete);
 
@@ -109,7 +112,8 @@ const SilaRecipeCatalogGrid: React.FC<SilaRecipeCatalogGridProps> = ({
           onView={() => onOpen(row.id)}
           onEdit={canEdit ? () => onEdit?.(row.id) : undefined}
           onSwap={canSwap ? () => onSwap?.(row) : undefined}
-          onClone={canClone ? () => onClone?.(row) : undefined}
+          onReassignOutlet={canReassign ? () => onReassignOutlet?.(row) : undefined}
+          onPriceChange={canPrice ? () => onPriceChange?.(row) : undefined}
           moreActions={overflowActions}
         />
       );
@@ -121,4 +125,5 @@ export default SilaRecipeCatalogGrid;
 
 // Guard-test anchors for icon affordances used by RecipeCard.
 export const RECIPE_CARD_SWAP_ICON = ArrowLeftRight;
-export const RECIPE_CARD_CLONE_ICON = Files;
+export const RECIPE_CARD_REASSIGN_ICON = Store;
+export const RECIPE_CARD_PRICE_ICON = CircleDollarSign;

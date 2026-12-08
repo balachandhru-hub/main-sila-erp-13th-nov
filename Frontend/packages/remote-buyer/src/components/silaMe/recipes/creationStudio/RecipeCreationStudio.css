@@ -1265,66 +1265,44 @@
   gap: 1rem;
 }
 
-.rcs-outlet-assign__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.rcs-outlet-dropdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
 }
 
-.rcs-outlet-chip {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 0.45rem;
-  border: 1px solid var(--rcs-line);
-  border-radius: 0.65rem;
-  padding: 0.55rem 0.7rem;
-  background: #fff;
-  cursor: pointer;
-  max-width: 16rem;
-}
-
-.rcs-outlet-chip input {
-  margin-top: 0.2rem;
-}
-
-.rcs-outlet-chip strong {
-  display: block;
-  font-size: 0.85rem;
-}
-
-.rcs-outlet-chip em {
-  display: block;
-  font-style: normal;
+.rcs-outlet-dropdowns label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--rcs-muted);
-  font-size: 0.75rem;
 }
 
-.rcs-outlet-chip.is-selected {
-  border-color: #93c5fd;
-  background: linear-gradient(180deg, #eff6ff, #fff);
-  box-shadow: 0 0 0 1px rgba(11, 107, 203, 0.12);
-}
-
-.rcs-outlet-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.rcs-outlet-tabs button {
+.rcs-outlet-dropdowns select {
+  width: 100%;
   border: 1px solid var(--rcs-line);
-  background: #fff;
-  border-radius: 999px;
-  padding: 0.35rem 0.75rem;
-  font-size: 0.8rem;
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  font: inherit;
   color: var(--rcs-ink);
-  cursor: pointer;
+  background: #fff;
 }
 
-.rcs-outlet-tabs button.is-active {
-  background: var(--rcs-blue);
-  border-color: var(--rcs-blue);
-  color: #fff;
+.rcs-outlet-active-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rcs-outlet-active-row input {
+  flex: 1;
+}
+
+@media (max-width: 820px) {
+  .rcs-outlet-dropdowns {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rcs-outlet-table-wrap {

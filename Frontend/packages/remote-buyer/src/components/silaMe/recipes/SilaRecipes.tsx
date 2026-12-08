@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { BookOpen, FileSpreadsheet, LayoutGrid, Plus, Sparkles } from "lucide-react";
 import { EmptyState, Loader, Modal, toastService } from "@vosox/shared-ui";
 import {
-  cloneRecipe,
   deleteInactiveRecipe,
   deleteRecipeDraft,
   getRecipes,
@@ -41,6 +40,8 @@ import SilaSmartIngredientSwap from "./swap/SilaSmartIngredientSwap";
 import SilaBulkIngredientSwap from "./swap/SilaBulkIngredientSwap";
 import SilaIngredientIntelligencePanel from "./swap/SilaIngredientIntelligence";
 import SilaSubstitutionRulesPanel from "./swap/SilaSubstitutionRulesPanel";
+import SilaRecipeOutletReassign from "./swap/SilaRecipeOutletReassign";
+import SilaRecipeMenuPriceChange from "./swap/SilaRecipeMenuPriceChange";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
 import { PRODUCT_CLASSES } from "./recipeHospitality";
 import {
@@ -162,8 +163,9 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     route.kind !== "overview" && isCulinaryWorkspaceRoute(route),
   );
   const [swapRecipe, setSwapRecipe] = useState<SilaRecipeListItem | null>(null);
+  const [reassignRecipe, setReassignRecipe] = useState<SilaRecipeListItem | null>(null);
+  const [priceChangeRecipe, setPriceChangeRecipe] = useState<SilaRecipeListItem | null>(null);
   const [studioTool, setStudioTool] = useState<"bulk-swap" | "rules" | "intelligence" | "history" | null>(null);
-  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const culinaryFlags = aiStatus?.featureFlags ?? DEFAULT_CULINARY_FEATURE_FLAGS;
   const effectiveRoute = useMemo(() => {
@@ -326,30 +328,6 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       return;
     }
     navigate(silaRecipeEditPath(id), { state: recipeReturnState() });
-  };
-
-  const cloneRecipeRow = async (row: SilaRecipeListItem) => {
-    if (!canManage) {
-      toastService.error("You do not have permission to create or edit recipes.");
-      return;
-    }
-    if (row.status === "INACTIVE") {
-      toastService.error("Inactive recipes cannot be cloned.");
-      return;
-    }
-    if (duplicatingId) return;
-    setDuplicatingId(row.id);
-    try {
-      const newId = await cloneRecipe(row.id, "CLONE");
-      toastService.success("Recipe cloned as a new draft.");
-      setQuickRow(null);
-      await load();
-      goEdit(newId);
-    } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Could not clone the recipe.");
-    } finally {
-      setDuplicatingId(null);
-    }
   };
 
   const setMode = (mode: CatalogViewOption) => {
@@ -950,7 +928,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 onEdit={(row) => goEdit(row.id)}
                 onDelete={setDeleteTarget}
                 onSwap={canManage ? setSwapRecipe : undefined}
-                onClone={canManage ? cloneRecipeRow : undefined}
+                onReassignOutlet={canManage ? setReassignRecipe : undefined}
+                onPriceChange={canManage ? setPriceChangeRecipe : undefined}
               />
               <RspFooter
                 shown={sortedRows.length}
@@ -976,7 +955,8 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           setQuickRow(null);
           goEdit(row.id);
         }}
-        onClone={canManage ? cloneRecipeRow : undefined}
+        onReassignOutlet={canManage ? setReassignRecipe : undefined}
+        onPriceChange={canManage ? setPriceChangeRecipe : undefined}
         onSwap={canManage ? setSwapRecipe : undefined}
         onOpenPos={() => {
           setQuickRow(null);
@@ -992,6 +972,32 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
           onClose={() => setSwapRecipe(null)}
           onApplied={() => {
             setSwapRecipe(null);
+            load();
+          }}
+        />
+      )}
+
+      {reassignRecipe && (
+        <SilaRecipeOutletReassign
+          recipeId={reassignRecipe.id}
+          recipeName={reassignRecipe.name}
+          canManage={canManage}
+          onClose={() => setReassignRecipe(null)}
+          onApplied={() => {
+            setReassignRecipe(null);
+            load();
+          }}
+        />
+      )}
+
+      {priceChangeRecipe && (
+        <SilaRecipeMenuPriceChange
+          recipeId={priceChangeRecipe.id}
+          recipeName={priceChangeRecipe.name}
+          canManage={canManage}
+          onClose={() => setPriceChangeRecipe(null)}
+          onApplied={() => {
+            setPriceChangeRecipe(null);
             load();
           }}
         />

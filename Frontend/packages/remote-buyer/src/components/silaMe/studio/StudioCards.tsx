@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, BookOpen, Files, Maximize2, Minimize2, MoreVertical, PanelLeftClose, Pin, PinOff, Plus, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowLeftRight, BookOpen, CircleDollarSign, Maximize2, Minimize2, MoreVertical, PanelLeftClose, Pin, PinOff, Plus, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { StudioDrawer } from "./StudioWorkspacePrimitives";
 
 export interface RecipeCardOverflowAction {
@@ -32,6 +32,9 @@ export interface RecipeCardProps {
   onView: () => void;
   onEdit?: () => void;
   onSwap?: () => void;
+  onReassignOutlet?: () => void;
+  onPriceChange?: () => void;
+  /** @deprecated Prefer onReassignOutlet / onPriceChange. Kept for older callers. */
   onClone?: () => void;
   overflowActions?: RecipeCardOverflowAction[];
   moreActions?: RecipeCardOverflowAction[];
@@ -74,6 +77,8 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
   onView,
   onEdit,
   onSwap,
+  onReassignOutlet,
+  onPriceChange,
   onClone,
   overflowActions,
   moreActions,
@@ -191,15 +196,28 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                   <ArrowLeftRight size={14} aria-hidden />
                 </button>
               )}
-              {onClone && (
+              {onReassignOutlet && (
                 <button
                   type="button"
                   className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
-                  onClick={onClone}
-                  data-testid="recipe-card-clone"
-                  aria-label="Clone"
+                  onClick={onReassignOutlet}
+                  data-testid="recipe-card-reassign-outlet"
+                  aria-label="Reassign outlets"
+                  title="Reassign outlets"
                 >
-                  <Files size={14} aria-hidden />
+                  <Store size={14} aria-hidden />
+                </button>
+              )}
+              {onPriceChange && (
+                <button
+                  type="button"
+                  className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+                  onClick={onPriceChange}
+                  data-testid="recipe-card-price-change"
+                  aria-label="Price change"
+                  title="Price change"
+                >
+                  <CircleDollarSign size={14} aria-hidden />
                 </button>
               )}
               {onEdit && (
@@ -267,15 +285,28 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
               <ArrowLeftRight size={14} aria-hidden />
             </button>
           )}
-          {onClone && (
+          {onReassignOutlet && (
             <button
               type="button"
               className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
-              onClick={onClone}
-              data-testid="recipe-card-clone"
-              aria-label="Clone"
+              onClick={onReassignOutlet}
+              data-testid="recipe-card-reassign-outlet"
+              aria-label="Reassign outlets"
+              title="Reassign outlets"
             >
-              <Files size={14} aria-hidden />
+              <Store size={14} aria-hidden />
+            </button>
+          )}
+          {onPriceChange && (
+            <button
+              type="button"
+              className="sila-studio-btn sila-studio-btn--sm sila-studio-btn--icon"
+              onClick={onPriceChange}
+              data-testid="recipe-card-price-change"
+              aria-label="Price change"
+              title="Price change"
+            >
+              <CircleDollarSign size={14} aria-hidden />
             </button>
           )}
           {onEdit && (

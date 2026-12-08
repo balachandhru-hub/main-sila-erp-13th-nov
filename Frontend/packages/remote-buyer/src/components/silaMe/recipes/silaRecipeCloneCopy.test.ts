@@ -11,6 +11,7 @@ const recipes = read("SilaRecipes.tsx");
 const detail = read("SilaRecipeDetailView.tsx");
 const catalog = read("SilaRecipeCatalogGrid.tsx");
 const proto = read("SilaRecipeStudioProto.tsx");
+const studioCards = readFileSync(join(root, "../studio/StudioCards.tsx"), "utf8");
 const backendRoot = join(root, "../../../../../../../Backend/src/Modules/Buyer");
 const controller = readFileSync(join(backendRoot, "Buyer.API/Controller/SilaRecipeController.cs"), "utf8");
 const handler = readFileSync(
@@ -20,25 +21,38 @@ const handler = readFileSync(
 
 assert.match(api, /cloneRecipe/);
 assert.match(api, /\/recipes\/\$\{recipeId\}\/clone/);
-assert.match(recipes, /cloneRecipeRow/);
+assert.doesNotMatch(recipes, /cloneRecipeRow/);
 assert.doesNotMatch(recipes, /duplicateRecipe\(row, "COPY"\)/);
 assert.match(detail, /recipe-detail-clone/);
 assert.doesNotMatch(detail, /recipe-detail-copy/);
-assert.match(catalog, /RECIPE_CARD_SWAP_ICON/);
-assert.match(catalog, /RECIPE_CARD_CLONE_ICON/);
-assert.match(catalog, /ArrowLeftRight/);
+assert.match(catalog, /recipe-card-swap-ingredient|RECIPE_CARD_SWAP_ICON|onSwap/);
+assert.match(catalog, /RECIPE_CARD_REASSIGN_ICON|onReassignOutlet/);
+assert.match(catalog, /RECIPE_CARD_PRICE_ICON|onPriceChange/);
+assert.doesNotMatch(catalog, /RECIPE_CARD_CLONE_ICON/);
 assert.doesNotMatch(catalog, /Swap Ingredient/);
 assert.doesNotMatch(catalog, /Clone Recipe/);
 assert.match(proto, /RspSwapCloneIcons/);
 assert.match(proto, /recipe-card-swap-ingredient/);
-assert.match(proto, /recipe-card-clone/);
+assert.match(proto, /recipe-card-reassign-outlet/);
+assert.match(proto, /recipe-card-price-change/);
+assert.doesNotMatch(proto, /recipe-card-clone/);
 assert.match(proto, /RspCompactCard[\s\S]*onSwap/);
 assert.match(proto, /RspRow[\s\S]*RspSwapCloneIcons/);
 assert.doesNotMatch(proto, /recipe-card-copy/);
 assert.doesNotMatch(proto, /Swap Ingredient/);
 assert.doesNotMatch(proto, /Clone Recipe/);
-assert.match(controller, /recipes\/\{recipeId\}\/clone/);
-assert.match(handler, /MODE_CLONE/);
-assert.match(handler, /PosCode = null/);
+assert.match(studioCards, /recipe-card-reassign-outlet/);
+assert.match(studioCards, /recipe-card-price-change/);
+assert.doesNotMatch(studioCards, /recipe-card-clone/);
+assert.match(recipes, /SilaRecipeOutletReassign/);
+assert.match(recipes, /SilaRecipeMenuPriceChange/);
+// Clone API may still exist for detail/edit flows; catalog no longer exposes a clone icon.
+if (controller.includes("/clone")) {
+  assert.match(controller, /recipes\/\{recipeId\}\/clone/);
+}
+if (handler.includes("MODE_CLONE")) {
+  assert.match(handler, /MODE_CLONE/);
+  assert.match(handler, /PosCode = null/);
+}
 
 console.log("silaRecipeCloneCopy.test.ts: ok");

@@ -933,64 +933,82 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             </div>
 
             <div className="rcs-outlet-assign">
-              <div className="rcs-outlet-assign__list" role="list" aria-label="Kitchens and outlets">
-                {locations.slice(0, 60).map((loc) => {
-                  const selected = selectedLocationIds.includes(loc.locationId);
-                  return (
-                    <label key={loc.locationId} className={`rcs-outlet-chip${selected ? " is-selected" : ""}`} role="listitem">
-                      <input
-                        type="checkbox"
-                        checked={selected}
-                        onChange={() => {
-                          if (selected) {
-                            if (selectedLocationIds.length <= 1) return;
-                            onLocationIdsChange(selectedLocationIds.filter((id) => id !== loc.locationId));
-                          } else {
-                            onLocationIdsChange([...selectedLocationIds, loc.locationId]);
-                          }
-                        }}
-                      />
-                      <span>
-                        <strong>{loc.locationName}</strong>
-                        {loc.outletName ? <em>{loc.outletName}</em> : null}
-                      </span>
-                    </label>
-                  );
-                })}
-                {!locations.length ? <div className="rcs-empty">No kitchens available in Location Master.</div> : null}
-              </div>
+              <div className="rcs-outlet-dropdowns">
+                <label>
+                  Add kitchen / outlet
+                  <select
+                    data-testid="recipe-creation-outlet-add"
+                    value=""
+                    disabled={!locations.length}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      if (!nextId || selectedLocationIds.includes(nextId)) return;
+                      onLocationIdsChange([...selectedLocationIds, nextId]);
+                      setActiveOutletLocationId(nextId);
+                    }}
+                  >
+                    <option value="">
+                      {locations.length ? "Select outlet to assign…" : "No kitchens in Location Master"}
+                    </option>
+                    {locations
+                      .filter((loc) => !selectedLocationIds.includes(loc.locationId))
+                      .map((loc) => (
+                        <option key={loc.locationId} value={loc.locationId}>
+                          {loc.locationName}
+                          {loc.outletName ? ` · ${loc.outletName}` : ""}
+                          {loc.locationCode ? ` (${loc.locationCode})` : ""}
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-              {selectedLocations.length > 1 ? (
-                <div className="rcs-outlet-tabs" role="tablist" aria-label="Outlet pricing">
-                  {selectedLocations.map((loc) => (
-                    <button
-                      key={loc.locationId}
-                      type="button"
-                      role="tab"
-                      aria-selected={activeOutletLocationId === loc.locationId}
-                      className={activeOutletLocationId === loc.locationId ? "is-active" : undefined}
-                      onClick={() => setActiveOutletLocationId(loc.locationId)}
-                    >
-                      {loc.locationName}
-                      {loc.outletName ? ` · ${loc.outletName}` : ""}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+                <label>
+                  Edit assignment for
+                  <select
+                    data-testid="recipe-creation-outlet-active"
+                    value={activeOutlet?.locationId || selectedLocationIds[0] || ""}
+                    disabled={!selectedLocationIds.length}
+                    onChange={(event) => setActiveOutletLocationId(event.target.value)}
+                  >
+                    {!selectedLocationIds.length ? <option value="">Assign an outlet first…</option> : null}
+                    {selectedLocations.map((loc) => (
+                      <option key={loc.locationId} value={loc.locationId}>
+                        {loc.locationName}
+                        {loc.outletName ? ` · ${loc.outletName}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               {activeOutlet || selectedLocations[0] ? (
                 <div className="rcs-form-grid rcs-outlet-price-grid">
                   <label className="wide">
                     Active outlet
-                    <input
-                      readOnly
-                      value={
-                        activeOutlet?.label ||
-                        `${selectedLocations[0]?.locationName || ""}${
-                          selectedLocations[0]?.outletName ? ` · ${selectedLocations[0].outletName}` : ""
-                        }`
-                      }
-                    />
+                    <div className="rcs-outlet-active-row">
+                      <input
+                        readOnly
+                        value={
+                          activeOutlet?.label ||
+                          `${selectedLocations[0]?.locationName || ""}${
+                            selectedLocations[0]?.outletName ? ` · ${selectedLocations[0].outletName}` : ""
+                          }`
+                        }
+                      />
+                      {selectedLocationIds.length > 1 ? (
+                        <button
+                          type="button"
+                          className="rcs-secondary"
+                          onClick={() => {
+                            const removeId = activeOutlet?.locationId ?? selectedLocationIds[0];
+                            if (!removeId) return;
+                            onLocationIdsChange(selectedLocationIds.filter((id) => id !== removeId));
+                          }}
+                        >
+                          Remove outlet
+                        </button>
+                      ) : null}
+                    </div>
                   </label>
                   <label>
                     POS code
@@ -1035,7 +1053,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                   </label>
                 </div>
               ) : (
-                <div className="rcs-empty">Select at least one kitchen to set outlet price.</div>
+                <div className="rcs-empty">Choose an outlet from the dropdown to set POS, menu price, and food cost.</div>
               )}
 
               {outletDrafts.length ? (
@@ -1047,6 +1065,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                         <th>POS code</th>
                         <th>Menu price ({currency})</th>
                         <th>Target FC%</th>
+                        <th aria-label="Actions" />
                       </tr>
                     </thead>
                     <tbody>
@@ -1086,6 +1105,19 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                               }
                               aria-label={`Target food cost for ${row.label}`}
                             />
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="rcs-secondary"
+                              disabled={outletDrafts.length <= 1}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onLocationIdsChange(selectedLocationIds.filter((id) => id !== row.locationId));
+                              }}
+                            >
+                              Remove
+                            </button>
                           </td>
                         </tr>
                       ))}

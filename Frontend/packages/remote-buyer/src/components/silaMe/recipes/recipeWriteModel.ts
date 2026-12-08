@@ -34,6 +34,8 @@ export const writeFromDetail = (detail: SilaRecipeDetail): SilaRecipeWrite => ({
     outletLocationId: price.outletLocationId,
     menuPrice: price.menuPrice,
     currency: price.currency ?? null,
+    posCode: price.posCode ?? detail.posCode ?? null,
+    posItem: price.posItem ?? detail.posItem ?? null,
   })),
 });
 
