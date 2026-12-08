@@ -22,6 +22,8 @@ namespace Buyer.Application.Features.Shared
         Task<SilaCulinaryEventDto> UpdateEventAsync(Guid organizationId, Guid userId, Guid roleId, string actorName, Guid eventId, SilaCulinaryUpsertEventRequestDto request, CancellationToken cancellationToken);
         Task<SilaCulinaryEventDto> DuplicateEventAsync(Guid organizationId, Guid userId, Guid roleId, string actorName, Guid eventId, CancellationToken cancellationToken);
         Task<SilaCulinaryEventDto> CancelEventAsync(Guid organizationId, Guid userId, Guid roleId, string actorName, Guid eventId, string? reason, CancellationToken cancellationToken);
+        /// <summary>Phase 2 live execution transitions: START | PAUSE | RESUME | END. Status-only — no inventory posting.</summary>
+        Task<SilaCulinaryEventDto> TransitionLiveEventAsync(Guid organizationId, Guid userId, Guid roleId, string actorName, Guid eventId, string action, string? reason, int? actualGuests, CancellationToken cancellationToken);
 
         // Templates (§10)
         Task<List<SilaCulinaryEventTemplateDto>> ListTemplatesAsync(Guid organizationId, CancellationToken cancellationToken);
@@ -485,10 +487,63 @@ namespace Buyer.Application.Features.Shared
         {
             BuyerBusinessProfile buyer = await ResolveBuyerAsync(organizationId, cancellationToken);
             SilaCulinaryEvent ev = await LoadEventOrThrowAsync(buyer.Id, eventId, tracked: true, cancellationToken);
-            ev.Status = "CANCELLED";
+            string previous = ev.Status;
+            // Ongoing/scheduled cancellations require reconciliation before financial close.
+            bool needsReconcile = previous is "IN_PROGRESS" or "PAUSED" or "SCHEDULED" or "READY_FOR_EXECUTION";
+            ev.Status = needsReconcile ? "CANCELLED_RECONCILIATION_PENDING" : "CANCELLED";
             ev.ApprovalDecisionComment = string.IsNullOrWhiteSpace(reason) ? "Cancelled by authorized planner." : reason.Trim();
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_EVENT_UPDATED,
-                $"Cancelled event {ev.EventCode}: {ev.ApprovalDecisionComment}", userId);
+                $"Cancelled event {ev.EventCode}: {previous} → {ev.Status}. {ev.ApprovalDecisionComment}", userId);
+            await _repository.SaveAsync();
+            return await GetEventAsync(organizationId, userId, roleId, ev.Id, cancellationToken);
+        }
+
+        public async Task<SilaCulinaryEventDto> TransitionLiveEventAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid eventId, string action, string? reason, int? actualGuests, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await ResolveBuyerAsync(organizationId, cancellationToken);
+            SilaCulinaryEvent ev = await LoadEventOrThrowAsync(buyer.Id, eventId, tracked: true, cancellationToken);
+            string previous = ev.Status;
+            string act = (action ?? string.Empty).Trim().ToUpperInvariant();
+
+            string next = act switch
+            {
+                "START" when previous is "READY_FOR_MRP" or "APPROVED" or "SCHEDULED" or "READY_FOR_EXECUTION" or "PAUSED"
+                    => "IN_PROGRESS",
+                "PAUSE" when previous == "IN_PROGRESS"
+                    => "PAUSED",
+                "RESUME" when previous == "PAUSED"
+                    => "IN_PROGRESS",
+                "END" when previous is "IN_PROGRESS" or "PAUSED"
+                    => "OPERATIONALLY_CLOSED",
+                "SCHEDULE" when previous is "READY_FOR_MRP" or "APPROVED"
+                    => "SCHEDULED",
+                _ => throw new BadRequestCustomException(
+                    "Invalid live transition.",
+                    $"Cannot {act} event {ev.EventCode} from status {previous}.")
+            };
+
+            // START requires approved baseline when available (do not bypass readiness for START from draft).
+            if (act == "START" && previous is "DRAFT" or "PLANNING_IN_PROGRESS" or "PENDING_APPROVAL" or "RETURNED_FOR_CORRECTION")
+            {
+                throw new BadRequestCustomException(
+                    "Event not ready.",
+                    "Approve the event (and complete readiness) before starting live execution.");
+            }
+
+            if (actualGuests.HasValue && actualGuests.Value >= 0)
+            {
+                ev.ExpectedGuests = actualGuests.Value;
+                // Keep guaranteed as floor; live actuals feed expected for remaining demand calc.
+            }
+
+            ev.Status = next;
+            string note = string.IsNullOrWhiteSpace(reason)
+                ? $"{act} by {actorName}"
+                : $"{act} by {actorName}: {reason.Trim()}";
+            ev.ApprovalDecisionComment = note;
+            AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_EVENT_UPDATED,
+                $"Live transition {ev.EventCode}: {previous} → {next}. {note}", userId);
             await _repository.SaveAsync();
             return await GetEventAsync(organizationId, userId, roleId, ev.Id, cancellationToken);
         }

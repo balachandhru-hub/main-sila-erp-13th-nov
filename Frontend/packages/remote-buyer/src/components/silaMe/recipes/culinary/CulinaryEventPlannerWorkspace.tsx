@@ -62,8 +62,15 @@ import {
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
 import { getCulinaryPlannerContext } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import {
+  getCulinaryReconciliationDashboard,
+  type SilaHistoricalLearningSnapshot,
+} from "../../../../api/silaMe/silaCulinaryReconciliationApi";
 import CulinaryEventBuilderLanding, { type EventBuilderDraftForm } from "./CulinaryEventBuilderLanding";
+import CulinaryEventLivePanel from "./CulinaryEventLivePanel";
+import CulinaryEventReconcilePanel from "./CulinaryEventReconcilePanel";
 import CulinaryEventStudioPortionPanel from "./CulinaryEventStudioPortionPanel";
+import CulinaryRecurringPlansPanel from "./CulinaryRecurringPlansPanel";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
 import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
@@ -74,8 +81,8 @@ interface CulinaryEventPlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
 }
 
-type TopView = "dashboard" | "calendar" | "workspace";
-/** Phase 1 Event Studio tabs (+ Phase 2 stubs). */
+type TopView = "dashboard" | "calendar" | "recurring" | "workspace";
+/** Event Studio tabs — Phase 1 planning + Phase 2 live/reconcile. */
 type EventTab =
   | "overview"
   | "menu"
@@ -86,15 +93,15 @@ type EventTab =
   | "live"
   | "reconcile";
 
-const EVENT_STUDIO_TABS: Array<{ id: EventTab; label: string; phase2?: boolean }> = [
+const EVENT_STUDIO_TABS: Array<{ id: EventTab; label: string }> = [
   { id: "overview", label: "Event Overview" },
   { id: "menu", label: "Menu Studio" },
   { id: "portion", label: "Portion Planning" },
   { id: "costing", label: "Costing & P&L" },
   { id: "readiness", label: "Readiness & Procurement" },
   { id: "review", label: "Review & Approval" },
-  { id: "live", label: "Live Event", phase2: true },
-  { id: "reconcile", label: "Reconciliation", phase2: true },
+  { id: "live", label: "Live Event" },
+  { id: "reconcile", label: "Reconciliation" },
 ];
 
 const EVENT_TYPES = [
@@ -167,6 +174,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [eventTab, setEventTab] = useState<EventTab>("overview");
   const [guestVarianceTolerance, setGuestVarianceTolerance] = useState(10);
   const [overviewSub, setOverviewSub] = useState<"details" | "sessions" | "guests">("details");
+  const [historicalSnapshots, setHistoricalSnapshots] = useState<SilaHistoricalLearningSnapshot[]>([]);
 
   const [dashboard, setDashboard] = useState<SilaCulinaryEventDashboard | null>(null);
   const [events, setEvents] = useState<SilaCulinaryEvent[]>([]);
@@ -358,6 +366,12 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         }
       } catch {
         // Chef defaults are optional — create flow still works with manual entry.
+      }
+      try {
+        const dash = await getCulinaryReconciliationDashboard();
+        if (!cancelled) setHistoricalSnapshots(dash.historicalSnapshots || []);
+      } catch {
+        // Historical learning is optional when Phase 4B data is empty.
       }
     })();
     return () => {
@@ -658,6 +672,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         tabs={[
           { id: "dashboard", label: "Dashboard" },
           { id: "calendar", label: "Event Calendar" },
+          { id: "recurring", label: "Recurring Plans" },
           { id: "workspace", label: "Event Workspace" },
         ]}
       />
@@ -671,7 +686,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             { id: "event-today", label: "Today's Events", value: events.filter((ev) => ev.startDateUtc.slice(0, 10) === new Date().toISOString().slice(0, 10)).length, tone: "sky", drillLabel: "Show today's events", onClick: () => { setCalendarMode("agenda"); setTopView("calendar"); } },
             { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
             { id: "event-pending", label: "Pending Approvals", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
-            { id: "event-live", label: "Live Events", value: 0, hint: "Phase 2 execution queue", tone: "indigo", drillLabel: "Live execution arrives in Phase 2" },
+            { id: "event-live", label: "Live Events", value: events.filter((ev) => ev.status === "IN_PROGRESS" || ev.status === "PAUSED").length, tone: "indigo", drillLabel: "Show in-progress events", onClick: () => void showEvents("IN_PROGRESS", null) },
             { id: "event-guests", label: "Expected Guests", value: (dashboard?.totalPlannedGuests ?? 0).toLocaleString(), tone: "indigo", drillLabel: "Show events with planned guests", onClick: () => void showEvents("", null) },
             { id: "event-cost", label: "Planned Event Cost", value: dashboard?.budgetVsCost?.length
               ? `${(dashboard.budgetVsCost.reduce((s, row) => s + (row.estimatedCost ?? 0), 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}`
@@ -773,8 +788,12 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     <option value="">All Statuses</option>
                     <option value="DRAFT">Draft</option>
                     <option value="PENDING_APPROVAL">Pending</option>
-                    <option value="APPROVED">Approved</option>
+                    <option value="READY_FOR_MRP">Approved / Ready for MRP</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="PAUSED">Paused</option>
+                    <option value="OPERATIONALLY_CLOSED">Operationally Closed</option>
                     <option value="CANCELLED">Cancelled</option>
+                    <option value="CANCELLED_RECONCILIATION_PENDING">Cancelled · Reconcile</option>
                   </select>
                   <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => refreshAll()} disabled={loading}>Filter</button>
                 </div>
@@ -830,7 +849,47 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </div>
             </section>
           </div>
+
+          <section className="cs2-card" data-testid="event-historical-intelligence">
+            <div className="cs2-card__head">
+              <h3 className="cs2-card__title">Event Intelligence · Historical Learning</h3>
+              <span className="cs2-badge cs2-badge--indigo">Verified closures only</span>
+            </div>
+            {historicalSnapshots.length === 0 ? (
+              <div className="aep-empty" style={{ padding: "0.85rem 1.1rem 1.1rem" }}>
+                No learning snapshots yet. Complete operational closure and capture a snapshot from Reconciliation.
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 8, padding: "0.85rem 1.1rem 1.1rem" }}>
+                {historicalSnapshots.slice(0, 8).map((snap) => (
+                  <div key={snap.id} className="aep-event-row">
+                    <div>
+                      <div className="aep-event-row__title">
+                        {snap.snapshotNumber || "Snapshot"} · {snap.eventType || "Event"} · {snap.mealPeriod || "—"}
+                      </div>
+                      <div className="aep-event-row__meta">
+                        Guests {snap.actualGuestCount ?? "—"}
+                        {snap.actualFoodCost != null ? ` · Actual food cost ${snap.actualFoodCost.toFixed(2)}` : ""}
+                        {snap.totalWasteCost != null ? ` · Waste ${snap.totalWasteCost.toFixed(2)}` : ""}
+                        {snap.capturedAtUtc ? ` · ${String(snap.capturedAtUtc).slice(0, 10)}` : ""}
+                        {snap.validatedForTraining ? " · Training-ready" : " · Review maturity"}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
+      )}
+
+      {topView === "recurring" && (
+        <section className="cs2-card" data-testid="event-recurring-view">
+          <CulinaryRecurringPlansPanel
+            defaultForm={form}
+            onOpenEvent={(eventId) => void openEvent(eventId)}
+          />
+        </section>
       )}
 
       {topView === "calendar" && (
@@ -950,7 +1009,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     onClick={() => handleTabSelect(tab.id)}
                   >
                     {tab.label}
-                    {tab.phase2 ? " · Phase 2" : ""}
                     {tab.id === "menu" ? ` (${selectedEvent.primaryMenu?.lines.length ?? 0})` : ""}
                   </button>
                 ))}
@@ -1616,27 +1674,23 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               )}
 
               {eventTab === "live" && (
-                <section className="cs2-card" data-testid="event-live-stub">
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Live Event · Phase 2</h3>
-                    <span className="cs2-badge cs2-badge--indigo">Extension point ready</span>
-                  </div>
-                  <p style={{ margin: 0, color: "#64748b", fontSize: 13 }}>
-                    Architecture reserved for live guest updates, replenishment, pause/resume and cancellation.
-                    Phase 1 planning and approval complete the handoff into this workspace.
-                  </p>
+                <section className="cs2-card" data-testid="event-live-panel-wrap">
+                  <CulinaryEventLivePanel
+                    event={selectedEvent}
+                    form={form}
+                    onFormChange={setForm}
+                    onEventUpdated={(updated) => {
+                      setSelectedEvent(updated);
+                      syncFormFromEvent(updated);
+                    }}
+                    onOpenReconcile={() => handleTabSelect("reconcile")}
+                  />
                 </section>
               )}
 
               {eventTab === "reconcile" && (
-                <section className="cs2-card" data-testid="event-reconcile-stub">
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Reconciliation &amp; Closure · Phase 2</h3>
-                    <span className="cs2-badge cs2-badge--indigo">Extension point ready</span>
-                  </div>
-                  <p style={{ margin: 0, color: "#64748b", fontSize: 13 }}>
-                    Waste, leftovers, operational and financial closure will wire to existing culinary reconciliation services in Phase 2.
-                  </p>
+                <section className="cs2-card" data-testid="event-reconcile-panel-wrap">
+                  <CulinaryEventReconcilePanel event={selectedEvent} />
                 </section>
               )}
 

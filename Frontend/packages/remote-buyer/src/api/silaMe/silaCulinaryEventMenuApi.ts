@@ -638,6 +638,28 @@ export async function cancelCulinaryEvent(eventId: string, reason?: string): Pro
   }
 }
 
+export type CulinaryLiveAction = "START" | "PAUSE" | "RESUME" | "END" | "SCHEDULE";
+
+/** Phase 2 live status transition — no inventory posting. */
+export async function transitionCulinaryEventLive(
+  eventId: string,
+  action: CulinaryLiveAction | string,
+  options?: { reason?: string; actualGuests?: number },
+): Promise<SilaCulinaryEvent> {
+  try {
+    const res = await axiosInstance.post<SilaCulinaryEvent>(
+      `${EVENTS_BASE}/${eventId}/live/${encodeURIComponent(action)}`,
+      {
+        reason: options?.reason,
+        actualGuests: options?.actualGuests,
+      },
+    );
+    return res.data;
+  } catch (err) {
+    throw new Error(readError(err, "Culinary live transition failed."));
+  }
+}
+
 export async function listCulinaryEventTemplates(): Promise<SilaCulinaryEventTemplate[]> {
   try {
     const res = await axiosInstance.get<SilaCulinaryEventTemplate[]>(`${EVENTS_BASE}/templates`);

@@ -104,6 +104,17 @@ namespace Buyer.API.Controllers
             return Ok(await _service.CancelEventAsync(GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), eventId, body?.Reason, cancellationToken));
         }
 
+        /// <summary>Phase 2 live execution: START | PAUSE | RESUME | END | SCHEDULE. Status transition only — no inventory posting.</summary>
+        [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-events/{eventId:guid}/live/{action}")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE")]
+        [SwaggerOperation("TransitionCulinaryEventLive")]
+        public async Task<IActionResult> TransitionLive(Guid eventId, string action, [FromBody] LiveTransitionBody? body, CancellationToken cancellationToken)
+        {
+            return Ok(await _service.TransitionLiveEventAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), eventId, action, body?.Reason, body?.ActualGuests, cancellationToken));
+        }
+
         // ---------------------------------------------------------------------
         // Event Templates (§10)
         // ---------------------------------------------------------------------
@@ -403,6 +414,7 @@ namespace Buyer.API.Controllers
         }
 
         public record EventReasonBody(string? Reason);
+        public record LiveTransitionBody(string? Reason, int? ActualGuests);
         public record CreateTemplateBody(string Name, string? Description);
         public record ReorderLinesBody(List<Guid> OrderedLineIds);
         public record VerifyDietaryBody(bool Verified);

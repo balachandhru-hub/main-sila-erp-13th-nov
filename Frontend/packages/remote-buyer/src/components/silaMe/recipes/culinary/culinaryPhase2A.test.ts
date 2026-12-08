@@ -92,11 +92,20 @@ for (const token of [
   "getCulinaryEventPhase2BHandover",
   "hasVenueConflict",
   "CulinaryEventStudioPortionPanel",
+  "CulinaryEventLivePanel",
+  "CulinaryEventReconcilePanel",
+  "CulinaryRecurringPlansPanel",
   "EVENT_STUDIO_TABS",
   "Portion Planning",
 ]) {
   assert.ok(eventWsSrc.includes(token), `Missing Event Planner token: ${token}`);
 }
+
+const liveApi = read("../../../../api/silaMe/silaCulinaryEventMenuApi.ts");
+assert.ok(liveApi.includes("transitionCulinaryEventLive"));
+const reconApi = read("../../../../api/silaMe/silaCulinaryReconciliationApi.ts");
+assert.ok(reconApi.includes("recordCulinaryReconWaste"));
+assert.ok(reconApi.includes("upsertCulinaryEventClosure"));
 
 // 3. Nav & Shell wiring preserve existing procurement & food-cost previews while activating Phase 2A
 const navSrc = read("SilaRecipeStudio2Nav.tsx");
