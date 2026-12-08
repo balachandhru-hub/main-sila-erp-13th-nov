@@ -24,6 +24,48 @@
   background: #fff;
 }
 
+.aep-assistant {
+  border: 1px solid var(--aep-line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 0.65rem 0.85rem;
+}
+
+.aep-assistant__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.aep-assistant__head button {
+  border: none;
+  background: transparent;
+  color: var(--aep-blue);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aep-assistant__body {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.55rem;
+}
+
+.aep-assistant__body p {
+  margin: 0;
+  color: var(--aep-muted);
+  font-size: 0.84rem;
+}
+
+.aep-assistant__body textarea {
+  border: 1px solid #d7e6f5;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  resize: vertical;
+}
+
 .aep-hero {
   display: flex;
   align-items: flex-end;

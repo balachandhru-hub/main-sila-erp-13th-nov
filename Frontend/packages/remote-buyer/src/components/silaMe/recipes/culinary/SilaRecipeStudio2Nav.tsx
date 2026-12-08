@@ -242,27 +242,32 @@ const SilaRecipeStudio2Nav: React.FC<SilaRecipeStudio2NavProps> = ({
         },
       ],
     },
-    {
-      id: "ai-setup",
-      label: "AI Setup",
-      icon: <Cpu size={15} strokeWidth={1.9} />,
-      items: [
-        {
-          id: "ai-setup",
-          label: "Culinary AI Engine Setup",
-          routeKind: "ai-setup",
-          statusBadge: !flags.aiSetupEnabled
-            ? "Not Enabled"
-            : !aiStatus?.configured && aiStatus?.operatingMode !== "LOCAL"
-              ? "Configuration Required"
-              : !canManageMasterData
-                ? "Read Only"
-                : undefined,
-          statusTone: !aiStatus?.configured && aiStatus?.operatingMode !== "LOCAL" ? "warning" : "neutral",
-          disabled: !flags.aiSetupEnabled,
-        },
-      ],
-    },
+    ...(canManageMasterData
+      ? [
+          {
+            id: "ai-setup",
+            label: "AI Setup",
+            icon: <Cpu size={15} strokeWidth={1.9} />,
+            items: [
+              {
+                id: "ai-setup",
+                label: "Culinary AI Engine Setup",
+                routeKind: "ai-setup" as const,
+                statusBadge: !flags.aiSetupEnabled
+                  ? "Not Enabled"
+                  : !aiStatus?.configured && aiStatus?.operatingMode !== "LOCAL"
+                    ? "Configuration Required"
+                    : undefined,
+                statusTone:
+                  !aiStatus?.configured && aiStatus?.operatingMode !== "LOCAL"
+                    ? ("warning" as const)
+                    : ("neutral" as const),
+                disabled: !flags.aiSetupEnabled,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const topGroups: StudioNavGroup[] = groups.map((group) => ({

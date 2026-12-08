@@ -72,6 +72,12 @@ import CulinaryEventReconcilePanel from "./CulinaryEventReconcilePanel";
 import CulinaryEventStudioHome, { type EventStudioHomeView } from "./CulinaryEventStudioHome";
 import CulinaryEventStudioPortionPanel from "./CulinaryEventStudioPortionPanel";
 import CulinaryRecurringPlansPanel from "./CulinaryRecurringPlansPanel";
+import {
+  createInitialAutonomousStages,
+  recalculateEventDependencies,
+  runAutonomousEventPlan,
+  type AutonomousPlanStage,
+} from "./culinaryEventAutonomousPlanner";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
 import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
@@ -101,6 +107,7 @@ type EventTab =
   | "overview"
   | "menu"
   | "portion"
+  | "ingredients"
   | "costing"
   | "readiness"
   | "review"
@@ -108,14 +115,15 @@ type EventTab =
   | "reconcile";
 
 const EVENT_STUDIO_TABS: Array<{ id: EventTab; label: string }> = [
-  { id: "overview", label: "Event Overview" },
+  { id: "overview", label: "Overview" },
   { id: "menu", label: "Menu Studio" },
   { id: "portion", label: "Portion Planning" },
+  { id: "ingredients", label: "Ingredients" },
   { id: "costing", label: "Costing & P&L" },
   { id: "readiness", label: "Readiness & Procurement" },
   { id: "review", label: "Review & Approval" },
   { id: "live", label: "Live Event" },
-  { id: "reconcile", label: "Reconciliation" },
+  { id: "reconcile", label: "Reconciliation & Closure" },
 ];
 
 const EVENT_TYPES = [
@@ -190,6 +198,10 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [nlPrompt, setNlPrompt] = useState("");
   const [plannerLocations, setPlannerLocations] = useState<CulinaryEventLocationCandidate[]>([]);
   const [creatingFromNl, setCreatingFromNl] = useState(false);
+  const [prepareStages, setPrepareStages] = useState<AutonomousPlanStage[]>(createInitialAutonomousStages());
+  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [assistantPrompt, setAssistantPrompt] = useState("");
+  const [recalcBusy, setRecalcBusy] = useState(false);
 
   // Create / Edit Wizard State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -423,7 +435,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         setPublishedRecipes(items);
       } else if (tab === "overview") {
         setAllergens(await getCulinaryEventAllergenMatrix(ev.id));
-      } else if (tab === "readiness") {
+      } else if (tab === "ingredients" || tab === "readiness") {
         const [preview, rd, ho] = await Promise.all([
           getCulinaryEventMaterialPreview(ev.id),
           getCulinaryEventReadiness(ev.id),
@@ -524,60 +536,116 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     }
   };
 
-  const handleConfirmNlDraft = async (draft: EventBuilderDraftForm) => {
+  const handlePrepareMyEvent = async (draft: EventBuilderDraftForm) => {
     if (!draft.name.trim()) {
-      toastService.error("Give the draft an event name to continue.");
+      toastService.error("Give the event a name to continue.");
       return;
     }
     if (!draft.startDate) {
-      toastService.info("Choose an event date to open the workspace. Dates are never invented.");
+      toastService.info("Choose an event date to prepare the plan.");
       return;
     }
     setCreatingFromNl(true);
+    setPrepareStages(createInitialAutonomousStages());
     try {
-      const guests = Math.max(0, draft.expectedGuests || 0);
-      const isInternal =
-        draft.commercialModel === "INTERNAL"
-        || draft.commercialModel === "COMPLIMENTARY"
-        || draft.commercialModel === "RECURRING_STAFF";
-      const payload: SilaCulinaryUpsertEventRequest = {
-        ...form,
-        name: draft.name.trim(),
-        description: draft.description,
-        eventType: draft.eventType,
-        eventCategory: draft.cuisine || form.eventCategory,
-        venueName: draft.venueName || null,
-        propertyId: draft.propertyId || form.propertyId || null,
-        kitchenLocationId: draft.kitchenLocationId || form.kitchenLocationId || null,
-        outletLocationId: draft.outletLocationId || form.outletLocationId || null,
-        startDateUtc: new Date(draft.startDate).toISOString(),
-        endDateUtc: new Date(draft.startDate).toISOString(),
-        startTime: draft.startTime || "12:00",
-        endTime: draft.endTime || "15:00",
-        guaranteedGuests: guests,
-        expectedGuests: guests,
-        adultsCount: guests,
-        childrenCount: 0,
-        vipCount: 0,
-        staffMealsCount: isInternal && guests > 0 ? Math.max(1, Math.round(guests * 0.02)) : form.staffMealsCount,
-        netPricePerGuest: isInternal ? 0 : form.netPricePerGuest || 0,
-        serviceStyle: draft.serviceStyle || "BUFFET",
-        additionalAllowancePercent: draft.productionBuffer,
-        maxCapacity: draft.maxGuests > 0 ? draft.maxGuests : null,
-        wizardStepCompleted: 1,
-      };
-      const created = await createCulinaryEvent(payload);
-      toastService.success(`Draft event ${created.eventCode} opened in Event Studio.`);
+      const result = await runAutonomousEventPlan(
+        {
+          draft: {
+            ...draft,
+            brief: nlPrompt || draft.description,
+          },
+          strategy: "BALANCED",
+          baseForm: form,
+          createPlanAlternatives: true,
+        },
+        setPrepareStages,
+      );
       setNlPrompt("");
       setShowCreateModal(false);
-      await refreshAll(created.id);
+      setSelectedEvent(result.event);
+      syncFormFromEvent(result.event);
+      setSimResult(result.simulation);
+      setMaterialPreview(result.materials);
+      setReadiness(result.readiness);
+      setHandover(result.handover);
+      await refreshAll(result.event.id);
       setTopView("workspace");
       setEventTab("overview");
-      await loadTabData("overview", created);
+      toastService.success(`Event ${result.event.eventCode} prepared — review and adjust.`);
     } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Failed to create event from brief.");
+      toastService.error(err instanceof Error ? err.message : "Could not prepare the event plan.");
     } finally {
       setCreatingFromNl(false);
+    }
+  };
+
+  const handleGuestRecalc = async (guests: number, productionBuffer?: number) => {
+    if (!selectedEvent || recalcBusy) return;
+    setRecalcBusy(true);
+    try {
+      const result = await recalculateEventDependencies({
+        event: selectedEvent,
+        guests,
+        productionBuffer: productionBuffer ?? form.additionalAllowancePercent ?? 0,
+        netPricePerGuest: form.netPricePerGuest,
+      });
+      setSelectedEvent(result.event);
+      syncFormFromEvent(result.event);
+      setSimResult(result.simulation);
+      setMaterialPreview(result.materials);
+      setReadiness(result.readiness);
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Recalculation failed.");
+    } finally {
+      setRecalcBusy(false);
+    }
+  };
+
+  const handleAssistantApply = async () => {
+    if (!selectedEvent || !assistantPrompt.trim()) return;
+    const text = assistantPrompt.toLowerCase();
+    try {
+      if (/guest|1200|increase guests|reduce guests/.test(text)) {
+        const match = assistantPrompt.match(/(\d{2,5})/);
+        const guests = match ? Number(match[1]) : selectedEvent.expectedGuests;
+        await handleGuestRecalc(guests);
+        toastService.success(`Guest plan updated to ${guests}.`);
+      } else if (/budget|15%|reduce.*cost|econom/.test(text)) {
+        const opt = await optimizeCulinaryEventMenu(selectedEvent.id, {
+          strategy: "LOWEST_COST",
+          maxBudget: selectedEvent.combinedMenuBudget
+            ? Number(selectedEvent.combinedMenuBudget) * 0.85
+            : selectedEvent.totalEstimatedMenuCost
+              ? Number(selectedEvent.totalEstimatedMenuCost) * 0.85
+              : null,
+          requiredDietaryTags: [],
+          excludedAllergens: [],
+          applyChanges: true,
+        });
+        await openEvent(selectedEvent.id);
+        await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
+        toastService.success(opt.feasible ? "Economical menu adjustments applied." : "Budget optimization needs review.");
+      } else if (/premium|continental|vegetarian|replace|fish|chicken/.test(text)) {
+        await generateCulinaryAiMenu(selectedEvent.id, {
+          naturalLanguageBrief: assistantPrompt,
+          eventTheme: selectedEvent.eventType,
+          cuisinePreferences: /continental/i.test(assistantPrompt) ? ["Continental"] : [],
+          requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
+          requiredDietaryTags: /vegetarian/i.test(assistantPrompt) ? ["Vegetarian"] : [],
+          excludedAllergens: [],
+          strategy: /premium/i.test(assistantPrompt) ? "PREMIUM" : "BALANCED",
+          allowMissingRecipeSuggestions: true,
+          applyToMenu: true,
+        });
+        await openEvent(selectedEvent.id);
+        await handleGuestRecalc(selectedEvent.expectedGuests || selectedEvent.planningGuests || 0);
+        toastService.success("Menu refreshed from Culinary Intelligence.");
+      } else {
+        toastService.info("Try: increase guests to 1200, reduce budget by 15%, or make the menu more continental.");
+      }
+      setAssistantPrompt("");
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Assistant request failed.");
     }
   };
 
@@ -660,6 +728,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     pendingApprovals: dashboard?.awaitingApprovalEvents ?? 0,
     drafts: dashboard?.draftEvents ?? 0,
     recurring: templates.filter((t) => (t.name || "").toLowerCase().includes("daily") || (t.name || "").toLowerCase().includes("staff")).length,
+    attention: (dashboard?.aboveBudgetEvents ?? 0) + (dashboard?.dietaryReviewPendingEvents ?? 0) + (dashboard?.incompleteMenuEvents ?? 0),
+    shortages: dashboard?.readyForMrpEvents ?? 0,
   };
 
   return (
@@ -667,11 +737,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       {topView === "home" ? (
         <CulinaryEventStudioHome
           kpis={homeKpis}
+          prompt={nlPrompt}
+          onPromptChange={setNlPrompt}
           onOpen={openHomeView}
+          onPrepareWithAi={() => {
+            setTopView("builder");
+            if (nlPrompt.trim().length >= 2) {
+              // Builder continues conversationally from the landing command.
+            }
+          }}
           onCreateManual={() => {
             setShowCreateModal(true);
             setTopView("management");
           }}
+          onRecurring={() => setTopView("recurring")}
+          onUseTemplate={() => setTopView("templates")}
         />
       ) : null}
 
@@ -683,8 +763,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           eventTypes={EVENT_TYPES}
           serviceStyles={SERVICE_STYLES}
           busy={creatingFromNl || loading}
+          stages={prepareStages}
           onBack={() => setTopView("home")}
-          onConfirmDraft={(draft) => void handleConfirmNlDraft(draft)}
+          onPrepareEvent={(draft) => void handlePrepareMyEvent(draft)}
         />
       ) : null}
 
@@ -1545,22 +1626,54 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     expectedGuests={form.expectedGuests || form.guaranteedGuests}
                     productionBufferPercent={form.additionalAllowancePercent}
                     guestVarianceTolerancePercent={guestVarianceTolerance}
-                    busy={loading}
-                    onExpectedGuestsChange={(value) =>
+                    busy={loading || recalcBusy}
+                    onExpectedGuestsChange={(value) => {
                       setForm({
                         ...form,
                         expectedGuests: value,
                         guaranteedGuests: value,
                         adultsCount: value,
-                      })
-                    }
-                    onProductionBufferChange={(value) =>
-                      setForm({ ...form, additionalAllowancePercent: value })
-                    }
+                      });
+                      void handleGuestRecalc(value);
+                    }}
+                    onProductionBufferChange={(value) => {
+                      setForm({ ...form, additionalAllowancePercent: value });
+                      void handleGuestRecalc(form.expectedGuests || form.guaranteedGuests || 0, value);
+                    }}
                     onGuestVarianceToleranceChange={setGuestVarianceTolerance}
-                    onSaveGuestPlan={() => void handleSaveEvent(4)}
+                    onSaveGuestPlan={() => void handleGuestRecalc(form.expectedGuests || form.guaranteedGuests || 0)}
                     onPatchLine={handleMenuLinePatch}
                   />
+                </section>
+              )}
+
+              {eventTab === "ingredients" && (
+                <section className="cs2-card" data-testid="event-ingredients-panel">
+                  <div className="cs2-card__head">
+                    <h3 className="cs2-card__title">Ingredients</h3>
+                    <span className="cs2-badge cs2-badge--indigo">{materialPreview.length} lines</span>
+                  </div>
+                  <table className="sila-table" style={{ width: "100%" }}>
+                    <thead>
+                      <tr><th>Dish</th><th>Ingredient</th><th>Material</th><th>Required</th><th>On-Hand</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                      {materialPreview.length === 0 ? (
+                        <tr><td colSpan={6}>No ingredient explosion yet. Prepare the event or open Readiness.</td></tr>
+                      ) : (
+                        materialPreview.map((m, idx) => (
+                          <tr key={idx}>
+                            <td>{m.dishName}</td>
+                            <td>{m.ingredientName}</td>
+                            <td>{m.materialCode ? `${m.materialCode} — ${m.materialDescription}` : "Unmapped"}</td>
+                            <td>{m.requiredQty} {m.recipeUom}</td>
+                            <td>{m.onHandStock != null ? `${m.onHandStock} ${m.baseUom || ""}` : "—"}</td>
+                            <td><span className={`cs2-badge ${m.stockIndicator === "SUFFICIENT" ? "cs2-badge--live" : "cs2-badge--warn"}`}>{m.stockIndicator}</span></td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </section>
               )}
 
@@ -1568,11 +1681,10 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 <>
                 <section className="cs2-card">
                   <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Inventory Readiness · Material Preview</h3>
+                    <h3 className="cs2-card__title">Readiness &amp; Procurement</h3>
                     <div style={{ display: "flex", gap: 6 }}>
-                      <span className="cs2-badge cs2-badge--live">Local calculation · No dual post</span>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("mrp")}>Open Event MRP</button>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("procurement")}>Open Procurement</button>
+                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("mrp")}>Specialist MRP</button>
+                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("procurement")}>Specialist Procurement</button>
                     </div>
                   </div>
                   <table className="sila-table" style={{ width: "100%" }}>
@@ -1824,8 +1936,41 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </section>
               )}
 
+              <aside className={`aep-assistant${assistantOpen ? " is-open" : ""}`} data-testid="event-culinary-assistant">
+                <div className="aep-assistant__head">
+                  <strong>Culinary Intelligence</strong>
+                  <button type="button" onClick={() => setAssistantOpen((v) => !v)}>
+                    {assistantOpen ? "Hide" : "Show"}
+                  </button>
+                </div>
+                {assistantOpen ? (
+                  <div className="aep-assistant__body">
+                    <p>Ask for menu, guest, or budget changes. SILA calculates the impact before you apply.</p>
+                    <div className="aeb-landing__chips">
+                      {["Increase guests to 1200", "Reduce the food budget by 15%", "Make the menu more continental", "Add two vegetarian options"].map((q) => (
+                        <button key={q} type="button" onClick={() => setAssistantPrompt(q)}>{q}</button>
+                      ))}
+                    </div>
+                    <textarea
+                      value={assistantPrompt}
+                      onChange={(e) => setAssistantPrompt(e.target.value)}
+                      placeholder="e.g. Replace chicken with fish"
+                      rows={2}
+                    />
+                    <button
+                      type="button"
+                      className="sila-studio-btn sila-studio-btn--primary"
+                      disabled={!assistantPrompt.trim() || recalcBusy}
+                      onClick={() => void handleAssistantApply()}
+                    >
+                      Apply Changes
+                    </button>
+                  </div>
+                ) : null}
+              </aside>
+
               <div className="aep-sticky-footer" data-testid="event-studio-sticky-footer">
-                <span>Event Studio · Culinary Intelligence · Local engines authoritative</span>
+                <span>{recalcBusy ? "Updating dependent calculations…" : "Event Studio"}</span>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => void handleSaveEvent()} disabled={!selectedEvent}>
                     Save draft
