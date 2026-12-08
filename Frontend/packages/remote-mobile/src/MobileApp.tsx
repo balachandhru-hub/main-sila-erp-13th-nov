@@ -6,6 +6,8 @@ import { AccessProvider, useAccess } from './access';
 import { MyLocationProvider } from './location';
 import { MobileBaseProvider } from './navigation';
 import HomeScreen from './screens/home/HomeScreen';
+import TodaysKitchenScreen from './screens/kitchen/TodaysKitchenScreen';
+import VoicePoScreen from './screens/purchasing/VoicePoScreen';
 import ReceiveScreen from './screens/receive/ReceiveScreen';
 import ScanInvoiceScreen from './screens/receive/ScanInvoiceScreen';
 import InvoiceFileScreen from './screens/receive/InvoiceFileScreen';
@@ -119,6 +121,8 @@ const MobileSurface: React.FC<{ base: string }> = ({ base }) => {
               <Routes>
                 <Route index element={<Navigate to={`${base}/home`} replace />} />
                 <Route path="home" element={<HomeScreen />} />
+                <Route path="kitchen" element={<TodaysKitchenScreen />} />
+                <Route path="purchasing/voice-po" element={<VoicePoScreen />} />
 
                 <Route path="receive" element={<ReceiveScreen />} />
                 <Route path="receive/scan" element={<ScanInvoiceScreen />} />

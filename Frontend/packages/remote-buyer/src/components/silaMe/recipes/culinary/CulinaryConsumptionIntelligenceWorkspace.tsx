@@ -19,6 +19,11 @@ import {
   runChickenShortageScenario,
   shouldHoldPrForShortageEnquiry,
 } from "./culinaryKitchenConsumptionBridge";
+import {
+  chickenShortageEvaluatePayload,
+  evaluateKitchenShortage,
+  type SilaKitchenShortageEvaluateResult,
+} from "../../../../api/silaMe/silaKitchenOpsApi";
 import "./CulinarySuite.css";
 import "./CulinaryConsumptionIntelligence.css";
 
@@ -111,6 +116,10 @@ const CulinaryConsumptionIntelligenceWorkspace: React.FC<Props> = ({ onOpenWorks
   ]);
   const [chefResponse, setChefResponse] = useState("");
   const [reviewComment, setReviewComment] = useState("");
+  const [autoMseResult, setAutoMseResult] = useState<SilaKitchenShortageEvaluateResult | null>(null);
+  const [autoMseBusy, setAutoMseBusy] = useState(false);
+  const [evaluateLocationId, setEvaluateLocationId] = useState("");
+  const [evaluateMaterialId, setEvaluateMaterialId] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -337,6 +346,46 @@ const CulinaryConsumptionIntelligenceWorkspace: React.FC<Props> = ({ onOpenWorks
               <button type="button" className="cs2-btn" onClick={() => setTab("shortage")}>
                 Open Material Shortage Enquiry workflow
               </button>
+              <div className="ci-auto-mse" data-testid="ci-auto-mse">
+                <h4>Live automatic MSE evaluate</h4>
+                <p className="ci-meta">Posts to /api/v1/buyer/sila/kitchen-shortage/evaluate — no external LLM.</p>
+                <div className="ci-grid-2">
+                  <label className="ci-field">Location ID<input value={evaluateLocationId} onChange={(e) => setEvaluateLocationId(e.target.value)} /></label>
+                  <label className="ci-field">Material ID<input value={evaluateMaterialId} onChange={(e) => setEvaluateMaterialId(e.target.value)} /></label>
+                </div>
+                <button
+                  type="button"
+                  className="cs2-btn"
+                  disabled={autoMseBusy || !evaluateLocationId || !evaluateMaterialId}
+                  onClick={() => {
+                    void (async () => {
+                      setAutoMseBusy(true);
+                      try {
+                        const result = await evaluateKitchenShortage(
+                          chickenShortageEvaluatePayload(evaluateLocationId, evaluateMaterialId),
+                        );
+                        setAutoMseResult(result);
+                        toastService.success(result.message);
+                        await load();
+                      } catch (err: unknown) {
+                        toastService.error(err instanceof Error ? err.message : "Evaluate failed.");
+                      } finally {
+                        setAutoMseBusy(false);
+                      }
+                    })();
+                  }}
+                >
+                  {autoMseBusy ? "Evaluating…" : "Run chicken evaluate API"}
+                </button>
+                {autoMseResult && (
+                  <dl className="ci-dl">
+                    <div><dt>Outcome</dt><dd>{autoMseResult.outcome}</dd></div>
+                    <div><dt>Enquiry</dt><dd>{autoMseResult.enquiryNumber ?? "—"}</dd></div>
+                    <div><dt>Created</dt><dd>{String(autoMseResult.createdNewEnquiry)}</dd></div>
+                    <div><dt>Duplicate suppressed</dt><dd>{String(autoMseResult.duplicateSuppressed)}</dd></div>
+                  </dl>
+                )}
+              </div>
             </div>
             <div className="ci-card">
               <h3>Stock source of truth</h3>

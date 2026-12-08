@@ -44,15 +44,19 @@ namespace Buyer.Application.Features.Shared
         public static async Task<List<SilaEnquiryDto>> MapAsync(
             IRepositoryWrapper repository, Guid buyerId, List<StockShortageEnquiry> enquiries, CancellationToken cancellationToken)
         {
-            List<Guid> countIds = enquiries.Select(x => x.StockCountId).Distinct().ToList();
-            List<Guid> itemIds = enquiries.Select(x => x.StockCountItemId).Distinct().ToList();
+            List<Guid> countIds = enquiries.Select(x => x.StockCountId).Where(id => id != Guid.Empty).Distinct().ToList();
+            List<Guid> itemIds = enquiries.Select(x => x.StockCountItemId).Where(id => id != Guid.Empty).Distinct().ToList();
             List<Guid> locationIds = enquiries.Select(x => x.LocationId).Distinct().ToList();
-            Dictionary<Guid, string> countNumbers = await repository.StockCount
-                .FindByCondition(x => x.BuyerId == buyerId && countIds.Contains(x.Id))
-                .ToDictionaryAsync(x => x.Id, x => x.CountNumber, cancellationToken);
-            Dictionary<Guid, StockCountItem> lines = await repository.StockCountItem
-                .FindByCondition(x => itemIds.Contains(x.Id))
-                .ToDictionaryAsync(x => x.Id, cancellationToken);
+            Dictionary<Guid, string> countNumbers = countIds.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await repository.StockCount
+                    .FindByCondition(x => x.BuyerId == buyerId && countIds.Contains(x.Id))
+                    .ToDictionaryAsync(x => x.Id, x => x.CountNumber, cancellationToken);
+            Dictionary<Guid, StockCountItem> lines = itemIds.Count == 0
+                ? new Dictionary<Guid, StockCountItem>()
+                : await repository.StockCountItem
+                    .FindByCondition(x => itemIds.Contains(x.Id))
+                    .ToDictionaryAsync(x => x.Id, cancellationToken);
             Dictionary<Guid, string> locationNames = await repository.InventoryLocation
                 .FindByCondition(x => x.BuyerId == buyerId && locationIds.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => x.LocationName, cancellationToken);
@@ -80,13 +84,14 @@ namespace Buyer.Application.Features.Shared
                     MaterialName = enquiry.MaterialName,
                     LocationId = enquiry.LocationId,
                     LocationName = locationNames.TryGetValue(enquiry.LocationId, out string? name) ? name : null,
-                    SystemQty = line?.SystemQty,
-                    PhysicalQty = line?.CountedQty,
+                    SystemQty = enquiry.ExpectedQty ?? line?.SystemQty,
+                    PhysicalQty = enquiry.PhysicalQty ?? line?.CountedQty,
                     ShortageQty = enquiry.ShortageQty,
                     Uom = enquiry.Uom,
                     AssignedManagerUserId = managerConfigured ? managerId : null,
                     ManagerConfigured = managerConfigured,
-                    ShortageValue = unitCost == null ? null : Math.Round(unitCost.Value * enquiry.ShortageQty, 4, MidpointRounding.AwayFromZero),
+                    ShortageValue = enquiry.VarianceValue
+                        ?? (unitCost == null ? null : Math.Round(unitCost.Value * enquiry.ShortageQty, 4, MidpointRounding.AwayFromZero)),
                     Status = enquiry.Status,
                     JustificationCategory = enquiry.JustificationCategory,
                     Response = enquiry.Response,

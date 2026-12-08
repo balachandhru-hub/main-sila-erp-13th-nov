@@ -56,6 +56,7 @@ import {
 } from "./silaOrganizationModel";
 import SilaLocationStockingDialog from "./SilaLocationStockingDialog";
 import SilaLocationUsersDialog from "./SilaLocationUsersDialog";
+import SilaLocationKitchenPolicyPanel from "./SilaLocationKitchenPolicyPanel";
 import {
   CAP,
   CAPABILITY_LABELS,
@@ -827,16 +828,37 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
         )}
 
         {activeTab === "inventory" && (
-          <InventoryTab
-            form={form}
-            choices={choices}
-            capabilities={capabilities}
-            readOnly={readOnly}
-            readiness={readiness ?? null}
-            onChoice={(key, choice) => setChoices((current) => ({ ...current, [key]: choice }))}
-            onField={setField}
-            onOpenTab={setTab}
-          />
+          <>
+            <InventoryTab
+              form={form}
+              choices={choices}
+              capabilities={capabilities}
+              readOnly={readOnly}
+              readiness={readiness ?? null}
+              onChoice={(key, choice) => setChoices((current) => ({ ...current, [key]: choice }))}
+              onField={setField}
+              onOpenTab={setTab}
+            />
+            {location && (
+              <SilaLocationKitchenPolicyPanel locationId={location.id} section="inventory" canManage={canManage} />
+            )}
+          </>
+        )}
+
+        {activeTab === "consumption" && location && (
+          <SilaLocationKitchenPolicyPanel locationId={location.id} section="consumption" canManage={canManage} />
+        )}
+        {activeTab === "shortage" && location && (
+          <SilaLocationKitchenPolicyPanel locationId={location.id} section="shortage" canManage={canManage} />
+        )}
+        {activeTab === "recipe" && location && (
+          <SilaLocationKitchenPolicyPanel locationId={location.id} section="recipe" canManage={canManage} />
+        )}
+        {activeTab === "event" && location && (
+          <SilaLocationKitchenPolicyPanel locationId={location.id} section="event" canManage={canManage} />
+        )}
+        {activeTab === "alerts" && location && (
+          <SilaLocationKitchenPolicyPanel locationId={location.id} section="alerts" canManage={canManage} />
         )}
 
         {activeTab === "stockLevels" && location && (
@@ -846,7 +868,10 @@ const SilaLocationDetail: React.FC<SilaLocationDetailProps> = ({
         {activeTab === "goodsIssue" && location && <GoodsIssueTab location={location} savedCostCenter={location.costCenter} />}
 
         {activeTab === "access" && location && (
-          <AccessTab location={location} canManage={canManage} onManage={() => setDialog("users")} />
+          <>
+            <AccessTab location={location} canManage={canManage} onManage={() => setDialog("users")} />
+            <SilaLocationKitchenPolicyPanel locationId={location.id} section="access" canManage={canManage} />
+          </>
         )}
       </section>
 

@@ -56,5 +56,35 @@ namespace Buyer.Domain.Entities
         public Guid? ReviewedBy { get; set; }
 
         public DateTime? ReviewedOn { get; set; }
+
+        /// <summary>Idempotency key for automatic kitchen MSE (tenant+location+material+period+batch).</summary>
+        [MaxLength(200)]
+        public string? DiscrepancyReference { get; set; }
+
+        /// <summary>STOCK_COUNT | KITCHEN_MONITOR | PHYSICAL_COUNT | POS_CONSUMPTION | MANUAL_TEST</summary>
+        [MaxLength(60)]
+        public string? TriggerSource { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? ExpectedQty { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? PhysicalQty { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? TheoreticalConsumption { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? VariancePercent { get; set; }
+
+        [Precision(18, 4)]
+        public decimal? VarianceValue { get; set; }
+
+        [MaxLength(80)]
+        public string? ReconciliationPeriod { get; set; }
+
+        public string? PolicySnapshotJson { get; set; }
+
+        public string? EvidenceJson { get; set; }
     }
 }

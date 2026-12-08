@@ -1,0 +1,76 @@
+.tk-screen .tk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.tk-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 88px;
+  padding: 0.65rem 0.4rem;
+  border: 1px solid #cfe3f5;
+  border-radius: 10px;
+  background: #fff;
+  color: #14324d;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tk-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.tk-kpis > div {
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  padding: 0.55rem;
+  background: #f7fbff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.tk-kpis strong {
+  font-size: 1.15rem;
+  color: #14324d;
+}
+
+.tk-kpis span,
+.tk-preview span {
+  color: #5a738a;
+  font-size: 0.78rem;
+}
+
+.tk-voice {
+  width: 100%;
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  padding: 0.55rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.tk-preview {
+  margin: 0.55rem 0;
+  padding: 0.55rem;
+  border: 1px solid #cfe3f5;
+  border-radius: 8px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+@media (max-width: 420px) {
+  .tk-screen .tk-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -155,5 +155,25 @@ namespace Buyer.Domain.Entities
         /// <summary>JSON map of field to origin: DEFAULT, INHERITED or MANUAL.</summary>
         [MaxLength(1000)]
         public string? FieldOrigins { get; set; }
+
+        /// <summary>Kitchen operations policy document (inventory/consumption/shortage/recipe/event/alerts/users).</summary>
+        public string? KitchenOpsPolicyJson { get; set; }
+
+        /// <summary>When true, unexplained shortages create Material Shortage Enquiries automatically.</summary>
+        public bool? AutomaticMseEnabled { get; set; }
+
+        public decimal? ShortageQtyTolerance { get; set; }
+
+        public decimal? ShortagePctTolerance { get; set; }
+
+        public decimal? ShortageFinancialTolerance { get; set; }
+
+        /// <summary>AND | OR — how quantity and percentage tolerances combine.</summary>
+        [MaxLength(10)]
+        public string? ShortageThresholdLogic { get; set; }
+
+        public bool? PhysicalCountRequiredForMse { get; set; }
+
+        public bool? PrValidationOnShortage { get; set; }
     }
 }

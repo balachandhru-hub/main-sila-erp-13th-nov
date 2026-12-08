@@ -1,6 +1,17 @@
 import type { SilaLocationCapability } from "../../../api/silaMe/silaInventoryApi";
 
-export type LocationTabId = "general" | "organization" | "inventory" | "stockLevels" | "goodsIssue" | "access";
+export type LocationTabId =
+  | "general"
+  | "organization"
+  | "inventory"
+  | "consumption"
+  | "shortage"
+  | "recipe"
+  | "event"
+  | "stockLevels"
+  | "goodsIssue"
+  | "access"
+  | "alerts";
 
 export interface LocationTab {
   id: LocationTabId;
@@ -40,10 +51,15 @@ export const visibleLocationTabs = (
   tabs.push({ id: "organization", label: "Organization" });
   if (locationType !== "VENUE") {
     tabs.push({ id: "inventory", label: "Inventory configuration" });
+    tabs.push({ id: "consumption", label: "Consumption control" });
+    tabs.push({ id: "shortage", label: "Shortage control" });
+    tabs.push({ id: "recipe", label: "Recipe and menu" });
+    tabs.push({ id: "event", label: "Event and production" });
     if (capabilityEnabled(capabilities, CAP.INVENTORY)) tabs.push({ id: "stockLevels", label: "Product stock levels" });
     if (capabilityEnabled(capabilities, CAP.GOODS_ISSUE)) tabs.push({ id: "goodsIssue", label: "Goods Issue & cost center" });
   }
-  tabs.push({ id: "access", label: "User access" });
+  tabs.push({ id: "access", label: "User access and approvals" });
+  tabs.push({ id: "alerts", label: "Alerts and automation" });
   return tabs;
 };
 

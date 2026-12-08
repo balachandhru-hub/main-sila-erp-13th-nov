@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   getEnquiry,
@@ -9,9 +9,12 @@ import { formatQty, silaLabel } from '../../../../remote-buyer/src/api/silaMe/si
 import Card from '../../components/Card';
 import ScreenHeader from '../../components/ScreenHeader';
 import StatusBadge from '../../components/StatusBadge';
-import { ErrorNotice, Loading, Notice, type NoticeMessage } from '../../components/StateViews';
+import { ErrorNotice, Loading, Notice, OfflineBanner, type NoticeMessage } from '../../components/StateViews';
 import { formatDateTime, formatMoney } from '../../format';
 import { errorText, useLoad } from '../../useLoad';
+import { useAccess } from '../../access';
+import { useMyLocation } from '../../location';
+import { enqueueKitchenOffline, loadKitchenOfflineQueue } from '../../kitchen/kitchenOfflineQueue';
 
 /** Statuses in which the location (still) has to answer. */
 const OPEN_STATUSES = ['SENT', 'MORE_INFORMATION_REQUIRED'];
@@ -22,25 +25,68 @@ const categoryLabel = (value: string | null | undefined): string =>
 /** Shortage enquiry: the location justifies the shortage, and answers again when more information is requested. */
 const EnquiryScreen: React.FC = () => {
   const { enquiryId = '' } = useParams();
+  const { person } = useAccess();
+  const { location } = useMyLocation();
   const { data, loading, error, reload } = useLoad(() => getEnquiry(enquiryId), enquiryId || null);
   const [category, setCategory] = useState<string>('');
   const [text, setText] = useState<string>('');
+  const [lines, setLines] = useState<Array<{ reason: string; qty: number }>>([
+    { reason: 'Unrecorded Staff Meal', qty: 0 },
+  ]);
   const [saving, setSaving] = useState<boolean>(false);
   const [notice, setNotice] = useState<NoticeMessage | null>(null);
   const moreInfo = data?.status === 'MORE_INFORMATION_REQUIRED';
   const chosen = category || (moreInfo ? data?.justificationCategory ?? '' : '');
+  const explained = useMemo(() => lines.reduce((sum, line) => sum + Math.max(0, Number(line.qty) || 0), 0), [lines]);
+  const remaining = Math.max(0, Number(data?.shortageQty ?? 0) - explained);
+  const offlineDrafts = useMemo(
+    () => loadKitchenOfflineQueue().filter((row) => row.businessDocumentReference === enquiryId),
+    [enquiryId, notice],
+  );
+
+  const composedResponse = () => {
+    const lineText = lines
+      .filter((line) => line.qty > 0 || line.reason)
+      .map((line) => `${line.reason}: ${line.qty}`)
+      .join('\n');
+    return [text.trim(), lineText, `Total explained: ${explained}`, `Remaining unexplained: ${remaining}`]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  const saveOfflineDraft = () => {
+    enqueueKitchenOffline({
+      tenantReference: person?.organizationId ?? 'unknown-tenant',
+      userReference: person?.userId ?? person?.personId ?? 'unknown-user',
+      locationReference: location?.id ?? data?.locationId ?? 'unknown-location',
+      businessDocumentReference: enquiryId,
+      kind: 'CHEF_JUSTIFICATION',
+      payload: {
+        enquiryId,
+        category: chosen,
+        response: composedResponse(),
+        explained,
+        remaining,
+      },
+    });
+    setNotice({ tone: 'success', text: 'Saved as offline draft (PENDING SYNCHRONIZATION). Not ERP-confirmed.' });
+  };
 
   const send = async () => {
-    if (!chosen || !text.trim()) {
+    if (!chosen || !composedResponse().trim()) {
       setNotice({ tone: 'error', text: 'Choose a category and explain what happened.' });
+      return;
+    }
+    if (!navigator.onLine) {
+      saveOfflineDraft();
       return;
     }
     setSaving(true);
     setNotice(null);
     try {
-      await respondEnquiry(enquiryId, chosen, text.trim());
+      await respondEnquiry(enquiryId, chosen, composedResponse());
       setText('');
-      setNotice({ tone: 'success', text: 'Justification submitted. Inventory was not changed.' });
+      setNotice({ tone: 'success', text: 'Justification submitted. Inventory was not changed. PR approval remains independent.' });
       reload();
     } catch (caught: unknown) {
       setNotice({ tone: 'error', text: errorText(caught, 'Justification was not submitted.') });
@@ -53,6 +99,7 @@ const EnquiryScreen: React.FC = () => {
     <>
       <ScreenHeader title="Justification" eyebrow="Shortage enquiry" back />
       <div className="sm-screen">
+        <OfflineBanner />
         {loading && !data && <Loading />}
         {error && <ErrorNotice message={error} onRetry={reload} />}
         {data && (
@@ -61,9 +108,12 @@ const EnquiryScreen: React.FC = () => {
               <strong className="sm-title">{data.locationName ?? '—'}</strong>
               <strong className="sm-title">{data.materialName}</strong>
               <span className="sm-meta">
-                Material {data.materialCode} · {data.enquiryNumber}
+                Material {data.materialCode} · MSE · {data.enquiryNumber}
                 {data.countNumber ? ` · count ${data.countNumber}` : ''}
               </span>
+              <p className="sm-meta">
+                Expected {formatQty(data.systemQty)} · Physical {formatQty(data.physicalQty)} · Unexplained {formatQty(data.shortageQty)} {data.uom}
+              </p>
             </section>
             {data.managerConfigured === false && (
               <p className="sm-notice sm-notice--warning">MANAGER NOT CONFIGURED. The enquiry stays open.</p>
@@ -118,18 +168,59 @@ const EnquiryScreen: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                {lines.map((line, index) => (
+                  <div key={`line-${index}`} className="sm-row" style={{ display: 'grid', gridTemplateColumns: '1.4fr 0.6fr', gap: 8, marginBottom: 8 }}>
+                    <input
+                      value={line.reason}
+                      disabled={saving}
+                      aria-label={`Explanation reason ${index + 1}`}
+                      onChange={(event) => {
+                        const next = [...lines];
+                        next[index] = { ...line, reason: event.target.value };
+                        setLines(next);
+                      }}
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={line.qty}
+                      disabled={saving}
+                      aria-label={`Explanation quantity ${index + 1}`}
+                      onChange={(event) => {
+                        const next = [...lines];
+                        next[index] = { ...line, qty: Number(event.target.value) };
+                        setLines(next);
+                      }}
+                    />
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="sm-btn sm-btn--secondary"
+                  disabled={saving}
+                  onClick={() => setLines((prev) => [...prev, { reason: 'Other', qty: 0 }])}
+                >
+                  Add explanation line
+                </button>
+                <p className="sm-meta">Explained {explained} · Remaining unexplained {remaining}</p>
                 <textarea
                   className="sm-textarea"
                   aria-label="What happened?"
-                  placeholder="What happened?"
+                  placeholder="Remarks / voice transcript"
                   maxLength={2000}
                   value={text}
                   disabled={saving}
                   onChange={(event) => setText(event.target.value)}
                 />
-                <button type="button" className="sm-btn sm-btn--primary sm-btn--block" disabled={saving || !text.trim()} onClick={send}>
+                <button type="button" className="sm-btn sm-btn--secondary sm-btn--block" disabled={saving} onClick={saveOfflineDraft}>
+                  Save offline draft
+                </button>
+                <button type="button" className="sm-btn sm-btn--primary sm-btn--block" disabled={saving || !composedResponse().trim()} onClick={send}>
                   {saving ? 'Submitting…' : 'Submit justification'}
                 </button>
+                {offlineDrafts.length > 0 && (
+                  <p className="sm-notice sm-notice--warning">{offlineDrafts.length} offline draft(s) pending synchronization.</p>
+                )}
               </section>
             )}
 

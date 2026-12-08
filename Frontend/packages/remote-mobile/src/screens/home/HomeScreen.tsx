@@ -75,6 +75,7 @@ const HomeScreen: React.FC = () => {
   }, [data, location?.id]);
 
   const actions: QuickAction[] = [
+    { label: "Today's Kitchen", icon: 'recipes', to: 'kitchen', show: caps.viewInventory || can.viewMenuEngineering || caps.approveCount },
     { label: 'Scan Invoice', icon: 'scan', to: 'receive/scan', show: caps.processInvoices },
     { label: 'Receive Goods', icon: 'receive', to: 'receive/pos?mode=receive', show: caps.receive },
     { label: 'Find PO', icon: 'purchaseOrders', to: 'receive/pos', show: caps.viewReceiving },
