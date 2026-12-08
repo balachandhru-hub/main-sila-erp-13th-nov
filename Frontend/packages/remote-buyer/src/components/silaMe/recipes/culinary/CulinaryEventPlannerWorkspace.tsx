@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarDays, Sparkles } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -60,8 +61,10 @@ import {
   type SilaCulinaryUpsertEventRequest,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
-import { CulinaryKpis, CulinaryTabs, CulinaryWorkspaceHeader } from "./CulinaryWorkspaceKit";
+import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
+import "../SilaStudioProtoTheme.css";
+import "./CulinaryEventPlannerPremium.css";
 
 interface CulinaryEventPlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
@@ -415,16 +418,39 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   }, [events, calendarMode]);
 
   return (
-    <div className="cs2-shell" data-testid="culinary-events-workspace">
-      <CulinaryWorkspaceHeader
-        title="AI Event Planner"
-        subtitle="Hospitality Event Lifecycle: Calendar, Multi-Day Sessions, Guest Uptake, Published Recipe Selection, AI Event Planning, Optimization, Dietary & Allergen Review, Read-Only Stock Preview, Approvals & Material Requirements Handover."
-        actions={
-          <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => setShowCreateModal((v) => !v)} data-testid="new-event-btn">
-            {showCreateModal ? "Close New Event" : "+ New Event"}
+    <div className="cs2-shell aep-shell" data-testid="culinary-events-workspace">
+      <section className="aep-hero" aria-label="AI Event Planner">
+        <div className="aep-hero__copy">
+          <span className="aep-brand">
+            <Sparkles size={12} strokeWidth={2.2} aria-hidden="true" />
+            SILA
+          </span>
+          <p className="aep-kicker">AI Event Planner</p>
+          <h2 className="aep-title">What event are we planning?</h2>
+          <p className="aep-subtitle">
+            Premium hospitality planning — calendar, menus, dietary review, and MRP handover in one Culinary Intelligence workspace.
+          </p>
+        </div>
+        <div className="aep-hero__actions">
+          <button
+            type="button"
+            className="sila-studio-btn sila-studio-btn--secondary"
+            onClick={() => setTopView("calendar")}
+          >
+            <CalendarDays size={14} strokeWidth={2} aria-hidden="true" />
+            <span>Calendar</span>
           </button>
-        }
-      />
+          <button
+            type="button"
+            className="sila-studio-btn sila-studio-btn--primary"
+            onClick={() => setShowCreateModal((v) => !v)}
+            data-testid="new-event-btn"
+          >
+            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+            <span>{showCreateModal ? "Close New Event" : "New Event"}</span>
+          </button>
+        </div>
+      </section>
 
       <CulinaryTabs<TopView>
         ariaLabel="Event planner views"
@@ -438,22 +464,24 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         ]}
       />
 
-      <CulinaryKpis
-        ariaLabel="Event planning metrics"
-        testId="event-kpis"
-        columns={6}
-        items={[
-          { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
-          { id: "event-week", label: "Events This Week", value: dashboard?.eventsThisWeek ?? 0, tone: "sky", drillLabel: "Open the week calendar", onClick: () => { setCalendarMode("week"); setTopView("calendar"); } },
-          { id: "event-guests", label: "Total Planned Guests", value: (dashboard?.totalPlannedGuests ?? 0).toLocaleString(), tone: "indigo", drillLabel: "Show events with planned guests", onClick: () => void showEvents("", null) },
-          { id: "event-draft", label: "Draft Events", value: dashboard?.draftEvents ?? 0, tone: "lavender", drillLabel: "Show draft events", selected: statusFilter === "DRAFT", onClick: () => void showEvents("DRAFT", null) },
-          { id: "event-pending", label: "Awaiting Approval", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
-          { id: "event-approved", label: "Approved Events", value: dashboard?.approvedEvents ?? 0, tone: "green", drillLabel: "Show approved events", selected: statusFilter === "APPROVED" && !attentionFilter, onClick: () => void showEvents("APPROVED", null) },
-          { id: "event-mrp", label: "Ready for MRP", value: dashboard?.readyForMrpEvents ?? 0, tone: "green", drillLabel: "Show approved events ready for Event MRP", onClick: () => void showEvents("APPROVED", null) },
-          { id: "event-over-budget", label: "Over Budget", value: dashboard?.aboveBudgetEvents ?? 0, tone: "rose", drillLabel: "Show events above budget", selected: attentionFilter === "over-budget", onClick: () => void showEvents("", "over-budget") },
-          { id: "event-dietary", label: "Dietary Review Pending", value: dashboard?.dietaryReviewPendingEvents ?? 0, tone: "amber", drillLabel: "Show events with pending dietary review", selected: attentionFilter === "dietary", onClick: () => void showEvents("", "dietary") },
-        ]}
-      />
+      <div className="aep-kpi-wrap">
+        <CulinaryKpis
+          ariaLabel="Event planning metrics"
+          testId="event-kpis"
+          columns={6}
+          items={[
+            { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
+            { id: "event-week", label: "Events This Week", value: dashboard?.eventsThisWeek ?? 0, tone: "sky", drillLabel: "Open the week calendar", onClick: () => { setCalendarMode("week"); setTopView("calendar"); } },
+            { id: "event-guests", label: "Total Planned Guests", value: (dashboard?.totalPlannedGuests ?? 0).toLocaleString(), tone: "indigo", drillLabel: "Show events with planned guests", onClick: () => void showEvents("", null) },
+            { id: "event-draft", label: "Draft Events", value: dashboard?.draftEvents ?? 0, tone: "lavender", drillLabel: "Show draft events", selected: statusFilter === "DRAFT", onClick: () => void showEvents("DRAFT", null) },
+            { id: "event-pending", label: "Awaiting Approval", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
+            { id: "event-approved", label: "Approved Events", value: dashboard?.approvedEvents ?? 0, tone: "green", drillLabel: "Show approved events", selected: statusFilter === "APPROVED" && !attentionFilter, onClick: () => void showEvents("APPROVED", null) },
+            { id: "event-mrp", label: "Ready for MRP", value: dashboard?.readyForMrpEvents ?? 0, tone: "green", drillLabel: "Show approved events ready for Event MRP", onClick: () => void showEvents("APPROVED", null) },
+            { id: "event-over-budget", label: "Over Budget", value: dashboard?.aboveBudgetEvents ?? 0, tone: "rose", drillLabel: "Show events above budget", selected: attentionFilter === "over-budget", onClick: () => void showEvents("", "over-budget") },
+            { id: "event-dietary", label: "Dietary Review Pending", value: dashboard?.dietaryReviewPendingEvents ?? 0, tone: "amber", drillLabel: "Show events with pending dietary review", selected: attentionFilter === "dietary", onClick: () => void showEvents("", "dietary") },
+          ]}
+        />
+      </div>
 
       {showCreateModal && (
         <form className="cs2-card" onSubmit={handleCreateEvent} data-testid="event-create-form">
@@ -551,24 +579,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => refreshAll()} disabled={loading}>Filter</button>
                 </div>
               </div>
-              <div style={{ display: "grid", gap: 8, maxHeight: 340, overflowY: "auto" }}>
+              <div style={{ display: "grid", gap: 10, maxHeight: 360, overflowY: "auto", padding: "0.85rem 1.1rem 1.1rem" }}>
                 {visibleEvents.length === 0 ? (
-                  <div style={{ color: "#64748b", fontSize: 13 }}>No events found. Click "+ New Event" to start planning.</div>
+                  <div className="aep-empty">No events found. Click New Event to start planning.</div>
                 ) : (
                   visibleEvents.map((ev) => (
-                    <div key={ev.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, border: "1px solid #e2e8f0", borderRadius: 10 }}>
+                    <div
+                      key={ev.id}
+                      className={`aep-event-row${ev.hasVenueConflict ? " aep-event-row--conflict" : ""}`}
+                    >
                       <div>
-                        <div style={{ fontWeight: 600 }}>
+                        <div className="aep-event-row__title">
                           <code>{ev.eventCode}</code> · {ev.name}
                         </div>
-                        <div style={{ fontSize: 12, color: "#475569" }}>
+                        <div className="aep-event-row__meta">
                           {ev.startDateUtc.slice(0, 10)} · {ev.venueName || "Venue TBD"} · {ev.planningGuests} planned guests · {ev.serviceStyle}
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <div className="aep-event-row__actions">
                         {ev.hasVenueConflict && <span className="cs2-badge cs2-badge--warn">Venue Conflict</span>}
                         <span className={`cs2-badge ${ev.status === "APPROVED" ? "cs2-badge--live" : "cs2-badge--indigo"}`}>{ev.status}</span>
-                        <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
+                        <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
                       </div>
                     </div>
                   ))
@@ -580,21 +611,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               <div className="cs2-card__head">
                 <h3 className="cs2-card__title">Budget vs Estimated Menu Cost</h3>
               </div>
-              <div style={{ width: "100%", height: 320 }}>
+              <div style={{ width: "100%", height: 320, padding: "0.75rem 1rem 1rem" }}>
                 {dashboard && dashboard.budgetVsCost.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={dashboard.budgetVsCost}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="eventCode" />
-                      <YAxis />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e8f1fa" />
+                      <XAxis dataKey="eventCode" tick={{ fill: "#64748b", fontSize: 12 }} />
+                      <YAxis tick={{ fill: "#64748b", fontSize: 12 }} />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="budget" name="Budget" fill="#087bb5" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="estimatedCost" name="Est. Menu Cost" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="budget" name="Budget" fill="#0b6bcb" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="estimatedCost" name="Est. Menu Cost" fill="#0d9488" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div style={{ color: "#64748b", fontSize: 13 }}>Create events with menus to view live Budget vs Cost comparison.</div>
+                  <div className="aep-empty">Create events with menus to view live Budget vs Cost comparison.</div>
                 )}
               </div>
             </section>
@@ -614,19 +645,24 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               ))}
             </div>
           </div>
-          <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ display: "grid", gap: 10, padding: "0.85rem 1.1rem 1.1rem" }}>
             {calendarGroups.map((ev) => (
-              <div key={ev.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 12, border: ev.hasVenueConflict ? "1px solid #f59e0b" : "1px solid #e2e8f0", borderRadius: 10 }}>
+              <div
+                key={ev.id}
+                className={`aep-event-row${ev.hasVenueConflict ? " aep-event-row--conflict" : ""}`}
+              >
                 <div>
-                  <div style={{ fontWeight: 600 }}>
+                  <div className="aep-event-row__title">
                     {ev.startDateUtc.slice(0, 10)} ({ev.startTime}–{ev.endTime} {ev.timeZoneId}) · {ev.name} (<code>{ev.eventCode}</code>)
                   </div>
-                  <div style={{ fontSize: 12, color: "#475569" }}>
+                  <div className="aep-event-row__meta">
                     Venue: {ev.venueName || "Unassigned"} · Guests: {ev.planningGuests} · Sessions: {ev.sessions.length}
                     {ev.hasVenueConflict && ` · Conflicts with: ${ev.conflictingEventCodes.join(", ")}`}
                   </div>
                 </div>
-                <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
+                <div className="aep-event-row__actions">
+                  <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
+                </div>
               </div>
             ))}
           </div>
@@ -636,7 +672,11 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       {topView === "workspace" && (
         <>
           {!selectedEvent ? (
-            <div className="cs2-card">Select an event from the Dashboard or click "+ New Event".</div>
+            <div className="cs2-card" style={{ padding: "1.25rem 1.35rem" }}>
+              <div className="aep-empty" style={{ padding: 0 }}>
+                Select an event from the Dashboard or click New Event to open the premium workspace.
+              </div>
+            </div>
           ) : (
             <>
               <div className="cs2-banner cs2-banner--phase" role="status">
