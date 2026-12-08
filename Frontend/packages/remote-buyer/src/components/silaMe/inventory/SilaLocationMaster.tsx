@@ -1,56 +1,365 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
+import {
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Download,
+  FileDown,
+  LayoutGrid,
+  MapPin,
+  Pencil,
+  Plus,
+  Power,
+  Rows3,
+  Search,
+  Store,
+  UploadCloud,
+  Users,
+  Warehouse,
+  Workflow,
+  X,
+} from "lucide-react";
+import { EmptyState, Loader, Modal, toastService } from "@vosox/shared-ui";
 import { getOutlets, type Outlet } from "../../../api/outletApi";
 import { getProperties, type Property } from "../../../api/propertyApi";
-import SilaSearchableSelect from "../SilaSearchableSelect";
 import {
-  SILA_LOCATION_TYPES,
   deactivateLocation,
+  getLocationConfigurations,
   getLocations,
   silaLabel,
   type SilaLocation,
+  type SilaLocationConfiguration,
 } from "../../../api/silaMe/silaInventoryApi";
 import { downloadLocationExcel } from "../../../api/silaMe/silaInventoryControlApi";
-import SilaLocationForm from "./SilaLocationForm";
+import {
+  getLocationTypes,
+  getLocationUsersByIds,
+  getPlants,
+  type SilaLocationTypeTemplate,
+  type SilaPlant,
+} from "../../../api/silaMe/silaOrganizationApi";
+import SilaLocationDetail from "./SilaLocationDetail";
+import SilaOrganizationTree from "./SilaOrganizationTree";
+import SilaPropertyDetail from "./SilaPropertyDetail";
+import {
+  buildOrganizationTree,
+  distinctValues,
+  matchesLocationFilters,
+  locationTypeKey,
+} from "./silaOrganizationTree";
 import SilaLocationImportDialog from "./SilaLocationImportDialog";
-import SilaLocationUsersDialog from "./SilaLocationUsersDialog";
-import SilaLocationStockingDialog from "./SilaLocationStockingDialog";
-import SilaDocLink from "../SilaDocLink";
+import { CAP, CAPABILITY_LABELS, type LocationTabId } from "./silaLocationTabs";
+import { orderLocationsByHierarchy, readinessLabel, readinessTone } from "./silaLocationFormat";
 import "../silaMeTheme.css";
 import "./SilaInventory.css";
+import "./SilaInventoryCommandCenter.css";
 
 interface SilaLocationMasterProps {
   /** Create, edit, assign users, stocking levels, deactivate. */
   canManage: boolean;
-  /** Deep-link search (location / plant / property / company / storage code). */
+  /** Deep-link search from a clickable plant / outlet / store / kitchen code. */
   initialSearch?: string;
 }
 
+type LocationView = "table" | "hierarchy" | "org" | "cards";
+type StatusFilter = "ACTIVE" | "INACTIVE" | "ALL";
+
+const PAGE_SIZES = [25, 50, 100, 200];
+const VIEW_IDS: readonly LocationView[] = ["table", "hierarchy", "org", "cards"];
+const VIEW_KEY = "sila.locationMaster.view";
+const SIZE_KEY = "sila.locationMaster.pageSize";
+
+const VIEWS: Array<{ id: LocationView; label: string; icon: React.ReactNode }> = [
+  { id: "table", label: "Table", icon: <Rows3 size={15} aria-hidden /> },
+  { id: "hierarchy", label: "Hierarchy", icon: <Workflow size={15} aria-hidden /> },
+  { id: "org", label: "Organization", icon: <Building2 size={15} aria-hidden /> },
+  { id: "cards", label: "Cards", icon: <LayoutGrid size={15} aria-hidden /> },
+];
+
+const readStored = <T extends string | number>(key: string, allowed: readonly T[], fallback: T): T => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const value = (typeof fallback === "number" ? Number(raw) : raw) as T;
+    return allowed.includes(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const store = (key: string, value: string | number) => {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    /* storage unavailable: the choice just is not remembered */
+  }
+};
+
 type Dialog =
-  | { kind: "form"; location: SilaLocation | null }
-  | { kind: "users"; location: SilaLocation }
-  | { kind: "stocking"; location: SilaLocation }
-  | { kind: "deactivate"; location: SilaLocation }
-  | { kind: "import" };
+  | { kind: "import" }
+  | { kind: "deactivate"; location: SilaLocation };
 
-const typeBadge = (type: string): string =>
-  type === "STORE" ? "sila-badge--info" : type === "VENUE" ? "sila-badge--neutral" : "sila-badge--accent";
+type Editing = { location: SilaLocation | null; tab: LocationTabId; propertyId?: string } | null;
+type EditingProperty = { property: Property | null; tab: "general" | "sublocations" } | null;
 
-/** The inventory locations (venues, stores and outlets) of every property, with Excel template, export and import. */
+const typeIcon = (type: string) =>
+  type === "STORE" ? <Warehouse size={15} aria-hidden /> : type === "VENUE" ? <Building2 size={15} aria-hidden /> : <Store size={15} aria-hidden />;
+
+const SHOWN_CAPABILITIES = [CAP.INVENTORY, CAP.RECEIVING, CAP.PROCUREMENT, CAP.GOODS_ISSUE, CAP.STOCK_TRANSFER, CAP.POS, CAP.RECIPE, CAP.PRODUCTION];
+
+interface RowProps {
+  location: SilaLocation;
+  configuration?: SilaLocationConfiguration;
+  canManage: boolean;
+  onOpen: (location: SilaLocation, tab?: LocationTabId) => void;
+  onDeactivate: (location: SilaLocation) => void;
+}
+
+const CapabilityChips: React.FC<{ configuration?: SilaLocationConfiguration; location: SilaLocation }> = ({ configuration, location }) => {
+  if (location.locationType === "VENUE") return <small className="lic-mm-muted">Groups locations</small>;
+  if (!configuration) return <small className="lic-mm-muted">—</small>;
+  const enabled = configuration.capabilities.filter((row) => row.enabled && SHOWN_CAPABILITIES.includes(row.key as never));
+  if (enabled.length === 0) return <small className="lic-mm-muted">None enabled</small>;
+  return (
+    <span className="lic-lm-chips">
+      {enabled.slice(0, 4).map((row) => <span key={row.key} className="lic-lm-chip">{CAPABILITY_LABELS[row.key]?.label ?? row.key}</span>)}
+      {enabled.length > 4 && <span className="lic-lm-chip lic-lm-chip--more" title={enabled.slice(4).map((row) => CAPABILITY_LABELS[row.key]?.label ?? row.key).join(", ")}>+{enabled.length - 4}</span>}
+    </span>
+  );
+};
+
+const ReadinessPill: React.FC<{ configuration?: SilaLocationConfiguration }> = ({ configuration }) => {
+  if (!configuration) return <small className="lic-mm-muted">—</small>;
+  const { readiness } = configuration;
+  const failed = readiness.checks.filter((check) => !check.passed).map((check) => check.message);
+  return (
+    <span className={`lic-pill lic-pill--${readinessTone(readiness.status)}`} title={failed.length > 0 ? failed.join("\n") : "Every configuration check passes"}>
+      {readinessLabel(readiness.status)}
+    </span>
+  );
+};
+
+const StatusPill: React.FC<{ location: SilaLocation }> = ({ location }) => (
+  <span className={`lic-pill lic-pill--${location.status === "INACTIVE" ? "amber" : "green"}`}>{location.status === "INACTIVE" ? "Inactive" : "Active"}</span>
+);
+
+const RowActions: React.FC<RowProps> = ({ location, canManage, onOpen, onDeactivate }) => {
+  const inactive = location.status === "INACTIVE";
+  const stocked = location.locationType !== "VENUE";
+  return (
+    <span className="lic-mm-actions">
+      <button type="button" className="lic-icon-btn" title={canManage && !inactive ? "Open and edit" : "Open"} aria-label={`Open ${location.locationName}`} onClick={() => onOpen(location)}>
+        <Pencil size={15} aria-hidden />
+      </button>
+      {stocked ? (
+        <button type="button" className="lic-icon-btn" title="Product stock levels" aria-label={`Stock levels of ${location.locationName}`} onClick={() => onOpen(location, "stockLevels")}>
+          <Warehouse size={15} aria-hidden />
+        </button>
+      ) : (
+        <span className="lic-icon-btn lic-icon-btn--ghost" aria-hidden />
+      )}
+      <button type="button" className="lic-icon-btn" title="User access" aria-label={`Users of ${location.locationName}`} onClick={() => onOpen(location, "access")}>
+        <Users size={15} aria-hidden />
+      </button>
+      {canManage && !inactive ? (
+        <button type="button" className="lic-icon-btn" title="Deactivate" aria-label={`Deactivate ${location.locationName}`} onClick={() => onDeactivate(location)}>
+          <Power size={15} aria-hidden />
+        </button>
+      ) : (
+        <span className="lic-icon-btn lic-icon-btn--ghost" aria-hidden />
+      )}
+    </span>
+  );
+};
+
+const NameCell: React.FC<{ location: SilaLocation; depth?: number }> = ({ location, depth = 0 }) => (
+  <span className="lic-ledger__item" style={depth > 0 ? { paddingLeft: depth * 22 } : undefined}>
+    <span className="lic-class-ico">{typeIcon(location.locationType)}</span>
+    <span>
+      <strong>{location.locationName}</strong>
+      <small className="lic-mono">
+        {location.locationCode}
+        {location.shortName ? ` · ${location.shortName}` : ""}
+      </small>
+    </span>
+  </span>
+);
+
+const ClassCell: React.FC<{ location: SilaLocation; typeName: (location: SilaLocation) => string }> = ({ location, typeName }) => (
+  <span className="lic-mm-class">
+    <span>{typeName(location)}</span>
+    <small className="lic-mm-muted">
+      {location.locationType === "OUTLET" && location.outletName
+        ? location.outletName
+        : location.locationCategory || (location.locationType === "STORE" && location.storeCategory ? silaLabel(location.storeCategory) : "—")}
+    </small>
+  </span>
+);
+
+interface ListProps {
+  typeName: (location: SilaLocation) => string;
+  managerName: (location: SilaLocation) => string;
+  rows: Array<{ location: SilaLocation; depth: number }>;
+  configurations: Map<string, SilaLocationConfiguration>;
+  canManage: boolean;
+  onOpen: (location: SilaLocation, tab?: LocationTabId) => void;
+  onDeactivate: (location: SilaLocation) => void;
+}
+
+const TableView: React.FC<ListProps> = ({ rows, configurations, canManage, onOpen, onDeactivate, typeName, managerName }) => (
+  <div className="lic-ledger lic-mm__ledger" data-testid="location-table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Location code / name</th>
+          <th scope="col">Type</th>
+          <th scope="col">Category</th>
+          <th scope="col">Business unit</th>
+          <th scope="col">Company code</th>
+          <th scope="col">Plant</th>
+          <th scope="col">Parent property</th>
+          <th scope="col">Storage location</th>
+          <th scope="col">Location manager</th>
+          <th scope="col">Capabilities</th>
+          <th scope="col">Readiness</th>
+          <th scope="col" className="is-num">Users</th>
+          <th scope="col">Status</th>
+          <th scope="col" className="is-num lic-mm-col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ location, depth }) => {
+          const configuration = configurations.get(location.id);
+          return (
+            <tr key={location.id}>
+              <td><NameCell location={location} depth={depth} /></td>
+              <td><ClassCell location={location} typeName={typeName} /></td>
+              <td>{location.locationCategory || "—"}</td>
+              <td>{location.businessUnit || "—"}</td>
+              <td>{location.companyCode || "—"}</td>
+              <td>{location.plantCode || "—"}</td>
+              <td>
+                {location.propertyName || "—"}
+                {location.parentLocationName && <small className="lic-mm-muted"> in {location.parentLocationName}</small>}
+              </td>
+              <td className="lic-mono">{location.storageLocationCode || "—"}</td>
+              <td>{managerName(location) || "—"}</td>
+              <td><CapabilityChips configuration={configuration} location={location} /></td>
+              <td><ReadinessPill configuration={configuration} /></td>
+              <td className="is-num">{location.userCount ?? 0}</td>
+              <td><StatusPill location={location} /></td>
+              <td className="is-num lic-mm-col-actions">
+                <RowActions location={location} configuration={configuration} canManage={canManage} onOpen={onOpen} onDeactivate={onDeactivate} />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+);
+
+const CardsView: React.FC<ListProps> = ({ rows, configurations, canManage, onOpen, onDeactivate, typeName }) => (
+  <div className="lic-mm-grid" data-testid="location-cards">
+    {rows.map(({ location }) => {
+      const configuration = configurations.get(location.id);
+      return (
+        <article key={location.id} className="lic-card lic-mm-card">
+          <header className="lic-mm-card__head">
+            <NameCell location={location} />
+            <StatusPill location={location} />
+          </header>
+          <div className="lic-mm-card__row">
+            <ClassCell location={location} typeName={typeName} />
+            <ReadinessPill configuration={configuration} />
+          </div>
+          <small className="lic-mm-muted">
+            <MapPin size={12} aria-hidden /> {location.propertyName || "—"}
+            {location.parentLocationName ? ` · in ${location.parentLocationName}` : ""}
+          </small>
+          <CapabilityChips configuration={configuration} location={location} />
+          <footer className="lic-mm-card__foot">
+            <small className="lic-mm-muted">{location.userCount ?? 0} users</small>
+            <RowActions location={location} configuration={configuration} canManage={canManage} onOpen={onOpen} onDeactivate={onDeactivate} />
+          </footer>
+        </article>
+      );
+    })}
+  </div>
+);
+
+/**
+ * Location Master on the Material Master look: omni search, facet filters, readiness chips, table / hierarchy / cards,
+ * and a full-page detail with the configuration tabs. Locations of one organization are few enough to load at once;
+ * filtering and paging run in the browser.
+ */
 const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, initialSearch }) => {
   const [locations, setLocations] = useState<SilaLocation[]>([]);
+  const [configurations, setConfigurations] = useState<Map<string, SilaLocationConfiguration>>(new Map());
   const [properties, setProperties] = useState<Property[]>([]);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [plants, setPlants] = useState<SilaPlant[]>([]);
+  const [templates, setTemplates] = useState<SilaLocationTypeTemplate[]>([]);
+  const [managers, setManagers] = useState<Map<string, string>>(new Map());
+  const [companyFilter, setCompanyFilter] = useState("");
+  const [plantFilter, setPlantFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [unitFilter, setUnitFilter] = useState("");
+  const [managerFilter, setManagerFilter] = useState("");
+  const [capabilityFilter, setCapabilityFilter] = useState("");
+  const [editingProperty, setEditingProperty] = useState<EditingProperty>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [propertyFilter, setPropertyFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ALL">("ACTIVE");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ACTIVE");
   const [search, setSearch] = useState(initialSearch ?? "");
-  const [view, setView] = useState<"TABLE" | "TREE">("TABLE");
+  const [view, setView] = useState<LocationView>(() => readStored<LocationView>(VIEW_KEY, VIEW_IDS, "table"));
+  const [pageSize, setPageSize] = useState(() => readStored(SIZE_KEY, PAGE_SIZES, 50));
+  const [page, setPage] = useState(0);
+  const [pageDraft, setPageDraft] = useState("1");
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
   const [deactivating, setDeactivating] = useState(false);
   const [downloading, setDownloading] = useState<"template" | "export" | null>(null);
+
+  useEffect(() => {
+    if (initialSearch != null && initialSearch !== "") setSearch(initialSearch);
+  }, [initialSearch]);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    setError(null);
+    try {
+      const [locationRows, propertyRows, outletRows, configurationRows, plantRows, templateRows] = await Promise.all([
+        getLocations(statusFilter),
+        getProperties().catch(() => [] as Property[]),
+        canManage ? getOutlets().catch(() => [] as Outlet[]) : Promise.resolve<Outlet[]>([]),
+        getLocationConfigurations(statusFilter).catch(() => [] as SilaLocationConfiguration[]),
+        getPlants().catch(() => [] as SilaPlant[]),
+        getLocationTypes().catch(() => [] as SilaLocationTypeTemplate[]),
+      ]);
+      setPlants(plantRows);
+      setTemplates(templateRows);
+      const managerIds = Array.from(new Set(locationRows.map((row) => row.managerUserId).filter((id): id is string => !!id)));
+      getLocationUsersByIds(managerIds)
+        .then((users) => setManagers(new Map(users.map((user) => [user.userId, user.name || user.userName]))))
+        .catch(() => undefined);
+      setLocations(locationRows);
+      setProperties(propertyRows);
+      setOutlets(outletRows);
+      setConfigurations(new Map(configurationRows.map((row) => [row.locationId, row])));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not load the locations.");
+    } finally {
+      setLoading(false);
+    }
+  }, [canManage, statusFilter]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const download = async (kind: "template" | "export") => {
     setDownloading(kind);
@@ -63,41 +372,6 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, init
     }
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [locationRows, propertyRows, outletRows] = await Promise.all([
-        getLocations(statusFilter),
-        canManage ? getProperties() : Promise.resolve<Property[]>([]),
-        canManage ? getOutlets() : Promise.resolve<Outlet[]>([]),
-      ]);
-      setLocations(locationRows);
-      setProperties(propertyRows);
-      setOutlets(outletRows);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not load the locations.");
-    } finally {
-      setLoading(false);
-    }
-  }, [canManage, statusFilter]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    if (initialSearch != null && initialSearch !== "") setSearch(initialSearch);
-  }, [initialSearch]);
-
-  const closeDialog = useCallback(() => setDialog(null), []);
-
-  const afterSave = useCallback(() => {
-    setDialog(null);
-    load();
-  }, [load]);
-
-  // Property names come from the locations so the filter also works without the properties API.
   const propertyOptions = useMemo(() => {
     const names = new Map<string, string>();
     locations.forEach((location) => names.set(location.propertyId, location.propertyName || "—"));
@@ -105,54 +379,58 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, init
   }, [locations]);
 
   const term = search.trim().toLowerCase();
-  const visible = locations.filter((location) => {
-    if (propertyFilter && location.propertyId !== propertyFilter) return false;
-    if (typeFilter && location.locationType !== typeFilter) return false;
-    if (!term) return true;
-    const haystack = [
-      location.locationCode,
-      location.locationName,
-      location.propertyName,
-      location.companyCode,
-      location.plantCode,
-      location.storageLocationCode,
-      location.outletName,
-      location.parentLocationName,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(term);
-  });
-
-  // Tree view: property, then its venues with their stores and outlets, then the locations without a venue.
-  const tree = (() => {
-    const visibleIds = new Set(visible.map((location) => location.id));
-    const byName = (a: SilaLocation, b: SilaLocation) => a.locationName.localeCompare(b.locationName);
-    const rows: { property: string; propertyId: string; items: { location: SilaLocation; depth: number }[] }[] = [];
-    propertyOptions.forEach(([propertyId, propertyName]) => {
-      const inProperty = visible.filter((location) => location.propertyId === propertyId);
-      if (inProperty.length === 0) return;
-      const items: { location: SilaLocation; depth: number }[] = [];
-      const childrenOf = (venueId: string) => inProperty.filter((location) => location.parentLocationId === venueId).sort(byName);
-      inProperty
-        .filter((location) => location.locationType === "VENUE")
-        .sort(byName)
-        .forEach((venue) => {
-          items.push({ location: venue, depth: 0 });
-          childrenOf(venue.id).forEach((child) => items.push({ location: child, depth: 1 }));
-        });
-      inProperty
-        .filter(
-          (location) =>
-            location.locationType !== "VENUE" && (!location.parentLocationId || !visibleIds.has(location.parentLocationId)),
-        )
-        .sort(byName)
-        .forEach((location) => items.push({ location, depth: 0 }));
-      rows.push({ property: propertyName, propertyId, items });
+  const typeName = useCallback(
+    (location: SilaLocation) => templates.find((row) => row.code === location.locationTypeCode)?.name ?? (location.locationType === "VENUE" ? "Venue" : silaLabel(location.locationType)),
+    [templates],
+  );
+  const managerName = useCallback(
+    (location: SilaLocation) => (location.managerUserId ? managers.get(location.managerUserId) : undefined) ?? location.locationManager ?? "",
+    [managers],
+  );
+  const visible = useMemo(() => {
+    const filters = {
+      companyCode: companyFilter, plantCode: plantFilter, propertyId: propertyFilter, typeCode: typeFilter, category: categoryFilter,
+      businessUnit: unitFilter, managerUserId: managerFilter, capability: capabilityFilter, term: search,
+    };
+    const filtered = locations.filter((location) => {
+      const configuration = configurations.get(location.id);
+      const enabled = configuration ? new Set(configuration.capabilities.filter((row) => row.enabled).map((row) => row.key)) : undefined;
+      return matchesLocationFilters(location, filters, enabled, managerName(location));
     });
-    return rows;
-  })();
+    return view === "hierarchy"
+      ? orderLocationsByHierarchy(filtered)
+      : [...filtered].sort((a, b) => a.locationName.localeCompare(b.locationName)).map((location) => ({ location, depth: 0 }));
+  }, [locations, propertyFilter, typeFilter, search, configurations, view, companyFilter, plantFilter, categoryFilter, unitFilter, managerFilter, capabilityFilter, managerName]);
+
+  const visibleIds = useMemo(() => new Set(visible.map((row) => row.location.id)), [visible]);
+  const tree = useMemo(() => buildOrganizationTree(plants, properties, locations), [plants, properties, locations]);
+  const companyOptions = useMemo(() => distinctValues(locations.map((row) => row.companyCode)), [locations]);
+  const plantOptions = useMemo(() => distinctValues(locations.filter((row) => !companyFilter || row.companyCode === companyFilter).map((row) => row.plantCode)), [locations, companyFilter]);
+  const categoryOptions = useMemo(() => distinctValues(locations.map((row) => row.locationCategory)), [locations]);
+  const unitOptions = useMemo(() => distinctValues(locations.map((row) => row.businessUnit)), [locations]);
+  const managerOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    locations.forEach((row) => { if (row.managerUserId) names.set(row.managerUserId, managers.get(row.managerUserId) ?? row.locationManager ?? row.managerUserId); });
+    return Array.from(names.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [locations, managers]);
+  const typeOptions = useMemo(() => {
+    const labels = new Map<string, string>();
+    locations.forEach((row) => labels.set(locationTypeKey(row), typeName(row)));
+    return Array.from(labels.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [locations, typeName]);
+
+  const filtersKey = `${propertyFilter}|${typeFilter}|${term}|${statusFilter}|${view}|${companyFilter}|${plantFilter}|${categoryFilter}|${unitFilter}|${managerFilter}|${capabilityFilter}`;
+  useEffect(() => setPage(0), [filtersKey]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.min(page, pageCount - 1);
+  const rows = visible.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  useEffect(() => setPageDraft(String(safePage + 1)), [safePage]);
+  const goToPage = (target: number) => setPage(Math.min(Math.max(0, target), pageCount - 1));
+
+  const hasFilters = !!(propertyFilter || typeFilter || search || statusFilter !== "ACTIVE" || companyFilter || plantFilter || categoryFilter || unitFilter || managerFilter || capabilityFilter);
+
+  const open = useCallback((location: SilaLocation | null, tab: LocationTabId = "general", propertyId?: string) => setEditing({ location, tab, propertyId }), []);
 
   const handleDeactivate = async (location: SilaLocation) => {
     setDeactivating(true);
@@ -160,7 +438,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, init
       await deactivateLocation(location.id);
       toastService.success(`${location.locationName} deactivated.`);
       setDialog(null);
-      load();
+      load(true);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Could not deactivate the location.");
     } finally {
@@ -168,265 +446,284 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, init
     }
   };
 
-  const openLocation = (location: SilaLocation) => {
-    if (canManage && location.status !== "INACTIVE") setDialog({ kind: "form", location });
+  const changeView = (next: LocationView) => {
+    setView(next);
+    store(VIEW_KEY, next);
   };
 
-  const renderRow = (location: SilaLocation, depth = 0) => (
-    <tr key={location.id}>
-      <td className={depth > 0 ? "sinv-tree-child" : undefined}>
-        <span className="sila-cell-strong">{location.locationName}</span>
-        <span className="sinv-sub">
-          {canManage && location.status !== "INACTIVE" ? (
-            <SilaDocLink label={location.locationCode} verb="Edit location" onOpen={() => openLocation(location)} />
-          ) : (
-            location.locationCode
-          )}
-          {location.plantCode ? ` · Plant ${location.plantCode}` : ""}
-          {location.locationType === "OUTLET" && location.outletName ? ` · ${location.outletName}` : ""}
-          {location.locationType === "STORE" && location.storeCategory ? ` · ${silaLabel(location.storeCategory)}` : ""}
-        </span>
-        {location.description && <span className="sinv-sub">{location.description}</span>}
-      </td>
-      <td>
-        <span className={`sila-badge ${typeBadge(location.locationType)}`}>
-          {silaLabel(location.locationType)}
-        </span>
-      </td>
-      <td>
-        {location.propertyName || "—"}
-        {location.companyCode && <span className="sinv-sub">{location.companyCode}</span>}
-        {location.plantCode && <span className="sinv-sub">Plant {location.plantCode}</span>}
-      </td>
-      <td>{location.parentLocationName || "—"}</td>
-      <td>{location.storageLocationCode || "—"}</td>
-      <td>{location.glAccount || "—"}</td>
-      <td>{location.costCenter || "—"}</td>
-      <td>{location.profitCenter || "—"}</td>
-      <td>{location.transferEnabled ? "Yes" : "No"}</td>
-      <td>{location.salesEnabled ? "Yes" : "No"}</td>
-      <td>{location.inventoryEnabled === false ? "No" : "Yes"}</td>
-      <td>{location.consumptionEnabled === false ? "No" : "Yes"}</td>
-      <td className="sinv-num">{location.userCount ?? 0}</td>
-      <td>
-        <span className={`sila-badge ${location.status === "INACTIVE" ? "sila-badge--neutral" : "sila-badge--success"}`}>
-          {location.status === "INACTIVE" ? "Inactive" : "Active"}
-        </span>
-      </td>
-      {canManage && location.status === "INACTIVE" && <td />}
-      {canManage && location.status !== "INACTIVE" && (
-        <td className="sila-cell-actions">
-          <div className="sinv-inline">
-            <button
-              type="button"
-              className="sila-btn sila-btn--secondary sila-btn--sm"
-              aria-label={`Assign users to ${location.locationName}`}
-              onClick={() => setDialog({ kind: "users", location })}
-            >
-              Users
-            </button>
-            {location.locationType !== "VENUE" && (
-              <button
-                type="button"
-                className="sila-btn sila-btn--secondary sila-btn--sm"
-                aria-label={`Stocking levels of ${location.locationName}`}
-                onClick={() => setDialog({ kind: "stocking", location })}
-              >
-                Stocking levels
-              </button>
-            )}
-            <button
-              type="button"
-              className="sila-btn sila-btn--ghost sila-btn--sm"
-              aria-label={`Deactivate ${location.locationName}`}
-              onClick={() => setDialog({ kind: "deactivate", location })}
-            >
-              Deactivate
-            </button>
-          </div>
-        </td>
-      )}
-    </tr>
-  );
+  const changePageSize = (next: number) => {
+    setPageSize(next);
+    store(SIZE_KEY, next);
+    setPage(0);
+  };
 
-  if (loading) return <Loader size={24} message="Loading locations..." />;
-  if (error) {
+  if (editingProperty) {
+    const currentProperty = editingProperty.property ? properties.find((row) => row.id === editingProperty.property?.id) ?? editingProperty.property : null;
     return (
-      <EmptyState
-        variant="error"
-        title="Couldn't load the locations"
-        description={error}
-        action={<button type="button" className="sila-btn sila-btn--secondary" onClick={load}>Try again</button>}
+      <SilaPropertyDetail
+        key={editingProperty.property?.id ?? "new-property"}
+        property={currentProperty}
+        properties={properties}
+        locations={locations}
+        canManage={canManage}
+        initialTab={editingProperty.tab}
+        onBack={() => setEditingProperty(null)}
+        onChanged={() => load(true)}
+        onCreateSublocation={(property) => { setEditingProperty(null); open(null, "general", property.id); }}
+        onOpenLocation={(location) => { setEditingProperty(null); open(location); }}
       />
     );
   }
 
-  return (
-    <div className="sila-me sinv-page">
-      <PageHeader
-        className="pud-page-header"
-        title="Location Master"
-        description="Venues, stores and outlets hang under a property. Stores and outlets may sit in a venue of the same property."
+  if (editing) {
+    // The saved location is looked up again after a save so the page shows what the server holds.
+    const current = editing.location ? locations.find((row) => row.id === editing.location?.id) ?? editing.location : null;
+    return (
+      <SilaLocationDetail
+        key={editing.location?.id ?? "new"}
+        location={current}
+        configuration={current ? configurations.get(current.id) ?? null : null}
+        properties={properties}
+        outlets={outlets}
+        locations={locations}
+        canManage={canManage && current?.status !== "INACTIVE"}
+        initialTab={editing.tab}
+        defaultPropertyId={editing.propertyId}
+        onBack={() => setEditing(null)}
+        onSaved={() => {
+          if (!editing.location) setEditing(null);
+          load(true);
+        }}
       />
+    );
+  }
 
-      <section className="sila-card">
-        <div className="sila-card-header">
-          <h2 className="sila-card-title">Locations</h2>
+  const listProps: ListProps = { typeName, managerName, rows, configurations, canManage, onOpen: open, onDeactivate: (location) => setDialog({ kind: "deactivate", location }) };
+
+  return (
+    <div className="sila-me sinv-page lic-page lic-mm lic-lm" data-testid="location-master">
+      <header className="lic-header">
+        <div className="lic-brand">
+          <span className="lic-logo" aria-hidden>S</span>
+          <div>
+            <p className="lic-eyebrow">Inventory</p>
+            <h1>Location Master</h1>
+          </div>
+        </div>
+        <div className="lic-header__right lic-lm-header-actions">
           {canManage && (
-            <div className="sinv-inline">
-              <button
-                type="button"
-                className="sila-btn sila-btn--ghost sila-btn--sm"
-                disabled={downloading !== null}
-                onClick={() => download("template")}
-              >
-                {downloading === "template" ? "Downloading..." : "Template"}
+            <>
+              <button type="button" className="lic-btn lic-btn--ghost" disabled={downloading !== null} onClick={() => download("template")}>
+                <FileDown size={15} aria-hidden /> {downloading === "template" ? "Downloading..." : "Template"}
               </button>
-              <button
-                type="button"
-                className="sila-btn sila-btn--ghost sila-btn--sm"
-                disabled={downloading !== null}
-                onClick={() => download("export")}
-              >
-                {downloading === "export" ? "Exporting..." : "Export"}
+              <button type="button" className="lic-btn lic-btn--ghost" disabled={downloading !== null} onClick={() => download("export")}>
+                <Download size={15} aria-hidden /> {downloading === "export" ? "Exporting..." : "Export"}
               </button>
-              <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" onClick={() => setDialog({ kind: "import" })}>
-                Import
+              <button type="button" className="lic-btn lic-btn--ghost" onClick={() => setDialog({ kind: "import" })}>
+                <UploadCloud size={15} aria-hidden /> Import
               </button>
-              <button
-                type="button"
-                className="sila-btn sila-btn--primary sila-btn--sm"
-                onClick={() => setDialog({ kind: "form", location: null })}
-              >
-                New location
+              <button type="button" className="lic-btn lic-btn--ghost" onClick={() => setEditingProperty({ property: null, tab: "general" })}>
+                <Building2 size={15} aria-hidden /> New property
               </button>
-            </div>
+              <button type="button" className="lic-btn lic-btn--primary" onClick={() => open(null)}>
+                <Plus size={15} aria-hidden /> New location
+              </button>
+            </>
           )}
         </div>
-        <div className="sinv-filters">
-          <div className="sila-field sinv-grow">
-            <label className="sila-label" htmlFor="sinv-loc-search">Search</label>
-            <input
-              id="sinv-loc-search"
-              className="sila-input"
-              type="search"
-              placeholder="Location code or name"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </div>
-          <SilaSearchableSelect
-            label="Property"
-            placeholder="All properties"
-            value={propertyFilter}
-            options={propertyOptions.map(([id, name]) => ({ value: id, label: name }))}
-            onChange={setPropertyFilter}
+      </header>
+
+      <section className="lic-omni lic-card lic-dash__control" aria-label="Search and filters">
+        <div className="lic-omni__bar">
+          <Search size={18} aria-hidden />
+          <input
+            id="sinv-loc-search"
+            type="search"
+            placeholder="Search code, name, storage location, property or parent"
+            aria-label="Search locations"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
           />
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="sinv-loc-type">Type</label>
-            <select
-              id="sinv-loc-type"
-              className="sila-select"
-              value={typeFilter}
-              onChange={(event) => setTypeFilter(event.target.value)}
-            >
-              <option value="">All types</option>
-              {SILA_LOCATION_TYPES.map((type) => (
-                <option key={type} value={type}>{silaLabel(type)}</option>
-              ))}
-            </select>
+        </div>
+        <div className="lic-lens" role="group" aria-label="Location status">
+          {([["ACTIVE", "Active"], ["INACTIVE", "Inactive"], ["ALL", "All"]] as const).map(([value, label]) => (
+            <button key={value} type="button" className={statusFilter === value ? "is-on" : ""} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="lic-lens lic-mm-views" role="group" aria-label="View">
+          {VIEWS.map((option) => (
+            <button key={option.id} type="button" className={view === option.id ? "is-on" : ""} aria-pressed={view === option.id} title={`${option.label} view`} onClick={() => changeView(option.id)}>
+              {option.icon}
+              <span>{option.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="lic-mm-filterline">
+          <div className="lic-mm-facets lic-mm-facets--locations">
+            <label className="lic-mm-select" htmlFor="sinv-loc-company">
+              <span>Company code</span>
+              <select id="sinv-loc-company" value={companyFilter} onChange={(event) => { setCompanyFilter(event.target.value); setPlantFilter(""); }}>
+                <option value="">All</option>
+                {companyOptions.map((code) => <option key={code} value={code}>{code}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-plant">
+              <span>Plant</span>
+              <select id="sinv-loc-plant" value={plantFilter} onChange={(event) => setPlantFilter(event.target.value)}>
+                <option value="">All</option>
+                {plantOptions.map((code) => <option key={code} value={code}>{code}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-property">
+              <span>Property</span>
+              <select id="sinv-loc-property" value={propertyFilter} onChange={(event) => setPropertyFilter(event.target.value)}>
+                <option value="">All</option>
+                {propertyOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-type">
+              <span>Location type</span>
+              <select id="sinv-loc-type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+                <option value="">All</option>
+                {typeOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-category">
+              <span>Category</span>
+              <select id="sinv-loc-category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+                <option value="">All</option>
+                {categoryOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-unit">
+              <span>Business unit</span>
+              <select id="sinv-loc-unit" value={unitFilter} onChange={(event) => setUnitFilter(event.target.value)}>
+                <option value="">All</option>
+                {unitOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-manager">
+              <span>Location manager</span>
+              <select id="sinv-loc-manager" value={managerFilter} onChange={(event) => setManagerFilter(event.target.value)}>
+                <option value="">All</option>
+                {managerOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+            <label className="lic-mm-select" htmlFor="sinv-loc-capability">
+              <span>Capability</span>
+              <select id="sinv-loc-capability" value={capabilityFilter} onChange={(event) => setCapabilityFilter(event.target.value)}>
+                <option value="">All</option>
+                {SHOWN_CAPABILITIES.map((key) => <option key={key} value={key}>{CAPABILITY_LABELS[key]?.label ?? key}</option>)}
+              </select>
+            </label>
           </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="sinv-loc-status">Status</label>
-            <select
-              id="sinv-loc-status"
-              className="sila-select"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as "ACTIVE" | "INACTIVE" | "ALL")}
-            >
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-              <option value="ALL">All</option>
-            </select>
-          </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="sinv-loc-view">View</label>
-            <select
-              id="sinv-loc-view"
-              className="sila-select"
-              value={view}
-              onChange={(event) => setView(event.target.value === "TREE" ? "TREE" : "TABLE")}
-            >
-              <option value="TABLE">Table</option>
-              <option value="TREE">Tree</option>
-            </select>
+          <div className="lic-mm-filteractions">
+            {hasFilters && (
+              <button
+                type="button"
+                className="lic-chip lic-chip--reset"
+                onClick={() => {
+                  setPropertyFilter("");
+                  setCompanyFilter("");
+                  setPlantFilter("");
+                  setCategoryFilter("");
+                  setUnitFilter("");
+                  setManagerFilter("");
+                  setCapabilityFilter("");
+                  setTypeFilter("");
+                  setSearch("");
+                  setStatusFilter("ACTIVE");
+                }}
+              >
+                <X size={13} /> Reset
+              </button>
+            )}
           </div>
         </div>
-        {visible.length === 0 ? (
+      </section>
+
+      <section className="lic-mm__list">
+        {loading ? (
+          <Loader size={24} message="Loading locations..." />
+        ) : error ? (
+          <EmptyState variant="error" title="Couldn't load the locations" description={error} action={<button type="button" className="lic-btn lic-btn--ghost" onClick={() => load()}>Try again</button>} />
+        ) : view === "org" ? (
+          <SilaOrganizationTree
+            tree={tree}
+            canManage={canManage}
+            visibleIds={visibleIds}
+            typeName={typeName}
+            onOpenProperty={(property) => setEditingProperty({ property, tab: "general" })}
+            onOpenLocation={(location) => open(location)}
+            onAddSublocation={(property) => open(null, "general", property.id)}
+          />
+        ) : visible.length === 0 ? (
           <EmptyState
             title={locations.length === 0 ? "No locations yet" : "No locations match the filters"}
             description={locations.length === 0 ? "Create a property first, then add venues, stores and outlets." : undefined}
           />
+        ) : view === "cards" ? (
+          <CardsView {...listProps} />
         ) : (
-          <div className="sila-table-wrap">
-            <table className="sila-table">
-              <thead>
-                <tr>
-                  <th scope="col">Location</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Property</th>
-                  <th scope="col">Venue</th>
-                  <th scope="col">SAP storage location</th>
-                  <th scope="col">GL account</th>
-                  <th scope="col">Cost centre</th>
-                  <th scope="col">Profit centre</th>
-                  <th scope="col">Transfers</th>
-                  <th scope="col">Sales</th>
-                  <th scope="col">Inventory</th>
-                  <th scope="col">Consumption</th>
-                  <th scope="col" className="sinv-num">Users</th>
-                  <th scope="col">Status</th>
-                  {canManage && <th scope="col"><span className="sila-visually-hidden">Actions</span></th>}
-                </tr>
-              </thead>
-              <tbody>
-                {view === "TREE"
-                  ? tree.map((group) => (
-                      <React.Fragment key={group.propertyId}>
-                        <tr className="sinv-tree-group">
-                          <th scope="colgroup" colSpan={canManage ? 15 : 14}>{group.property}</th>
-                        </tr>
-                        {group.items.map((item) => renderRow(item.location, item.depth))}
-                      </React.Fragment>
-                    ))
-                  : visible.map((location) => renderRow(location))}
-              </tbody>
-            </table>
+          <TableView {...listProps} />
+        )}
+
+        {!error && !loading && visible.length > 0 && view !== "org" && (
+          <div className="lic-pager lic-mm-pager" data-testid="location-pager">
+            <span>
+              {(safePage * pageSize + 1).toLocaleString()}–{(safePage * pageSize + rows.length).toLocaleString()} of <strong>{visible.length.toLocaleString()}</strong> locations
+            </span>
+            <div className="lic-mm-pager__controls">
+              <label className="lic-mm-select lic-mm-select--inline" htmlFor="sinv-loc-page-size">
+                <span>Rows</span>
+                <select id="sinv-loc-page-size" value={pageSize} onChange={(event) => changePageSize(Number(event.target.value))}>
+                  {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              <button type="button" className="lic-icon-btn" aria-label="First page" title="First page" disabled={safePage === 0} onClick={() => goToPage(0)}>
+                <ChevronsLeft size={15} aria-hidden />
+              </button>
+              <button type="button" className="lic-icon-btn" aria-label="Previous page" title="Previous page" disabled={safePage === 0} onClick={() => goToPage(safePage - 1)}>
+                <ChevronLeft size={15} aria-hidden />
+              </button>
+              <form
+                className="lic-mm-pager__jump"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const target = Number(pageDraft);
+                  if (Number.isFinite(target)) goToPage(Math.floor(target) - 1);
+                }}
+              >
+                <input aria-label="Page number" inputMode="numeric" value={pageDraft} onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))} />
+                <span>of {pageCount.toLocaleString()}</span>
+              </form>
+              <button type="button" className="lic-icon-btn" aria-label="Next page" title="Next page" disabled={safePage + 1 >= pageCount} onClick={() => goToPage(safePage + 1)}>
+                <ChevronRight size={15} aria-hidden />
+              </button>
+              <button type="button" className="lic-icon-btn" aria-label="Last page" title="Last page" disabled={safePage + 1 >= pageCount} onClick={() => goToPage(pageCount - 1)}>
+                <ChevronsRight size={15} aria-hidden />
+              </button>
+            </div>
           </div>
         )}
       </section>
 
-      {dialog?.kind === "form" && (
-        <SilaLocationForm
-          location={dialog.location}
-          properties={properties}
-          outlets={outlets}
-          locations={locations}
-          onClose={closeDialog}
-          onSaved={afterSave}
+      {dialog?.kind === "import" && (
+        <SilaLocationImportDialog
+          onClose={() => setDialog(null)}
+          onImported={() => {
+            setDialog(null);
+            load(true);
+          }}
         />
-      )}
-      {dialog?.kind === "import" && <SilaLocationImportDialog onClose={closeDialog} onImported={afterSave} />}
-      {dialog?.kind === "users" && (
-        <SilaLocationUsersDialog location={dialog.location} onClose={closeDialog} onSaved={afterSave} />
-      )}
-      {dialog?.kind === "stocking" && (
-        <SilaLocationStockingDialog location={dialog.location} onClose={closeDialog} />
       )}
       {dialog?.kind === "deactivate" && (
         <Modal
           isOpen
-          onClose={closeDialog}
+          onClose={() => setDialog(null)}
           variant="warning"
           size="sm"
           headerProps={{ heading: "Deactivate location" }}
@@ -435,7 +732,7 @@ const SilaLocationMaster: React.FC<SilaLocationMasterProps> = ({ canManage, init
             contentDescription: "Only a location without stock can be deactivated.",
           }}
           footerProps={{
-            secondaryButton: { text: "Cancel", variant: "secondary", onClick: closeDialog, disabled: deactivating },
+            secondaryButton: { text: "Cancel", variant: "secondary", onClick: () => setDialog(null), disabled: deactivating },
             primaryButton: { text: "Deactivate", onClick: () => handleDeactivate(dialog.location), loading: deactivating },
           }}
         />
