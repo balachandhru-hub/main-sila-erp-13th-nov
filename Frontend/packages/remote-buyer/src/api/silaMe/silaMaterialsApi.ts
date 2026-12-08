@@ -158,6 +158,28 @@ export const decidePriceChange = (priceChangeId: string, approve: boolean, comme
     approve ? "Could not approve the price change." : "Could not reject the price change.",
   );
 
+export interface SilaApprover {
+  userId: string;
+  name: string;
+  email?: string | null;
+  roleName?: string | null;
+}
+
+/** MATERIAL_PRICE | RECIPE: the document types whose pending approval level can be handed to another approver. */
+export type SilaReassignReference = "MATERIAL_PRICE" | "RECIPE";
+
+export const getApprovalApprovers = async (referenceType: SilaReassignReference): Promise<SilaApprover[]> =>
+  list(await call(
+    () => axiosInstance.get<SilaApprover[]>("/api/v1/buyer/sila/approvals/approvers", { params: { referenceType } }),
+    "Could not load the approvers.",
+  ));
+
+export const reassignApproval = (referenceType: SilaReassignReference, referenceId: string, newApproverId: string): Promise<unknown> =>
+  call(
+    () => axiosInstance.post("/api/v1/buyer/sila/approvals/reassign", { referenceType, referenceId, newApproverId }),
+    "Could not reassign the approval.",
+  );
+
 export const downloadMaterialTemplate = (): Promise<void> =>
   download(`${BASE}/materials/excel/template`, {}, "material-template.xlsx", "Could not download the template.");
 
