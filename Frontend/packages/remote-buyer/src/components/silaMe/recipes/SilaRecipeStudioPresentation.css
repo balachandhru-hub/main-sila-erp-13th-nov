@@ -94,6 +94,43 @@
   box-shadow: 0 0.35rem 1rem rgba(18, 53, 91, 0.05);
 }
 
+/* Ingredient canvas first in the recipe column (after the title). */
+.rstudio-panel--recipe > .rstudio-section--canvas {
+  order: 1;
+}
+
+.rstudio-panel--recipe > :not(.rstudio-section--canvas) {
+  order: 2;
+}
+
+.rstudio-panel--recipe > div:first-child {
+  order: 0;
+}
+
+.rstudio-catalog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rstudio-panel--catalog.is-expanded {
+  position: fixed;
+  top: calc(var(--sila-topbar-height, 3.75rem) + 0.65rem);
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 950;
+  max-height: none;
+  overflow: auto;
+  box-shadow: 0 1rem 2.5rem rgba(18, 53, 91, 0.22);
+  border-radius: 1rem;
+}
+
+.rstudio-panel--catalog.is-expanded .rstudio-section--catalog-live {
+  min-height: calc(100vh - 8rem);
+}
+
 .rstudio-panel__title {
   margin: 0;
   font-size: 1rem;
@@ -145,12 +182,12 @@
 
 .rstudio-picture__frame {
   position: relative;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   width: 100%;
   overflow: hidden;
-  border-radius: 1rem;
-  border: 0.0625rem solid #d5e4f4;
-  background: linear-gradient(160deg, #f4f9ff 0%, #ffffff 55%, #f3fff8 100%);
+  border-radius: 10px;
+  border: 1px solid #c7dff4;
+  background: #f5faff;
 }
 
 .rstudio-picture__img {

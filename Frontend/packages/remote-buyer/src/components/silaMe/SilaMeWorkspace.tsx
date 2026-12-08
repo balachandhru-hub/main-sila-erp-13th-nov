@@ -43,7 +43,10 @@ import SilaOcrSettings from "./receiving/SilaOcrSettings";
 import SilaApprovalFlows from "./setup/SilaApprovalFlows";
 import SilaPriceApprovals from "./materials/SilaPriceApprovals";
 import SilaMenuEngineeringApp from "./menuEngineering/SilaMenuEngineeringApp";
+import "./recipes/SilaRecipeStudioProto.css";
+import "./recipes/SilaStudioProtoTheme.css";
 import "./SilaMeWorkspace.css";
+import "./SilaProtoSkin.css";
 
 interface SilaMeWorkspaceProps {
   navKey: SilaMeNavKey;
@@ -132,14 +135,20 @@ const SilaMeWorkspace: React.FC<SilaMeWorkspaceProps> = ({ navKey, role, permiss
         return (
           <SilaRecipes
             canManage={can.manageRecipe}
+            canApprove={can.approveRecipe}
             canRequestPrice={can.manageMasterData}
+            permissions={can}
+            onNavigate={onNavigate}
           />
         );
       case "silaRecipes":
         return (
           <SilaRecipes
             canManage={can.manageRecipe}
+            canApprove={can.approveRecipe}
             canRequestPrice={can.manageMasterData}
+            permissions={can}
+            onNavigate={onNavigate}
           />
         );
       case "silaRecipeApprovals":

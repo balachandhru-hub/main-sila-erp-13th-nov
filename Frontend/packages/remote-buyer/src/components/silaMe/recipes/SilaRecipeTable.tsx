@@ -21,8 +21,8 @@ const Incomplete: React.FC = () => <span className="sila-me-flag">Incomplete</sp
  * recipe cost, cost per serving, cost % and margin (or INCOMPLETE / NO MENU PRICE), status and readiness.
  */
 const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLabel = "Open", showEvent = false, onEdit, onDelete }) => (
-  <div className="sila-table-wrap">
-    <table className="sila-table">
+  <div className="sila-studio-table-wrap">
+    <table className="sila-studio-table">
       <thead>
         <tr>
           <th scope="col">POS code</th>
@@ -137,6 +137,17 @@ const SilaRecipeTable: React.FC<SilaRecipeTableProps> = ({ rows, onOpen, openLab
                     onClick={() => onDelete(row)}
                   >
                     Delete Draft
+                  </button>
+                )}
+                {onDelete && row.status === "INACTIVE" && (
+                  <button
+                    type="button"
+                    className="sila-btn sila-btn--danger sila-btn--sm"
+                    aria-label={`Delete permanently ${row.recipeCode}`}
+                    onClick={() => onDelete(row)}
+                    data-testid="recipe-table-delete-inactive"
+                  >
+                    Delete permanently
                   </button>
                 )}
               </div>
