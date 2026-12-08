@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, Cpu } from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { SilaCulinaryAiFeatureFlags, SilaCulinaryAiStatus } from "../../../../api/silaMe/silaCulinaryAiApi";
 import type { SilaRecipeDashboard } from "../../../../api/silaMe/silaRecipeToolsApi";
 import type { SilaMePermissions } from "../../silaMePermissions";
@@ -285,17 +285,7 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
                   ))}
                 </div>
               ) : null}
-              {route.kind !== "ai-setup" ? (
-                <button
-                  type="button"
-                  className="sila-studio-btn sila-studio-btn--secondary"
-                  onClick={() => onSelectRecipeRoute("ai-setup")}
-                  data-testid="culinary-focus-ai-setup"
-                >
-                  <Cpu size={14} strokeWidth={1.9} aria-hidden="true" />
-                  <span>AI Setup</span>
-                </button>
-              ) : null}
+              {null}
             </div>
           </header>
         ) : null}

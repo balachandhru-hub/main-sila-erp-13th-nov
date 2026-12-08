@@ -155,19 +155,6 @@ const SERVICE_STYLES = [
   "MIXED_SERVICE",
 ];
 
-const WIZARD_STEPS = [
-  "1. Event Details",
-  "2. Property & Kitchen",
-  "3. Sessions & Timing",
-  "4. Guest Planning",
-  "5. Service Style",
-  "6. Menu Selection",
-  "7. Dietary & Allergens",
-  "8. Budget & Costing",
-  "9. Readiness Check",
-  "10. Submit Approval",
-];
-
 const REPORT_CODES = [
   { code: "EVENT_SUMMARY", label: "Event Summary" },
   { code: "MENU_COSTING", label: "Menu Costing" },
@@ -1251,19 +1238,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 {overviewSub === "details" && (
                 <section className="cs2-card">
                   <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Event Overview · Guided Setup (Step {form.wizardStepCompleted} / 10)</h3>
-                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-                      {WIZARD_STEPS.map((label, idx) => (
-                        <button
-                          key={label}
-                          type="button"
-                          className={`sila-btn sila-btn--sm ${form.wizardStepCompleted === idx + 1 ? "sila-btn--primary" : "sila-btn--secondary"}`}
-                          onClick={() => handleSaveEvent(idx + 1)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <h3 className="cs2-card__title">Event Overview</h3>
+                    <span className="cs2-badge cs2-badge--indigo">Review &amp; adjust prepared plan</span>
                   </div>
                   <div className="cs2-form-grid">
                     <div className="sila-field">
@@ -1271,16 +1247,31 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       <input className="sila-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                     </div>
                     <div className="sila-field">
+                      <label className="sila-label">Event Type</label>
+                      <select className="sila-select" value={form.eventType} onChange={(e) => setForm({ ...form, eventType: e.target.value })}>
+                        {EVENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                    </div>
+                    <div className="sila-field">
                       <label className="sila-label">Venue</label>
                       <input className="sila-input" value={form.venueName ?? ""} onChange={(e) => setForm({ ...form, venueName: e.target.value })} />
                     </div>
                     <div className="sila-field">
-                      <label className="sila-label">Plant Code</label>
-                      <input className="sila-input" value={form.plantCode ?? ""} onChange={(e) => setForm({ ...form, plantCode: e.target.value })} placeholder="e.g. 1060" />
-                    </div>
-                    <div className="sila-field">
                       <label className="sila-label">Responsible Chef</label>
                       <input className="sila-input" value={form.responsibleChef ?? ""} onChange={(e) => setForm({ ...form, responsibleChef: e.target.value })} />
+                    </div>
+                    <div className="sila-field">
+                      <label className="sila-label">Expected Guests</label>
+                      <input
+                        type="number"
+                        className="sila-input"
+                        value={form.expectedGuests || ""}
+                        onChange={(e) => {
+                          const value = Number(e.target.value) || 0;
+                          setForm({ ...form, expectedGuests: value, guaranteedGuests: value, adultsCount: value });
+                          void handleGuestRecalc(value);
+                        }}
+                      />
                     </div>
                     <div className="sila-field">
                       <label className="sila-label">Target Food Cost %</label>
@@ -1290,7 +1281,28 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       <label className="sila-label">Combined Menu Budget ({form.currency})</label>
                       <input type="number" className="sila-input" value={form.combinedMenuBudget ?? ""} onChange={(e) => setForm({ ...form, combinedMenuBudget: e.target.value ? Number(e.target.value) : undefined })} />
                     </div>
+                    <div className="sila-field">
+                      <label className="sila-label">Service Style</label>
+                      <select className="sila-select" value={form.serviceStyle} onChange={(e) => setForm({ ...form, serviceStyle: e.target.value })}>
+                        {SERVICE_STYLES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+                      </select>
+                    </div>
                   </div>
+                  {(readiness?.checks ?? []).filter((c) => c.status !== "PASSED").slice(0, 5).length > 0 ? (
+                    <div style={{ marginTop: 12 }}>
+                      <strong>Exceptions to review</strong>
+                      {(readiness?.checks ?? []).filter((c) => c.status !== "PASSED").slice(0, 5).map((chk) => (
+                        <div key={chk.checkCode} style={{ padding: "6px 0", borderBottom: "1px solid #eef4fb", fontSize: 13 }}>
+                          <strong>{chk.label}:</strong> {chk.detail}
+                          {chk.recommendedAction ? ` — ${chk.recommendedAction}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ marginTop: 12, fontSize: 13, color: "#0f766e" }}>
+                      Plan prepared. Use Menu Studio, Portion Planning, and Readiness to fine-tune before approval.
+                    </div>
+                  )}
                   <div style={{ marginTop: 12, display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
                     <div style={{ display: "flex", gap: 6 }}>
                       <input className="sila-input" placeholder="Save as template name..." value={templateName} onChange={(e) => setTemplateName(e.target.value)} />

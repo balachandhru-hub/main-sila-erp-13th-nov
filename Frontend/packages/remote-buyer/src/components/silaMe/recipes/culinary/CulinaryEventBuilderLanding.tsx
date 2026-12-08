@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, Wand2 } from "lucide-react";
+import { Wand2 } from "lucide-react";
 import {
   inferCulinaryEventBriefFromPrompt,
   pickDefaultKitchen,
@@ -152,11 +152,10 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
   return (
     <div className="aeb-landing" data-testid="culinary-event-builder-landing">
       <div className="aeb-landing__toolbar">
-        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onBack}>
-          <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
-          <span>Back</span>
-        </button>
         <h3 className="aeb-landing__heading">Plan with Culinary Intelligence</h3>
+        <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={onBack}>
+          Event Studio home
+        </button>
       </div>
 
       <div className="aeb-landing__composer">
