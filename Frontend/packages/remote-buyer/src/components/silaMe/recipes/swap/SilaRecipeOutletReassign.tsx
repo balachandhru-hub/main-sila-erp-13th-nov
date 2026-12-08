@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Store, X } from "lucide-react";
 import { Loader, toastService } from "@vosox/shared-ui";
 import { getLocations, type SilaLocation } from "../../../../api/silaMe/silaInventoryApi";
+import { getProperties, type Property } from "../../../../api/propertyApi";
 import {
   getRecipe,
   updateRecipe,
@@ -46,18 +47,25 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
 }) => {
   const [detail, setDetail] = useState<SilaRecipeDetail | null>(null);
   const [locations, setLocations] = useState<SilaLocation[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
   const [drafts, setDrafts] = useState<OutletDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outletSearch, setOutletSearch] = useState("");
+  const [propertyFilter, setPropertyFilter] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [recipe, locs] = await Promise.all([getRecipe(recipeId), getLocations("ACTIVE")]);
+      const [recipe, locs, props] = await Promise.all([
+        getRecipe(recipeId),
+        getLocations("ACTIVE"),
+        getProperties().catch(() => [] as Property[]),
+      ]);
       setDetail(recipe);
+      setProperties(props);
       const assignable = locs.filter(isAssignableLocation);
       setLocations(assignable.length ? assignable : locs);
       const current = (recipe.outletPrices || []).map((row) => ({
@@ -82,16 +90,41 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
 
   const selectedIds = useMemo(() => new Set(drafts.map((row) => row.id)), [drafts]);
 
+  const propertyOptions = useMemo(() => {
+    const nameById = new Map(properties.map((property) => [property.id, property.propertyName]));
+    const byId = new Map<string, string>();
+    for (const loc of locations) {
+      if (!loc.propertyId || byId.has(loc.propertyId)) continue;
+      const label =
+        nameById.get(loc.propertyId) ||
+        loc.propertyName ||
+        (loc.plantCode ? `Plant ${loc.plantCode}` : null) ||
+        (loc.companyCode ? `CoCd ${loc.companyCode}` : null);
+      if (!label) continue;
+      byId.set(loc.propertyId, label);
+    }
+    return [...byId.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [locations, properties]);
+
+  const filteredLocations = useMemo(
+    () =>
+      locations.filter(
+        (loc) => !selectedIds.has(loc.id) && (!propertyFilter || loc.propertyId === propertyFilter),
+      ),
+    [locations, selectedIds, propertyFilter],
+  );
+
   const searchHits = useMemo(() => {
     const q = outletSearch.trim().toUpperCase();
     if (q.length < 1) return [];
-    return locations
-      .filter((loc) => !selectedIds.has(loc.id))
+    return filteredLocations
       .filter((loc) =>
         `${loc.locationCode} ${loc.locationName} ${loc.propertyName ?? ""}`.toUpperCase().includes(q),
       )
       .slice(0, 10);
-  }, [locations, selectedIds, outletSearch]);
+  }, [filteredLocations, outletSearch]);
 
   const addOutlet = (loc: SilaLocation) => {
     if (selectedIds.has(loc.id)) return;
@@ -187,11 +220,35 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
                 <h3>Add outlet</h3>
                 <div className="sis-search">
                   <label className="sis-line">
+                    <span className="sis-meta">Property</span>
+                    <select
+                      className="sila-input"
+                      value={propertyFilter}
+                      data-testid="recipe-outlet-reassign-property"
+                      disabled={!canManage || busy || !propertyOptions.length}
+                      onChange={(event) => {
+                        setPropertyFilter(event.target.value);
+                        setOutletSearch("");
+                      }}
+                    >
+                      <option value="">All properties</option>
+                      {propertyOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="sis-line">
                     <span className="sis-meta">Kitchen / outlet</span>
                     <input
                       className="sila-input"
                       value={outletSearch}
-                      placeholder="Search outlet code or name…"
+                      placeholder={
+                        propertyFilter
+                          ? "Search outlet in selected property…"
+                          : "Search outlet code or name…"
+                      }
                       data-testid="recipe-outlet-reassign-search"
                       disabled={!canManage || busy}
                       onChange={(event) => setOutletSearch(event.target.value)}
@@ -223,7 +280,11 @@ const SilaRecipeOutletReassign: React.FC<SilaRecipeOutletReassignProps> = ({
                       )}
                     </div>
                   ) : (
-                    <p className="sis-meta">Type to search kitchens / outlets, then pick one to assign.</p>
+                    <p className="sis-meta">
+                      {propertyFilter
+                        ? "Filter is on — type to search kitchens / outlets in this property."
+                        : "Pick a property (optional), then search kitchens / outlets."}
+                    </p>
                   )}
                 </div>
               </div>

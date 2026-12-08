@@ -19,6 +19,7 @@ import type {
   SilaCulinaryMaterialMappingLine,
   SilaCulinaryMaterialWorkspace,
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
+import { getProperties, type Property } from "../../../../api/propertyApi";
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationCover from "./RecipeCreationCover";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
@@ -222,22 +223,43 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
     selectedLocationIds[0] ?? "",
   );
   const [outletAddSearch, setOutletAddSearch] = useState("");
+  const [outletPropertyFilter, setOutletPropertyFilter] = useState("");
+  const [properties, setProperties] = useState<Property[]>([]);
+
+  useEffect(() => {
+    getProperties()
+      .then(setProperties)
+      .catch(() => setProperties([]));
+  }, []);
 
   const selectedLocations = useMemo(
     () => locations.filter((loc) => selectedLocationIds.includes(loc.locationId)),
     [locations, selectedLocationIds],
   );
 
+  const outletPropertyOptions = useMemo(() => {
+    const nameById = new Map(properties.map((property) => [property.id, property.propertyName]));
+    const byId = new Map<string, string>();
+    for (const loc of locations) {
+      if (!loc.propertyId || byId.has(loc.propertyId)) continue;
+      byId.set(loc.propertyId, nameById.get(loc.propertyId) || loc.propertyId);
+    }
+    return [...byId.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [locations, properties]);
+
   const outletAddHits = useMemo(() => {
     const q = outletAddSearch.trim().toUpperCase();
     if (q.length < 1) return [];
     return locations
       .filter((loc) => !selectedLocationIds.includes(loc.locationId))
+      .filter((loc) => !outletPropertyFilter || loc.propertyId === outletPropertyFilter)
       .filter((loc) =>
         `${loc.locationCode} ${loc.locationName} ${loc.outletName ?? ""}`.toUpperCase().includes(q),
       )
       .slice(0, 10);
-  }, [locations, selectedLocationIds, outletAddSearch]);
+  }, [locations, selectedLocationIds, outletAddSearch, outletPropertyFilter]);
 
   useEffect(() => {
     if (!selectedLocationIds.length) return;
@@ -947,13 +969,37 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             <div className="rcs-outlet-assign">
               <div className="rcs-outlet-dropdowns">
                 <label>
+                  Property
+                  <select
+                    data-testid="recipe-creation-outlet-property"
+                    value={outletPropertyFilter}
+                    disabled={!outletPropertyOptions.length}
+                    onChange={(event) => {
+                      setOutletPropertyFilter(event.target.value);
+                      setOutletAddSearch("");
+                    }}
+                  >
+                    <option value="">All properties</option>
+                    {outletPropertyOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
                   Add kitchen / outlet
                   <input
                     data-testid="recipe-creation-outlet-add"
                     value={outletAddSearch}
                     disabled={!locations.length}
                     placeholder={
-                      locations.length ? "Search outlet code or name…" : "No kitchens in Location Master"
+                      !locations.length
+                        ? "No kitchens in Location Master"
+                        : outletPropertyFilter
+                          ? "Search outlet in selected property…"
+                          : "Search outlet code or name…"
                     }
                     onChange={(event) => setOutletAddSearch(event.target.value)}
                     autoComplete="off"

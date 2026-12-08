@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -18,10 +18,23 @@ import {
   getEventDashboard,
   type SilaCulinaryEventDashboard,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
+import { getMyLocations, type SilaLocation } from "../../../../api/silaMe/silaInventoryApi";
+import { getProperties, type Property } from "../../../../api/propertyApi";
+import SilaSearchableSelect from "../../SilaSearchableSelect";
 import type { CulinaryWorkspaceKind, SilaRecipeCatalogQuery } from "../silaRecipeRoutes";
 import "./CulinarySuite.css";
 import "../SilaRecipeStudioProto.css";
 import "../SilaStudioProtoTheme.css";
+
+const locationTypeOf = (location: SilaLocation): string => (location.locationType || "").toUpperCase();
+const isOutletLocation = (location: SilaLocation): boolean => {
+  const type = locationTypeOf(location);
+  return type.includes("OUTLET") || Boolean(location.outletId && location.outletName);
+};
+const isKitchenLocation = (location: SilaLocation): boolean => {
+  const type = locationTypeOf(location);
+  return type.includes("KITCHEN") || type.includes("BAR") || type.includes("PREP");
+};
 
 interface CulinaryOverviewWorkspaceProps {
   dashboard: SilaRecipeDashboard | null;
@@ -135,10 +148,12 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
     else onOpenWorkspace("list");
   };
   const [demoMode, setDemoMode] = useState(false);
-  const [propertyFilter, setPropertyFilter] = useState("ALL");
-  const [outletFilter, setOutletFilter] = useState("ALL");
-  const [kitchenFilter, setKitchenFilter] = useState("ALL");
+  const [propertyFilter, setPropertyFilter] = useState("");
+  const [outletFilter, setOutletFilter] = useState("");
+  const [kitchenFilter, setKitchenFilter] = useState("");
   const [eventTypeFilter, setEventTypeFilter] = useState("ALL");
+  const [locations, setLocations] = useState<SilaLocation[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
   const [lifecycleDash, setLifecycleDash] = useState<SilaCulinaryLifecycleDashboard | null>(null);
   const [mrqDash, setMrqDash] = useState<SilaCulinaryMaterialRequestDashboard | null>(null);
   const [eventDash, setEventDash] = useState<SilaCulinaryEventDashboard | null>(null);
@@ -149,6 +164,102 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
     getMaterialRequestDashboard().then(setMrqDash).catch(() => {});
     getEventDashboard().then(setEventDash).catch(() => {});
   }, [demoMode]);
+
+  useEffect(() => {
+    getMyLocations()
+      .then(setLocations)
+      .catch(() => setLocations([]));
+    getProperties()
+      .then(setProperties)
+      .catch(() => setProperties([]));
+  }, []);
+
+  const propertyOptions = useMemo(() => {
+    const nameById = new Map(properties.map((property) => [property.id, property.propertyName]));
+    const byId = new Map<string, string>();
+    for (const location of locations) {
+      if (!location.propertyId || byId.has(location.propertyId)) continue;
+      const label =
+        nameById.get(location.propertyId) ||
+        location.propertyName ||
+        (location.plantCode ? `Plant ${location.plantCode}` : null) ||
+        (location.companyCode ? `CoCd ${location.companyCode}` : null);
+      if (!label) continue;
+      byId.set(location.propertyId, label);
+    }
+    // Include authorized properties even when the user has no stock locations yet.
+    for (const property of properties) {
+      if (!property.propertyName?.trim()) continue;
+      if (!byId.has(property.id)) byId.set(property.id, property.propertyName);
+    }
+    return [
+      { value: "", label: "All authorized properties" },
+      ...[...byId.entries()]
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ];
+  }, [locations, properties]);
+
+  const outletOptions = useMemo(() => {
+    const scoped = locations.filter(
+      (location) =>
+        isOutletLocation(location) &&
+        (!propertyFilter || location.propertyId === propertyFilter),
+    );
+    const byKey = new Map<string, string>();
+    for (const location of scoped) {
+      const key = location.outletId || location.id;
+      if (byKey.has(key)) continue;
+      byKey.set(
+        key,
+        location.outletName || `${location.locationName} (${location.locationCode})`,
+      );
+    }
+    return [
+      { value: "", label: propertyFilter ? "All outlets in property" : "All outlets" },
+      ...[...byKey.entries()]
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ];
+  }, [locations, propertyFilter]);
+
+  const kitchenOptions = useMemo(() => {
+    const scoped = locations.filter((location) => {
+      if (!isKitchenLocation(location)) return false;
+      if (propertyFilter && location.propertyId !== propertyFilter) return false;
+      if (outletFilter) {
+        const matchesOutlet =
+          location.outletId === outletFilter ||
+          location.id === outletFilter ||
+          location.parentLocationId === outletFilter;
+        if (!matchesOutlet) return false;
+      }
+      return true;
+    });
+    return [
+      {
+        value: "",
+        label: outletFilter ? "All kitchens for outlet" : propertyFilter ? "All kitchens in property" : "All kitchens",
+      },
+      ...scoped
+        .map((location) => ({
+          value: location.id,
+          label: `${location.locationName} (${location.locationCode})`,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ];
+  }, [locations, propertyFilter, outletFilter]);
+
+  const changeProperty = (propertyId: string) => {
+    setPropertyFilter(propertyId);
+    setOutletFilter("");
+    setKitchenFilter("");
+  };
+
+  const changeOutlet = (outletId: string) => {
+    setOutletFilter(outletId);
+    setKitchenFilter("");
+  };
 
   const totalRecipes = demoMode ? DEMO_OVERVIEW_METRICS.totalRecipes : (dashboard?.totalRecipes ?? totalCatalogCount);
   const activeRecipes = demoMode ? DEMO_OVERVIEW_METRICS.publishedRecipes : (dashboard?.activeRecipes ?? 0);
@@ -214,30 +325,48 @@ const CulinaryOverviewWorkspace: React.FC<CulinaryOverviewWorkspaceProps> = ({
         </div>
       </section>
 
-      <section className="rsp-glass rsp-ov-filters" aria-label="Overview Filters">
-        <div className="sila-field">
-          <label className="sila-label" htmlFor="cs2-ov-prop">Property</label>
-          <select id="cs2-ov-prop" className="sila-studio-select" style={{ width: "100%" }} value={propertyFilter} onChange={(e) => setPropertyFilter(e.target.value)}>
-            <option value="ALL">All authorized properties</option>
-            <option value="FLAGSHIP">Flagship Hotel &amp; Convention</option>
-          </select>
+      <section className="rsp-glass rsp-ov-filters" aria-label="Overview Filters" data-testid="culinary-overview-filters">
+        <div className="sila-field" data-testid="cs2-ov-prop">
+          <SilaSearchableSelect
+            label="Property"
+            placeholder="All authorized properties"
+            value={propertyFilter}
+            options={propertyOptions}
+            onChange={changeProperty}
+            infoText={locations.length === 0 ? "No authorized properties yet." : undefined}
+          />
         </div>
-        <div className="sila-field">
-          <label className="sila-label" htmlFor="cs2-ov-outlet">Outlet</label>
-          <select id="cs2-ov-outlet" className="sila-studio-select" style={{ width: "100%" }} value={outletFilter} onChange={(e) => setOutletFilter(e.target.value)}>
-            <option value="ALL">All outlets</option>
-            <option value="BANQUET">Grand Ballroom &amp; Banquets</option>
-            <option value="ALL_DAY">All-Day Dining</option>
-          </select>
+        <div className="sila-field" data-testid="cs2-ov-outlet">
+          <SilaSearchableSelect
+            label="Outlet"
+            placeholder={propertyFilter ? "All outlets in property" : "All outlets"}
+            value={outletFilter}
+            options={outletOptions}
+            onChange={changeOutlet}
+            disabled={Boolean(propertyFilter) && outletOptions.length <= 1}
+            infoText={
+              propertyFilter && outletOptions.length <= 1
+                ? "This property has no outlets."
+                : undefined
+            }
+          />
         </div>
-        <div className="sila-field">
-          <label className="sila-label" htmlFor="cs2-ov-kitchen">Kitchen</label>
-          <select id="cs2-ov-kitchen" className="sila-studio-select" style={{ width: "100%" }} value={kitchenFilter} onChange={(e) => setKitchenFilter(e.target.value)}>
-            <option value="ALL">All kitchens</option>
-            <option value="BANQUET">Banquet Kitchen</option>
-            <option value="MAIN">Main Kitchen</option>
-            <option value="PASTRY">Pastry Kitchen</option>
-          </select>
+        <div className="sila-field" data-testid="cs2-ov-kitchen">
+          <SilaSearchableSelect
+            label="Kitchen"
+            placeholder={
+              outletFilter ? "All kitchens for outlet" : propertyFilter ? "All kitchens in property" : "All kitchens"
+            }
+            value={kitchenFilter}
+            options={kitchenOptions}
+            onChange={setKitchenFilter}
+            disabled={Boolean(propertyFilter || outletFilter) && kitchenOptions.length <= 1}
+            infoText={
+              (propertyFilter || outletFilter) && kitchenOptions.length <= 1
+                ? "No kitchens match this filter."
+                : undefined
+            }
+          />
         </div>
         <div className="sila-field">
           <label className="sila-label" htmlFor="cs2-ov-etype">Event Type</label>
