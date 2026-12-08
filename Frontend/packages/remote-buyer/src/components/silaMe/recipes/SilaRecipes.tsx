@@ -48,6 +48,7 @@ import RecipeLocationScopeFilters, {
   type RecipeLocationScope,
 } from "./RecipeLocationScopeFilters";
 import { RECIPE_STATUSES, formatCost, recipeLabel } from "./recipeFormat";
+import { printRecipeTagForRow } from "./printRecipeTag";
 import { PRODUCT_CLASSES } from "./recipeHospitality";
 import {
   parseSilaRecipePath,
@@ -1060,6 +1061,13 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 onSwap={canManage ? setSwapRecipe : undefined}
                 onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
                 onPriceChange={canManage ? (row) => setPriceChangeRecipes([row]) : undefined}
+                onPrintTag={async (row) => {
+                  try {
+                    await printRecipeTagForRow(row);
+                  } catch (err: unknown) {
+                    toastService.error(err instanceof Error ? err.message : "Could not print the recipe tag.");
+                  }
+                }}
               />
               <RspFooter
                 shown={sortedRows.length}
@@ -1087,6 +1095,13 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         }}
         onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
         onPriceChange={canManage ? (row) => setPriceChangeRecipes([row]) : undefined}
+        onPrintTag={async (row) => {
+          try {
+            await printRecipeTagForRow(row);
+          } catch (err: unknown) {
+            toastService.error(err instanceof Error ? err.message : "Could not print the recipe tag.");
+          }
+        }}
         onSwap={canManage ? setSwapRecipe : undefined}
         onOpenPos={() => {
           setQuickRow(null);

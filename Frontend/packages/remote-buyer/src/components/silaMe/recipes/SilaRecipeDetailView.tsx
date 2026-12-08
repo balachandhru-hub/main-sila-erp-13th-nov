@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowLeftRight, DollarSign, Files, Layers, Percent, Scale, ShieldCheck, Utensils } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, DollarSign, Files, Layers, Percent, Printer, Scale, ShieldCheck, Utensils } from "lucide-react";
 import { EmptyState, Loader, Modal, PageHeader, toastService } from "@vosox/shared-ui";
 import {
   approveRecipe,
@@ -11,6 +11,7 @@ import {
   submitRecipe,
   type SilaRecipeDetail,
 } from "../../../api/silaMe/silaRecipeApi";
+import { printRecipeTag } from "./printRecipeTag";
 import { formatDateTime } from "../../cart/lineFormat";
 import SilaRecipeApprovalTrail from "./SilaRecipeApprovalTrail";
 import SilaRecipeCosting from "./SilaRecipeCosting";
@@ -279,6 +280,27 @@ const SilaRecipeDetailView: React.FC<SilaRecipeDetailViewProps> = ({
                 disabled={busy !== null}
               >
                 {needsRevision ? `Edit Recipe (Revision v${recipe.version + 1})` : "Edit Recipe"}
+              </button>
+            )}
+            {recipe.status !== "INACTIVE" && (
+              <button
+                type="button"
+                className="sila-studio-btn sila-studio-btn--secondary sila-studio-btn--icon"
+                onClick={() =>
+                  void (async () => {
+                    try {
+                      await printRecipeTag(recipe);
+                    } catch (err: unknown) {
+                      toastService.error(err instanceof Error ? err.message : "Could not print the recipe tag.");
+                    }
+                  })()
+                }
+                disabled={busy !== null}
+                data-testid="recipe-detail-print-tag"
+                aria-label="Print recipe tag"
+                title="Print recipe tag (PDF)"
+              >
+                <Printer size={15} aria-hidden />
               </button>
             )}
             {canManage && recipe.status !== "INACTIVE" && (

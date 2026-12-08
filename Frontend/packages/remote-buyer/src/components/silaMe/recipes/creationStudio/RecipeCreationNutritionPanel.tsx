@@ -60,7 +60,8 @@ const RecipeCreationNutritionPanel: React.FC<RecipeCreationNutritionPanelProps> 
   const printTag = () => {
     const node = tagRef.current;
     if (!node) return;
-    const win = window.open("", "_blank", "noopener,noreferrer,width=480,height=720");
+    // Do not use noopener — Chrome returns null and we cannot write the tag HTML.
+    const win = window.open("", "_blank", "width=480,height=720");
     if (!win) return;
     win.document.write(`<!doctype html><html><head><title>${dishName} — dish tag</title>
 <style>

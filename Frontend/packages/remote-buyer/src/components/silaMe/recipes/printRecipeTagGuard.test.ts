@@ -1,0 +1,35 @@
+/**
+ * Guard: Recipe Master exposes Print Recipe Tag (PDF) with picture, about, benefits, nutrition, ingredients.
+ * Run: npx --yes tsx src/components/silaMe/recipes/printRecipeTagGuard.test.ts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = dirname(fileURLToPath(import.meta.url));
+const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+
+const util = read("printRecipeTag.ts");
+assert.match(util, /buildRecipeTagHtml/);
+assert.match(util, /estimateNutritionFromRecipeDetail/);
+assert.match(util, /Health benefits/);
+assert.match(util, /About the recipe/);
+assert.match(util, /Ingredients/);
+assert.match(util, /printRecipeTagForRow/);
+assert.match(util, /kcal/);
+
+const proto = read("SilaRecipeStudioProto.tsx");
+assert.match(proto, /recipe-card-print-tag/);
+assert.match(proto, /onPrintTag/);
+assert.match(proto, /Printer/);
+
+const recipes = read("SilaRecipes.tsx");
+assert.match(recipes, /printRecipeTagForRow/);
+assert.match(recipes, /onPrintTag/);
+
+const detail = read("SilaRecipeDetailView.tsx");
+assert.match(detail, /recipe-detail-print-tag/);
+assert.match(detail, /printRecipeTag/);
+
+console.log("printRecipeTagGuard.test.ts: ok");
