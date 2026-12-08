@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
+using Buyer.Application.Features.Commands.MonitorSilaKitchenShortages;
 using Buyer.Application.Features.Commands.RaiseLowStockAlerts;
 using Buyer.Application.Features.Queries.GetSilaJobBuyers;
 using Buyer.Application.Features.Shared;
@@ -10,7 +11,8 @@ namespace Buyer.Application.Services.Jobs
 {
     /// <summary>
     /// Quartz job that raises LOW_STOCK alerts for location materials whose on-hand quantity is under the
-    /// reorder point (or minimum stock). An open alert of the same material and location is not raised again.
+    /// reorder point (or minimum stock), then runs the kitchen shortage monitor for automatic MSE
+    /// (physical-count-backed unexplained variance only — never low stock alone).
     /// Each buyer runs in its own scope; one failing buyer is logged and the others continue.
     /// </summary>
     [DisallowConcurrentExecution]
@@ -41,7 +43,16 @@ namespace Buyer.Application.Services.Jobs
                     (mediator, buyerId, cancellationToken) => mediator.Send(new RaiseLowStockAlertsCommand { BuyerId = buyerId }, cancellationToken),
                     result => low += result,
                     context.CancellationToken);
-                _logger.LogInfo($"[{JOB_NAME}] end. Buyers: {buyerIds.Count}, Failed: {failed}, BelowThreshold: {low}");
+
+                int mseActions = 0;
+                int mseFailed = await SilaJobRunner.ForEachAsync(
+                    _scopeFactory, _logger, JOB_NAME + ".KitchenMse", "Buyer", buyerIds,
+                    (mediator, buyerId, cancellationToken) => mediator.Send(new MonitorSilaKitchenShortagesCommand { BuyerId = buyerId }, cancellationToken),
+                    result => mseActions += result,
+                    context.CancellationToken);
+
+                _logger.LogInfo(
+                    $"[{JOB_NAME}] end. Buyers: {buyerIds.Count}, Failed: {failed}, BelowThreshold: {low}, KitchenMseFailed: {mseFailed}, KitchenMseActions: {mseActions}");
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

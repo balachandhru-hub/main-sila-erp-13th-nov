@@ -92,6 +92,11 @@ namespace Buyer.Application.Features.Commands.SubmitSilaStockCount
                     ShortageQty = shortageQty,
                     Uom = item.BaseUom,
                     Status = Common.SILA_ENQUIRY_SENT,
+                    DiscrepancyReference = SilaKitchenShortageMonitor.BuildDiscrepancyReference(
+                        buyer.Id, count.LocationId, item.MaterialId, null, count.CountNumber),
+                    TriggerSource = "STOCK_COUNT",
+                    ExpectedQty = item.SystemQty,
+                    PhysicalQty = item.CountedQty,
                     IsActive = true
                 };
                 _repository.StockShortageEnquiry.Create(enquiry);

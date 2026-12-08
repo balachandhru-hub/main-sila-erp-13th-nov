@@ -182,11 +182,24 @@ namespace Buyer.Application.Features.Shared
             string discrepancy = BuildDiscrepancyReference(
                 buyerId, location.Id, request.MaterialId, request.Batch, request.ReconciliationPeriod);
 
+            // Prefer exact discrepancy key; otherwise reuse any open enquiry for the same location+material
+            // so stock-count SE and kitchen-monitor evaluate never double-create.
             StockShortageEnquiry? existing = await repository.StockShortageEnquiry
                 .FindFirstByConditionAsync(x =>
                     x.BuyerId == buyerId
                     && x.DiscrepancyReference == discrepancy
                     && x.IsActive);
+            if (existing == null)
+            {
+                existing = await repository.StockShortageEnquiry
+                    .FindFirstByConditionAsync(x =>
+                        x.BuyerId == buyerId
+                        && x.LocationId == location.Id
+                        && x.MaterialId == request.MaterialId
+                        && x.IsActive
+                        && x.Status != Common.SILA_ENQUIRY_ACCEPTED
+                        && x.Status != Common.SILA_ENQUIRY_REJECTED);
+            }
 
             if (existing != null)
             {
@@ -201,6 +214,10 @@ namespace Buyer.Application.Features.Shared
                     existing.ShortageQty = unexplained;
                     existing.VariancePercent = result.VariancePercent;
                     existing.VarianceValue = result.VarianceValue;
+                    existing.DiscrepancyReference ??= discrepancy;
+                    existing.TriggerSource ??= string.IsNullOrWhiteSpace(request.TriggerSource)
+                        ? "KITCHEN_MONITOR"
+                        : request.TriggerSource.Trim();
                     if (string.IsNullOrWhiteSpace(existing.Response))
                     {
                         existing.EvidenceJson = MergeEvidence(existing.EvidenceJson, request.EvidenceJson);
