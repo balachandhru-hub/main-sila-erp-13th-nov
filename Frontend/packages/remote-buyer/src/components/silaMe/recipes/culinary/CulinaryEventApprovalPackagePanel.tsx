@@ -1,13 +1,16 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type {
   SilaCulinaryEvent,
   SilaCulinaryEventReadiness,
+  SilaCulinaryEventSimulationResult,
   SilaCulinaryMaterialPreviewLine,
   SilaCulinaryMenuLine,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
 import { formatEventMoney } from "./culinaryEventMenuHelpers";
 import MaterialThumb from "../../shared/MaterialThumb";
 import SilaRecipePicture from "../SilaRecipePicture";
+import silaLogoUrl from "../../../../../../shared-ui/src/assets/sila-logo.png";
 import "./CulinaryEventStudioPanels.css";
 
 export type ApprovalStatusTone = "passed" | "warning" | "blocked" | "neutral";
@@ -46,28 +49,68 @@ function statusColor(tone: ApprovalStatusTone): { bg: string; fg: string; label:
   return { bg: "#eef2ff", fg: "#4338ca", label: "INFO" };
 }
 
+const FIVE_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="36" viewBox="0 0 120 36" role="img" aria-label="FIVE">
+  <rect width="120" height="36" rx="6" fill="#0b1f33"/>
+  <text x="60" y="24" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" font-weight="700" letter-spacing="0.22em" fill="#f5f7fa">FIVE</text>
+</svg>`;
+
+function moneyOrDash(
+  amount: number | null | undefined,
+  currency: string | null | undefined,
+  costVisible: boolean,
+): string {
+  if (!costVisible || amount == null) return "—";
+  return formatEventMoney(amount, currency);
+}
+
+function buildFinancials(
+  event: SilaCulinaryEvent,
+  sim: SilaCulinaryEventSimulationResult | null | undefined,
+) {
+  const foodCost = event.costVisible
+    ? (sim?.totalMenuCost ?? event.totalEstimatedMenuCost ?? null)
+    : null;
+  const ingredientCost = event.costVisible
+    ? (sim?.totalFoodCost ?? event.totalEstimatedMenuCost ?? null)
+    : null;
+  const budget = event.combinedMenuBudget ?? event.approvedBudget ?? sim?.menuBudget ?? null;
+  const revenue = event.totalEstimatedRevenue
+    ?? sim?.estimatedRevenue
+    ?? (event.netPricePerGuest != null ? event.netPricePerGuest * event.planningGuests : null);
+  const profit =
+    event.costVisible && revenue != null && foodCost != null ? revenue - foodCost : null;
+  const marginPct =
+    event.costVisible && revenue != null && revenue > 0 && foodCost != null
+      ? ((revenue - foodCost) / revenue) * 100
+      : event.menuCostPercent != null
+        ? 100 - event.menuCostPercent
+        : null;
+  return { foodCost, ingredientCost, budget, revenue, profit, marginPct };
+}
+
 export function buildApprovalPackageHtml(args: {
   event: SilaCulinaryEvent;
   mealPeriod?: string | null;
   materials: SilaCulinaryMaterialPreviewLine[];
   readiness: SilaCulinaryEventReadiness | null;
+  simulation?: SilaCulinaryEventSimulationResult | null;
+  logoDataUri?: string | null;
 }): string {
-  const { event, mealPeriod, materials, readiness } = args;
+  const { event, mealPeriod, materials, readiness, simulation, logoDataUri } = args;
   const lines = event.primaryMenu?.lines ?? [];
   const courses = groupMenuByCourse(lines);
   const shortfalls = materials.filter(
     (m) => m.onHandStock != null && Number(m.requiredQty) > Number(m.onHandStock),
   );
-  const foodCost = formatEventMoney(event.totalEstimatedMenuCost, event.currency);
+  const pendingChecks = (readiness?.checks ?? []).filter((c) => readinessTone(c.status) !== "passed");
+  const fin = buildFinancials(event, simulation);
+  const cur = event.currency;
 
   const menuHtml = courses
     .map((group) => {
       const rows = group.items
         .map((line) => {
-          const cost =
-            line.costVisible && line.estimatedLineCost != null
-              ? formatEventMoney(line.estimatedLineCost, event.currency)
-              : "—";
+          const cost = moneyOrDash(line.estimatedLineCost, cur, line.costVisible);
           const initial = (line.dishName || "?").slice(0, 1).toUpperCase();
           return `
             <tr>
@@ -83,39 +126,44 @@ export function buildApprovalPackageHtml(args: {
         })
         .join("");
       return `
-        <h3 class="course">${escapeHtml(group.course)} <em>${group.items.length}</em></h3>
-        <table class="menu">
-          <thead><tr><th></th><th>Recipe</th><th>Portion</th><th>Planned</th><th>Line cost</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>`;
+        <details class="course">
+          <summary>${escapeHtml(group.course)} <em>${group.items.length}</em></summary>
+          <table class="menu">
+            <thead><tr><th></th><th>Recipe</th><th>Portion</th><th>Planned</th><th>Line cost</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </details>`;
     })
     .join("");
 
-  const shortHtml =
-    shortfalls.length === 0
-      ? `<p class="empty">No procurement shortfall on the current kitchen snapshot.</p>`
-      : `<table class="short">
-          <thead><tr><th>Ingredient</th><th>Required</th><th>On hand</th><th>Shortage</th></tr></thead>
-          <tbody>
-            ${shortfalls
-              .slice(0, 40)
-              .map((m) => {
-                const required = Number(m.requiredQty) || 0;
-                const onHand = Number(m.onHandStock) || 0;
-                const shortage = Math.max(0, required - onHand);
-                return `<tr>
-                  <td>
-                    <div class="dish">${escapeHtml(m.materialDescription || m.ingredientName)}</div>
-                    <div class="meta">${escapeHtml(m.materialCode || "Unmapped")} · ${escapeHtml(m.dishName)}</div>
-                  </td>
-                  <td class="num">${required} ${escapeHtml(m.recipeUom)}</td>
-                  <td class="num">${onHand} ${escapeHtml(m.baseUom || m.recipeUom)}</td>
-                  <td class="num shortage">${shortage} ${escapeHtml(m.recipeUom)}</td>
-                </tr>`;
-              })
-              .join("")}
-          </tbody>
-        </table>`;
+  const pendingHtml =
+    pendingChecks.length === 0 && shortfalls.length === 0
+      ? `<p class="empty">No pending approval tasks.</p>`
+      : `<ul class="tasks">
+          ${pendingChecks
+            .map((chk) => {
+              const tone = readinessTone(chk.status);
+              const colors = statusColor(tone);
+              return `<li>
+                <span class="pill" style="background:${colors.bg};color:${colors.fg}">${escapeHtml(chk.status || colors.label)}</span>
+                <div><strong>${escapeHtml(chk.label)}</strong><div class="meta">${escapeHtml(chk.detail || "")}</div></div>
+              </li>`;
+            })
+            .join("")}
+          ${shortfalls
+            .slice(0, 12)
+            .map((m) => {
+              const required = Number(m.requiredQty) || 0;
+              const onHand = Number(m.onHandStock) || 0;
+              const shortage = Math.max(0, required - onHand);
+              return `<li>
+                <span class="pill" style="background:#fdf3e0;color:#b7791f">SHORTAGE</span>
+                <div><strong>${escapeHtml(m.materialDescription || m.ingredientName)}</strong>
+                <div class="meta">Need ${required} ${escapeHtml(m.recipeUom)} · on hand ${onHand} · short ${shortage}</div></div>
+              </li>`;
+            })
+            .join("")}
+        </ul>`;
 
   const readyHtml =
     (readiness?.checks ?? []).length === 0
@@ -127,14 +175,15 @@ export function buildApprovalPackageHtml(args: {
               const colors = statusColor(tone);
               return `<li>
                 <span class="pill" style="background:${colors.bg};color:${colors.fg}">${escapeHtml(chk.status || colors.label)}</span>
-                <div>
-                  <strong>${escapeHtml(chk.label)}</strong>
-                  <div class="meta">${escapeHtml(chk.detail || "")}</div>
-                </div>
+                <div><strong>${escapeHtml(chk.label)}</strong><div class="meta">${escapeHtml(chk.detail || "")}</div></div>
               </li>`;
             })
             .join("")}
         </ul>`;
+
+  const logoBlock = logoDataUri
+    ? `<img class="brand-logo" src="${logoDataUri}" alt="SILA" />`
+    : "";
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -142,71 +191,116 @@ export function buildApprovalPackageHtml(args: {
   <meta charset="utf-8" />
   <title>${escapeHtml(event.eventCode)} Approval Package</title>
   <style>
-    body { font-family: "Segoe UI", system-ui, sans-serif; color: #0f172a; margin: 24px; background: #f8fafc; }
-    h1 { margin: 0 0 4px; font-size: 22px; }
-    h2 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
-    h3.course { margin: 16px 0 8px; font-size: 14px; color: #12355b; display: flex; gap: 8px; align-items: center; }
-    h3.course em { font-style: normal; font-size: 11px; background: #eef4ff; color: #35506b; border-radius: 999px; padding: 2px 8px; }
-    .card { background: #fff; border: 1px solid #dbe7f3; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    .meta-line { color: #475569; font-size: 13px; margin: 0 0 12px; }
-    .grid { display: grid; grid-template-columns: 1.35fr 0.9fr; gap: 14px; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+    body { font-family: "Segoe UI", system-ui, sans-serif; color: #0f172a; margin: 0; background: #eef2f6; }
+    .mail { max-width: 880px; margin: 24px auto; background: #fff; border: 1px solid #d5e0ea; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 28px rgba(15,23,42,.08); }
+    .brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; background: linear-gradient(180deg,#0b1f33 0%,#12355b 100%); color: #fff; }
+    .brand-left { display: flex; align-items: center; gap: 14px; }
+    .brand-logo { height: 36px; width: auto; background: #fff; border-radius: 8px; padding: 4px 8px; }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.02em; }
+    .brand p { margin: 4px 0 0; font-size: 12px; opacity: .85; }
+    .body { padding: 18px 22px 24px; }
+    .meta-line { color: #475569; font-size: 13px; margin: 0 0 16px; line-height: 1.45; }
+    h2 { margin: 18px 0 10px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
+    .kpis { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin: 0 0 8px; }
+    .kpi { border: 1px solid #dbe7f3; border-radius: 12px; padding: 10px 12px; background: #f8fbff; }
+    .kpi span { display:block; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
+    .kpi strong { display:block; margin-top: 4px; font-size: 15px; color: #12355b; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pnl { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+    .pnl .kpi { background: #fff; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid #eef2f7; text-align: left; vertical-align: middle; }
     th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; background: #f8fbff; }
     td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    td.shortage { color: #b45309; font-weight: 700; }
     .dish { font-weight: 700; color: #0f2744; }
     .meta { font-size: 11px; color: #64748b; margin-top: 2px; }
     .thumb { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; background: linear-gradient(135deg,#dbeafe,#eff6ff); color: #1d4ed8; font-weight: 800; }
-    .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-    .checks li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+    .checks, .tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .checks li, .tasks li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
     .pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 800; letter-spacing: 0.03em; }
     .empty { color: #64748b; font-size: 13px; }
-    .kpis { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-    .kpi { background: #f8fbff; border: 1px solid #dbe7f3; border-radius: 10px; padding: 8px 10px; min-width: 110px; }
-    .kpi span { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
-    .kpi strong { font-size: 14px; color: #12355b; }
+    details.course { border: 1px solid #e2eef8; border-radius: 10px; margin-bottom: 8px; background: #fcfdff; }
+    details.course summary { cursor: pointer; list-style: none; padding: 10px 12px; font-weight: 700; color: #12355b; display: flex; justify-content: space-between; }
+    details.course summary em { font-style: normal; font-size: 11px; background: #eef4ff; border-radius: 999px; padding: 2px 8px; color: #35506b; }
+    .footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; }
+    @media print { body { background: #fff; } .mail { box-shadow: none; border: 0; margin: 0; max-width: none; } }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Consolidated Approval Package</h1>
-    <p class="meta-line">
-      ${escapeHtml(event.eventCode)} · ${escapeHtml(event.name)} · ${escapeHtml(event.venueName || "—")} ·
-      Guests ${event.planningGuests} · ${escapeHtml(mealPeriod || event.eventCategory || "Meal n/a")} ·
-      Chef ${escapeHtml(event.responsibleChef || "—")} · ${escapeHtml(foodCost)} food cost
-    </p>
-    <div class="kpis">
-      <div class="kpi"><span>Menu lines</span><strong>${lines.length}</strong></div>
-      <div class="kpi"><span>Shortfalls</span><strong>${shortfalls.length}</strong></div>
-      <div class="kpi"><span>Readiness</span><strong>${readiness ? `${readiness.passedCount}P / ${readiness.warningCount}W / ${readiness.blockedCount}B` : "—"}</strong></div>
-      <div class="kpi"><span>Food cost</span><strong>${escapeHtml(foodCost)}</strong></div>
-    </div>
-    <div class="grid">
-      <section>
-        <h2>Menu</h2>
-        ${menuHtml || `<p class="empty">No menu lines selected.</p>`}
-      </section>
-      <section>
-        <h2>Procurement shortfall</h2>
-        ${shortHtml}
-        <h2 style="margin-top:18px">Readiness</h2>
-        ${readyHtml}
-      </section>
+  <div class="mail">
+    <header class="brand">
+      <div class="brand-left">
+        ${FIVE_MARK_SVG}
+        ${logoBlock}
+        <div>
+          <h1>Event Approval Package</h1>
+          <p>SILA Culinary Intelligence · Confidential</p>
+        </div>
+      </div>
+      <div style="text-align:right;font-size:12px;opacity:.9">
+        <div>${escapeHtml(event.eventCode)}</div>
+        <div>${escapeHtml(event.status || "")}</div>
+      </div>
+    </header>
+    <div class="body">
+      <p class="meta-line">
+        ${escapeHtml(event.name)} · ${escapeHtml(event.venueName || "—")} · Guests ${event.planningGuests}
+        · ${escapeHtml(mealPeriod || event.eventCategory || "Meal n/a")}
+        · Chef ${escapeHtml(event.responsibleChef || "—")}
+        · ${escapeHtml(event.startDateUtc ? event.startDateUtc.slice(0, 10) : "—")}
+      </p>
+
+      <h2>Financial summary</h2>
+      <div class="kpis">
+        <div class="kpi"><span>Overall budget</span><strong>${escapeHtml(moneyOrDash(fin.budget, cur, true))}</strong></div>
+        <div class="kpi"><span>Food cost</span><strong>${escapeHtml(moneyOrDash(fin.foodCost, cur, event.costVisible))}</strong></div>
+        <div class="kpi"><span>Ingredient cost</span><strong>${escapeHtml(moneyOrDash(fin.ingredientCost, cur, event.costVisible))}</strong></div>
+      </div>
+
+      <h2>P&amp;L snapshot</h2>
+      <div class="pnl">
+        <div class="kpi"><span>Revenue</span><strong>${escapeHtml(moneyOrDash(fin.revenue, cur, event.costVisible))}</strong></div>
+        <div class="kpi"><span>Menu cost</span><strong>${escapeHtml(moneyOrDash(fin.foodCost, cur, event.costVisible))}</strong></div>
+        <div class="kpi"><span>Margin</span><strong>${fin.marginPct == null || !event.costVisible ? "—" : `${fin.marginPct.toFixed(1)}%`}</strong></div>
+        <div class="kpi"><span>Profit</span><strong>${escapeHtml(moneyOrDash(fin.profit, cur, event.costVisible))}</strong></div>
+      </div>
+
+      <h2>Readiness</h2>
+      ${readyHtml}
+
+      <h2>Pending tasks</h2>
+      ${pendingHtml}
+
+      <h2>Consolidated menu</h2>
+      ${menuHtml || `<p class="empty">No menu lines selected.</p>`}
+
+      <div class="footer">Generated by SILA for FIVE hospitality approval · ${escapeHtml(event.eventCode)}</div>
     </div>
   </div>
 </body>
 </html>`;
 }
 
-export function downloadApprovalPackageHtml(args: {
+export async function downloadApprovalPackageHtml(args: {
   event: SilaCulinaryEvent;
   mealPeriod?: string | null;
   materials: SilaCulinaryMaterialPreviewLine[];
   readiness: SilaCulinaryEventReadiness | null;
-}): void {
-  const html = buildApprovalPackageHtml(args);
+  simulation?: SilaCulinaryEventSimulationResult | null;
+}): Promise<void> {
+  let logoDataUri: string | null = null;
+  try {
+    const res = await fetch(silaLogoUrl);
+    const blob = await res.blob();
+    logoDataUri = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    logoDataUri = null;
+  }
+  const html = buildApprovalPackageHtml({ ...args, logoDataUri });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -223,6 +317,7 @@ interface CulinaryEventApprovalPackagePanelProps {
   mealPeriod?: string | null;
   materials: SilaCulinaryMaterialPreviewLine[];
   readiness: SilaCulinaryEventReadiness | null;
+  simulation?: SilaCulinaryEventSimulationResult | null;
   onPrint: () => void;
   onDownload: () => void;
 }
@@ -232,31 +327,34 @@ const CulinaryEventApprovalPackagePanel: React.FC<CulinaryEventApprovalPackagePa
   mealPeriod,
   materials,
   readiness,
+  simulation,
   onPrint,
   onDownload,
 }) => {
   const lines = event.primaryMenu?.lines ?? [];
   const courses = useMemo(() => groupMenuByCourse(lines), [lines]);
+  const [openCourses, setOpenCourses] = useState<Record<string, boolean>>({});
   const shortfalls = useMemo(
     () =>
       materials.filter((m) => m.onHandStock != null && Number(m.requiredQty) > Number(m.onHandStock)),
     [materials],
   );
+  const pendingChecks = useMemo(
+    () => (readiness?.checks ?? []).filter((c) => readinessTone(c.status) !== "passed"),
+    [readiness],
+  );
+  const fin = useMemo(() => buildFinancials(event, simulation), [event, simulation]);
 
   return (
-    <section className="aep-print-package" data-testid="event-approval-package" id="event-approval-print">
-      <header className="aep-panel__head aep-print-package__head">
-        <div>
-          <h3>Consolidated Approval Package</h3>
-          <p className="aep-print-package__meta">
-            {event.eventCode} · {event.name} · {event.venueName || "—"} · Guests {event.planningGuests}
-            {" · "}
-            {mealPeriod || event.eventCategory || "Meal n/a"}
-            {" · "}
-            Chef {event.responsibleChef || "—"}
-            {" · "}
-            {formatEventMoney(event.totalEstimatedMenuCost, event.currency)} food cost
-          </p>
+    <section className="aep-print-package aep-approval-mail" data-testid="event-approval-package" id="event-approval-print">
+      <header className="aep-approval-mail__brand">
+        <div className="aep-approval-mail__brand-left">
+          <div className="aep-five-mark" aria-label="FIVE">FIVE</div>
+          <img src={silaLogoUrl} alt="SILA" className="aep-approval-mail__logo" />
+          <div>
+            <h3>Event Approval Package</h3>
+            <p>SILA Culinary Intelligence · Confidential</p>
+          </div>
         </div>
         <div className="aep-panel__actions aep-print-package__actions">
           <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={onPrint}>
@@ -268,169 +366,236 @@ const CulinaryEventApprovalPackagePanel: React.FC<CulinaryEventApprovalPackagePa
         </div>
       </header>
 
-      <div className="aep-approval-kpis" aria-label="Approval package summary">
-        <div className="aep-approval-kpi">
-          <span>Menu lines</span>
-          <strong>{lines.length}</strong>
+      <p className="aep-print-package__meta">
+        {event.eventCode} · {event.name} · {event.venueName || "—"} · Guests {event.planningGuests}
+        {" · "}
+        {mealPeriod || event.eventCategory || "Meal n/a"}
+        {" · "}
+        Chef {event.responsibleChef || "—"}
+        {" · "}
+        {event.startDateUtc ? event.startDateUtc.slice(0, 10) : "—"}
+      </p>
+
+      <section className="aep-approval-section" aria-label="Financial summary">
+        <h4>Financial summary</h4>
+        <div className="aep-approval-kpis aep-approval-kpis--finance">
+          <div className="aep-approval-kpi">
+            <span>Overall budget</span>
+            <strong>{moneyOrDash(fin.budget, event.currency, true)}</strong>
+          </div>
+          <div className="aep-approval-kpi aep-approval-kpi--mint">
+            <span>Food cost</span>
+            <strong>{moneyOrDash(fin.foodCost, event.currency, event.costVisible)}</strong>
+          </div>
+          <div className="aep-approval-kpi aep-approval-kpi--sky">
+            <span>Ingredient cost</span>
+            <strong>{moneyOrDash(fin.ingredientCost, event.currency, event.costVisible)}</strong>
+          </div>
         </div>
-        <div className="aep-approval-kpi aep-approval-kpi--warn">
-          <span>Shortfalls</span>
-          <strong>{shortfalls.length}</strong>
+      </section>
+
+      <section className="aep-approval-section" aria-label="P and L">
+        <h4>P&amp;L snapshot</h4>
+        <div className="aep-approval-kpis aep-approval-kpis--pnl">
+          <div className="aep-approval-kpi">
+            <span>Revenue</span>
+            <strong>{moneyOrDash(fin.revenue, event.currency, event.costVisible)}</strong>
+          </div>
+          <div className="aep-approval-kpi">
+            <span>Menu cost</span>
+            <strong>{moneyOrDash(fin.foodCost, event.currency, event.costVisible)}</strong>
+          </div>
+          <div className="aep-approval-kpi">
+            <span>Margin</span>
+            <strong>{fin.marginPct == null || !event.costVisible ? "—" : `${fin.marginPct.toFixed(1)}%`}</strong>
+          </div>
+          <div className="aep-approval-kpi aep-approval-kpi--mint">
+            <span>Profit</span>
+            <strong>{moneyOrDash(fin.profit, event.currency, event.costVisible)}</strong>
+          </div>
         </div>
-        <div className="aep-approval-kpi">
-          <span>Readiness</span>
-          <strong>
-            {readiness
-              ? `${readiness.passedCount}P · ${readiness.warningCount}W · ${readiness.blockedCount}B`
-              : "—"}
-          </strong>
-        </div>
-        <div className="aep-approval-kpi aep-approval-kpi--mint">
-          <span>Food cost</span>
-          <strong>{formatEventMoney(event.totalEstimatedMenuCost, event.currency)}</strong>
-        </div>
-      </div>
+      </section>
 
       <div className="aep-review-grid aep-approval-grid">
-        <section className="aep-approval-col" aria-label="Menu">
+        <section className="aep-approval-col" aria-label="Readiness">
           <header className="aep-approval-col__head">
-            <h4>Menu</h4>
-            <span className="cs2-badge cs2-badge--indigo">{lines.length} dishes</span>
+            <h4>Readiness</h4>
+            {readiness ? (
+              <span className={`cs2-badge ${readiness.readyForApproval ? "cs2-badge--live" : "cs2-badge--warn"}`}>
+                {readiness.passedCount} Pass · {readiness.warningCount} Warn · {readiness.blockedCount} Block
+              </span>
+            ) : null}
           </header>
-          {courses.length === 0 ? (
-            <p className="aep-empty">No menu lines selected.</p>
+          {(readiness?.checks ?? []).length === 0 ? (
+            <p className="aep-empty">No readiness checks yet.</p>
           ) : (
-            <div className="aep-approval-menu">
-              {courses.map((group) => (
-                <div key={group.course} className="aep-approval-course">
-                  <div className="aep-approval-course__title">
-                    <strong>{group.course}</strong>
-                    <span>{group.items.length}</span>
-                  </div>
-                  <ul className="aep-approval-list">
-                    {group.items.map((line) => (
-                      <li key={line.id} className="aep-approval-dish">
-                        <div className="aep-approval-dish__media">
-                          <SilaRecipePicture
-                            recipeId={line.recipeId}
-                            hasPicture={Boolean(line.recipeId)}
-                            placeholderTitle={line.dishName}
-                            placeholderCategory={line.courseName}
-                            variant="catalog"
-                            locked
-                          />
-                        </div>
-                        <div className="aep-approval-dish__body">
-                          <div className="aep-approval-dish__top">
-                            <strong title={line.dishName}>{line.dishName}</strong>
-                            <span className="aep-approval-dish__cost">
-                              {line.costVisible && line.estimatedLineCost != null
-                                ? formatEventMoney(line.estimatedLineCost, event.currency)
-                                : "—"}
-                            </span>
-                          </div>
-                          <div className="aep-approval-dish__meta">
-                            <span>
-                              {line.portionSize} {line.portionUom}
-                            </span>
-                            <span>Planned {line.plannedPortions}</span>
-                            <span>
-                              {line.recipeCode
-                                ? `${line.recipeCode}${line.recipeVersion != null ? ` v${line.recipeVersion}` : ""}`
-                                : "Draft / unmapped"}
-                            </span>
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+            <ul className="aep-approval-checks">
+              {(readiness?.checks ?? []).map((chk) => {
+                const tone = readinessTone(chk.status);
+                return (
+                  <li key={chk.checkCode} className={`aep-approval-check aep-approval-check--${tone}`}>
+                    <span className={`aep-status-pill aep-status-pill--${tone}`}>{chk.status}</span>
+                    <div>
+                      <strong>{chk.label}</strong>
+                      {chk.detail ? <p>{chk.detail}</p> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
 
-        <div className="aep-approval-side">
-          <section className="aep-approval-col" aria-label="Procurement shortfall">
-            <header className="aep-approval-col__head">
-              <h4>Procurement shortfall</h4>
-              <span className={`cs2-badge ${shortfalls.length ? "cs2-badge--warn" : "cs2-badge--live"}`}>
-                {shortfalls.length} items
-              </span>
-            </header>
-            {shortfalls.length === 0 ? (
-              <p className="aep-empty">No external purchase shortfall on current kitchen stock.</p>
-            ) : (
-              <ul className="aep-approval-shortfall">
-                {shortfalls.slice(0, 12).map((m, idx) => {
-                  const required = Number(m.requiredQty) || 0;
-                  const onHand = Number(m.onHandStock) || 0;
-                  const shortage = Math.max(0, required - onHand);
-                  return (
-                    <li key={`${m.materialCode || m.ingredientName}-${idx}`} className="aep-approval-short-row">
-                      <MaterialThumb
-                        description={m.materialDescription || m.ingredientName}
-                        size={40}
-                        productClass="FOOD"
-                      />
-                      <div className="aep-approval-short-row__body">
-                        <div className="aep-approval-short-row__top">
-                          <strong>{m.materialDescription || m.ingredientName}</strong>
-                          <span className="aep-status-pill aep-status-pill--warning">SHORT</span>
-                        </div>
-                        <div className="aep-approval-dish__meta">
-                          <span>{m.materialCode || "Unmapped"}</span>
-                          <span>{m.dishName}</span>
-                        </div>
-                        <div className="aep-approval-short-row__qty">
-                          <span>
-                            Need {required} {m.recipeUom}
-                          </span>
-                          <span>
-                            On hand {onHand} {m.baseUom || m.recipeUom}
-                          </span>
-                          <span className="aep-shortage">
-                            Short {shortage} {m.recipeUom}
-                          </span>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section className="aep-approval-col" aria-label="Readiness">
-            <header className="aep-approval-col__head">
-              <h4>Readiness</h4>
-              {readiness ? (
-                <span className={`cs2-badge ${readiness.readyForApproval ? "cs2-badge--live" : "cs2-badge--warn"}`}>
-                  {readiness.passedCount} Pass · {readiness.warningCount} Warn · {readiness.blockedCount} Block
-                </span>
-              ) : null}
-            </header>
-            {(readiness?.checks ?? []).length === 0 ? (
-              <p className="aep-empty">No readiness checks yet.</p>
-            ) : (
-              <ul className="aep-approval-checks">
-                {(readiness?.checks ?? []).map((chk) => {
-                  const tone = readinessTone(chk.status);
-                  return (
-                    <li key={chk.checkCode} className={`aep-approval-check aep-approval-check--${tone}`}>
-                      <span className={`aep-status-pill aep-status-pill--${tone}`}>{chk.status}</span>
-                      <div>
-                        <strong>{chk.label}</strong>
-                        {chk.detail ? <p>{chk.detail}</p> : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        </div>
+        <section className="aep-approval-col" aria-label="Pending tasks">
+          <header className="aep-approval-col__head">
+            <h4>Pending tasks</h4>
+            <span className={`cs2-badge ${(pendingChecks.length + shortfalls.length) ? "cs2-badge--warn" : "cs2-badge--live"}`}>
+              {pendingChecks.length + shortfalls.length} open
+            </span>
+          </header>
+          {pendingChecks.length === 0 && shortfalls.length === 0 ? (
+            <p className="aep-empty">No pending approval tasks.</p>
+          ) : (
+            <ul className="aep-approval-checks">
+              {pendingChecks.map((chk) => {
+                const tone = readinessTone(chk.status);
+                return (
+                  <li key={chk.checkCode} className={`aep-approval-check aep-approval-check--${tone}`}>
+                    <span className={`aep-status-pill aep-status-pill--${tone}`}>{chk.status}</span>
+                    <div>
+                      <strong>{chk.label}</strong>
+                      {chk.detail ? <p>{chk.detail}</p> : null}
+                    </div>
+                  </li>
+                );
+              })}
+              {shortfalls.slice(0, 8).map((m, idx) => {
+                const required = Number(m.requiredQty) || 0;
+                const onHand = Number(m.onHandStock) || 0;
+                const shortage = Math.max(0, required - onHand);
+                return (
+                  <li key={`${m.materialCode || m.ingredientName}-${idx}`} className="aep-approval-check aep-approval-check--warning">
+                    <span className="aep-status-pill aep-status-pill--warning">SHORTAGE</span>
+                    <div>
+                      <strong>{m.materialDescription || m.ingredientName}</strong>
+                      <p>
+                        Need {required} {m.recipeUom} · on hand {onHand} · short {shortage}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </div>
+
+      <section className="aep-approval-section aep-approval-section--menu" aria-label="Consolidated menu">
+        <header className="aep-approval-col__head">
+          <h4>Consolidated menu</h4>
+          <span className="cs2-badge cs2-badge--indigo">{lines.length} dishes</span>
+        </header>
+        {courses.length === 0 ? (
+          <p className="aep-empty">No menu lines selected.</p>
+        ) : (
+          <div className="aep-approval-menu">
+            {courses.map((group) => {
+              const open = Boolean(openCourses[group.course]);
+              return (
+                <div key={group.course} className={`aep-approval-course${open ? " is-open" : " is-collapsed"}`}>
+                  <button
+                    type="button"
+                    className="aep-approval-course__toggle"
+                    aria-expanded={open}
+                    onClick={() => setOpenCourses((prev) => ({ ...prev, [group.course]: !open }))}
+                  >
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    <strong>{group.course}</strong>
+                    <span>{group.items.length}</span>
+                  </button>
+                  {open ? (
+                    <ul className="aep-approval-list">
+                      {group.items.map((line) => (
+                        <li key={line.id} className="aep-approval-dish">
+                          <div className="aep-approval-dish__media">
+                            <SilaRecipePicture
+                              recipeId={line.recipeId}
+                              hasPicture={Boolean(line.recipeId)}
+                              placeholderTitle={line.dishName}
+                              placeholderCategory={line.courseName}
+                              variant="catalog"
+                              locked
+                            />
+                          </div>
+                          <div className="aep-approval-dish__body">
+                            <div className="aep-approval-dish__top">
+                              <strong title={line.dishName}>{line.dishName}</strong>
+                              <span className="aep-approval-dish__cost">
+                                {line.costVisible && line.estimatedLineCost != null
+                                  ? formatEventMoney(line.estimatedLineCost, event.currency)
+                                  : "—"}
+                              </span>
+                            </div>
+                            <div className="aep-approval-dish__meta">
+                              <span>
+                                {line.portionSize} {line.portionUom}
+                              </span>
+                              <span>Planned {line.plannedPortions}</span>
+                              <span>
+                                {line.recipeCode
+                                  ? `${line.recipeCode}${line.recipeVersion != null ? ` v${line.recipeVersion}` : ""}`
+                                  : "Draft / unmapped"}
+                              </span>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {shortfalls.length > 0 ? (
+        <section className="aep-approval-section" aria-label="Procurement shortfall detail">
+          <header className="aep-approval-col__head">
+            <h4>Procurement shortfall detail</h4>
+            <span className="cs2-badge cs2-badge--warn">{shortfalls.length} items</span>
+          </header>
+          <ul className="aep-approval-shortfall">
+            {shortfalls.slice(0, 12).map((m, idx) => {
+              const required = Number(m.requiredQty) || 0;
+              const onHand = Number(m.onHandStock) || 0;
+              const shortage = Math.max(0, required - onHand);
+              return (
+                <li key={`${m.materialCode || m.ingredientName}-d-${idx}`} className="aep-approval-short-row">
+                  <MaterialThumb description={m.materialDescription || m.ingredientName} size={40} productClass="FOOD" />
+                  <div className="aep-approval-short-row__body">
+                    <div className="aep-approval-short-row__top">
+                      <strong>{m.materialDescription || m.ingredientName}</strong>
+                      <span className="aep-status-pill aep-status-pill--warning">SHORT</span>
+                    </div>
+                    <div className="aep-approval-short-row__qty">
+                      <span>
+                        Need {required} {m.recipeUom}
+                      </span>
+                      <span>
+                        On hand {onHand} {m.baseUom || m.recipeUom}
+                      </span>
+                      <span className="aep-shortage">
+                        Short {shortage} {m.recipeUom}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </section>
   );
 };

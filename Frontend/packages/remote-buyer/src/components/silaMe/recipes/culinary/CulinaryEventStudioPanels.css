@@ -579,6 +579,57 @@
   overflow: hidden;
 }
 
+.aep-ai-suggest-row--external {
+  border-color: #c7dff4;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.aep-ai-suggest-row--external .aep-ai-suggest-row__main {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  min-height: 4.5rem;
+}
+
+.aep-ai-suggest-row__media {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: inline-grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: #1d4ed8;
+  background: linear-gradient(135deg, #dbeafe, #eff6ff);
+  border: 1px solid #bfdbfe;
+}
+
+.aep-ai-suggest-row__body {
+  min-width: 0;
+}
+
+.aep-ai-suggest-row__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aep-ai-suggest--grid.aep-ai-suggest--external {
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+
+.aep-ai-suggest--grid .aep-ai-suggest-row--external .aep-ai-suggest-row__main {
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+
+.aep-ai-suggest--grid .aep-ai-suggest-row--external .aep-ai-suggest-row__main .sila-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .aep-ai-suggest-row__main {
   display: flex;
   align-items: flex-start;
@@ -1464,32 +1515,178 @@
 .aep-print-package {
   border: 1px solid #d5e6f5;
   border-radius: 14px;
-  padding: 14px 16px;
+  padding: 0;
   background: #fff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
 }
 
-.aep-print-package h3 {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
-  color: #0f2744;
+.aep-approval-mail__brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #0b1f33 0%, #12355b 100%);
+  color: #fff;
 }
 
-.aep-print-package__head {
-  align-items: flex-start;
-  margin-bottom: 10px;
+.aep-approval-mail__brand-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.aep-five-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 4.5rem;
+  height: 2.1rem;
+  padding: 0 0.7rem;
+  border-radius: 6px;
+  background: #071523;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #f5f7fa;
+}
+
+.aep-approval-mail__logo {
+  height: 34px;
+  width: auto;
+  background: #fff;
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+.aep-approval-mail__brand h3 {
+  margin: 0;
+  font-size: 1.02rem;
+  color: #fff;
+}
+
+.aep-approval-mail__brand p {
+  margin: 3px 0 0;
+  font-size: 0.72rem;
+  opacity: 0.85;
+  color: #dbe7f3;
+}
+
+.aep-print-package > .aep-print-package__meta,
+.aep-print-package > .aep-approval-section,
+.aep-print-package > .aep-review-grid,
+.aep-print-package > .aep-approval-section--menu {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.aep-print-package > .aep-approval-section:last-child {
+  padding-bottom: 16px;
 }
 
 .aep-print-package__meta {
   font-size: 12px;
   color: #475569;
-  margin: 0;
+  margin: 12px 0 0;
   line-height: 1.45;
-  max-width: 52rem;
+  max-width: 56rem;
 }
 
 .aep-print-package__actions {
   flex: 0 0 auto;
+}
+
+.aep-print-package__actions .sila-btn--secondary {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+.aep-approval-section {
+  margin-top: 14px;
+}
+
+.aep-approval-section h4,
+.aep-approval-section--menu h4 {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.aep-approval-kpis--finance {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.aep-approval-kpis--pnl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.aep-approval-kpi--sky {
+  background: #eaf4ff;
+  border-color: #c7dff4;
+}
+
+.aep-approval-course__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: #f7fbff;
+  color: #12355b;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.aep-approval-course__toggle strong {
+  flex: 1 1 auto;
+  font-size: 0.86rem;
+}
+
+.aep-approval-course__toggle span {
+  display: inline-flex;
+  min-width: 1.4rem;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef4ff;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.aep-approval-course {
+  border: 1px solid #e2eef8;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  margin-bottom: 8px;
+}
+
+.aep-approval-course.is-collapsed .aep-approval-list {
+  display: none;
+}
+
+.aep-approval-section--menu {
+  padding-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .aep-approval-kpis--finance,
+  .aep-approval-kpis--pnl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .aep-approval-kpis {

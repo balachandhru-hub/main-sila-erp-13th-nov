@@ -2706,6 +2706,10 @@ namespace Buyer.Application.Features.Shared
 
                 HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_ENGINE);
                 string preferred = (request.PreferredProvider ?? "").Trim().ToUpperInvariant();
+                if (request.ExternalOnly && preferred != "CLAUDE")
+                {
+                    preferred = "GEMINI";
+                }
                 bool preferGemini = preferred == "GEMINI";
                 bool preferClaude = preferred == "CLAUDE";
                 string operatingMode = preferGemini || preferClaude
@@ -2714,6 +2718,15 @@ namespace Buyer.Application.Features.Shared
                 Dictionary<string, string> taskRouting = new();
                 if (preferGemini) taskRouting["MENU_GENERATION"] = "GEMINI";
                 else if (preferClaude) taskRouting["MENU_GENERATION"] = "CLAUDE";
+
+                string geminiModel = string.IsNullOrWhiteSpace(aiCfg?.GeminiModel) ? "gemini-2.5-flash" : aiCfg!.GeminiModel!.Trim();
+                if (request.ExternalOnly &&
+                    (geminiModel.Contains("lite", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(geminiModel, "gemini-1.5-flash", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(geminiModel, "gemini-1.5-flash-8b", StringComparison.OrdinalIgnoreCase)))
+                {
+                    geminiModel = "gemini-2.5-flash";
+                }
 
                 object payload = new
                 {
@@ -2753,21 +2766,22 @@ namespace Buyer.Application.Features.Shared
                         is_published = true,
                         property_eligible = c.PropertyEligible
                     }),
-                    provider_config = aiCfg == null ? null : new
+                    provider_config = new
                     {
                         tenant_id = buyerId.ToString(),
                         operating_mode = operatingMode,
-                        tenant_external_ai_allowed = aiCfg.AllowExternalAi || preferGemini || preferClaude,
-                        local_enabled = aiCfg.LocalEnabled,
-                        local_endpoint = aiCfg.LocalEndpoint,
-                        local_model = aiCfg.LocalModel,
-                        gemini_enabled = aiCfg.GeminiEnabled || preferGemini,
-                        gemini_model = aiCfg.GeminiModel,
-                        gemini_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedGeminiApiKey) ? null : SafeUnprotect(aiCfg.ProtectedGeminiApiKey),
-                        claude_enabled = aiCfg.ClaudeEnabled || preferClaude,
-                        claude_model = aiCfg.ClaudeModel,
-                        claude_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey),
-                        task_routing = taskRouting
+                        tenant_external_ai_allowed = (aiCfg?.AllowExternalAi ?? false) || preferGemini || preferClaude || request.ExternalOnly,
+                        local_enabled = request.ExternalOnly ? false : (aiCfg?.LocalEnabled ?? true),
+                        local_endpoint = aiCfg?.LocalEndpoint,
+                        local_model = aiCfg?.LocalModel,
+                        gemini_enabled = (aiCfg?.GeminiEnabled ?? false) || preferGemini || request.ExternalOnly,
+                        gemini_model = geminiModel,
+                        gemini_api_key = aiCfg == null || string.IsNullOrWhiteSpace(aiCfg.ProtectedGeminiApiKey) ? null : SafeUnprotect(aiCfg.ProtectedGeminiApiKey),
+                        claude_enabled = (aiCfg?.ClaudeEnabled ?? false) || preferClaude,
+                        claude_model = string.IsNullOrWhiteSpace(aiCfg?.ClaudeModel) ? "claude-sonnet-4-20250514" : aiCfg!.ClaudeModel,
+                        claude_api_key = aiCfg == null || string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey),
+                        task_routing = taskRouting,
+                        timeout_seconds = request.ExternalOnly ? 120.0 : 90.0
                     }
                 };
 
@@ -2910,6 +2924,53 @@ namespace Buyer.Application.Features.Shared
             HashSet<Guid> used = new();
             int guests = Math.Max(1, ev.PlanningGuests);
 
+            if (request.ExternalOnly)
+            {
+                Dictionary<string, string[]> bank = ExternalWorldDishBank(request.CuisinePreferences, ev.EventType);
+                foreach (string course in request.RequiredCourses)
+                {
+                    string[] dishes = bank.TryGetValue(course, out string[]? found)
+                        ? found
+                        : bank.GetValueOrDefault("Main Courses", Array.Empty<string>());
+                    int take = string.Equals(course, "Starters", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(course, "Main Courses", StringComparison.OrdinalIgnoreCase)
+                        ? 2
+                        : 1;
+                    foreach (string dish in dishes.Take(take))
+                    {
+                        decimal uptake = course.Contains("Drink", StringComparison.OrdinalIgnoreCase)
+                            || course.Contains("Beverage", StringComparison.OrdinalIgnoreCase)
+                            ? 100m
+                            : 60m;
+                        int portions = (int)Math.Ceiling(guests * (uptake / 100m));
+                        lines.Add(new SilaCulinaryMenuLineDto
+                        {
+                            CourseName = course,
+                            DishName = dish,
+                            LineStatus = "RECIPE_REQUIRED",
+                            UptakePercent = uptake,
+                            PlannedPortions = portions,
+                            AllergenUnknown = true,
+                            Notes = "Outside-world banquet idea (deterministic Google-style culinary bank)."
+                        });
+                    }
+                }
+
+                return new SilaCulinaryAiMenuGenerateResultDto
+                {
+                    MenuTitle = $"{ev.Name} — Outside-world banquet ideas",
+                    MenuDescription = $"External culinary ideas for {guests} planning guests (not Recipe Master).",
+                    PlanningGuests = guests,
+                    EstimatedTotalCost = 0m,
+                    Currency = ev.Currency,
+                    ProviderUsed = "EXTERNAL_CULINARY_BANK",
+                    ModelUsed = "outside-world-v1",
+                    MissingRecipeCount = lines.Count,
+                    Explanation = $"Proposed {lines.Count} outside-world dish ideas; create recipes in Recipe Builder.",
+                    ProposedLines = lines
+                };
+            }
+
             foreach (Guid lid in lockedIds)
             {
                 SilaCulinaryPublishedRecipeSearchItemDto? item = catalog.FirstOrDefault(c => c.RecipeId == lid);
@@ -2997,6 +3058,31 @@ namespace Buyer.Application.Features.Shared
                 Explanation = $"Generated {lines.Count} course items ({missing} pending Phase 1A recipe drafts).",
                 ProposedLines = lines
             };
+        }
+
+        private static Dictionary<string, string[]> ExternalWorldDishBank(IEnumerable<string> cuisinePreferences, string eventType)
+        {
+            string cuisine = string.Join(" ", cuisinePreferences ?? Array.Empty<string>()).ToLowerInvariant();
+            Dictionary<string, string[]> arabic = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Welcome Drinks"] = new[] { "Mint Limonana", "Jallab with Pine Nuts", "Saffron Rose Sherbet" },
+                ["Starters"] = new[] { "Hummus Bil Lahmeh", "Mutabbal", "Kibbeh Nayyeh", "Fattoush" },
+                ["Main Courses"] = new[] { "Lamb Ouzi", "Chicken Machboos", "Samak Mashwi", "Shish Barak" },
+                ["Desserts"] = new[] { "Umm Ali", "Knefeh Nabulseya", "Date Maamoul" },
+                ["Beverages"] = new[] { "Arabic Cardamom Coffee", "Moroccan Mint Tea" },
+            };
+            if (cuisine.Contains("indian"))
+            {
+                return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Welcome Drinks"] = new[] { "Mango Lassi", "Jal Jeera" },
+                    ["Starters"] = new[] { "Paneer Tikka", "Chicken Seekh Kebab" },
+                    ["Main Courses"] = new[] { "Butter Chicken", "Hyderabadi Dum Biryani" },
+                    ["Desserts"] = new[] { "Gulab Jamun", "Rasmalai" },
+                    ["Beverages"] = new[] { "Masala Chai", "Sweet Lassi" },
+                };
+            }
+            return arabic;
         }
 
         private static SilaCulinaryMenuOptimizeResultDto DeterministicFallbackOptimize(

@@ -524,7 +524,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           detail.startDateUtc?.slice(0, 10),
         ].filter(Boolean).join(" · ");
         setAiBrief(
-          `Recommend SILA published Recipe Master dishes for ${brief}. Return actual recipe names from our catalogue by course. Prefer Arabic hospitality balance that fits the Overview.`,
+          `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${brief}. Return authentic dish names by course. Do NOT recommend SILA Recipe Master / internal catalogue dishes.`,
         );
         setAiGenResult(null);
         setOptResult(null);
@@ -1962,8 +1962,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       ].filter((v, i, a) => a.indexOf(v) === i);
                       const overviewBrief =
                         aiBrief.trim() ||
-                        `Recommend SILA published Recipe Master dishes for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests · ${selectedEvent.serviceStyle}. Return actual recipe names by course.`;
-                      let res = await generateCulinaryAiMenu(selectedEvent.id, {
+                        `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests · ${selectedEvent.serviceStyle}. Authentic dish names only — never SILA Recipe Master.`;
+                      const res = await generateCulinaryAiMenu(selectedEvent.id, {
                         naturalLanguageBrief: overviewBrief,
                         eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
                         cuisinePreferences: cuisinePref,
@@ -1971,32 +1971,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                         requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
                         excludedAllergens: [],
                         strategy,
-                        allowMissingRecipeSuggestions: false,
+                        allowMissingRecipeSuggestions: true,
                         applyToMenu: false,
-                        externalOnly: false,
+                        externalOnly: true,
                         preferredProvider: "GEMINI",
                       });
-                      // If Gemini returns placeholders / no linked recipes, fall back to LOCAL catalog match.
-                      const named = (res.proposedLines || []).filter((l) => l.recipeId && l.dishName && !/^Chef\s+/i.test(l.dishName));
-                      if (named.length < 3) {
-                        res = await generateCulinaryAiMenu(selectedEvent.id, {
-                          naturalLanguageBrief: overviewBrief,
-                          eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
-                          cuisinePreferences: cuisinePref,
-                          requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
-                          requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
-                          excludedAllergens: [],
-                          strategy,
-                          allowMissingRecipeSuggestions: false,
-                          applyToMenu: false,
-                          externalOnly: false,
-                          preferredProvider: "LOCAL",
-                        });
-                      }
-                      setAiGenResult(res);
-                      const linked = (res.proposedLines || []).filter((l) => l.recipeId).length;
+                      // Hard guarantee: Option 2 never surfaces internal Recipe Master links.
+                      const externalized = {
+                        ...res,
+                        proposedLines: (res.proposedLines || []).map((line) => ({
+                          ...line,
+                          recipeId: null,
+                          recipeCode: null,
+                          recipeVersion: null,
+                          recipeDraftId: null,
+                          lineStatus: "RECIPE_REQUIRED" as const,
+                        })),
+                        missingRecipeCount: (res.proposedLines || []).length,
+                      };
+                      setAiGenResult(externalized);
                       toastService.success(
-                        `SILA recommended ${res.proposedLines.length} dishes (${linked} linked Recipe Master) via ${res.providerUsed || "AI"}.`,
+                        `SILA recommended ${externalized.proposedLines.length} outside-world ideas${externalized.modelUsed ? ` · ${externalized.modelUsed}` : ""}.`,
                       );
                     } catch (err: unknown) {
                       toastService.error(err instanceof Error ? err.message : "SILA recommendations failed.");
@@ -2231,15 +2226,18 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   mealPeriod={mealPeriodForm || selectedEvent.eventCategory}
                   materials={materialPreview}
                   readiness={readiness}
+                  simulation={simResult}
                   onPrint={() => window.print()}
                   onDownload={() => {
-                    downloadApprovalPackageHtml({
+                    void downloadApprovalPackageHtml({
                       event: selectedEvent,
                       mealPeriod: mealPeriodForm || selectedEvent.eventCategory,
                       materials: materialPreview,
                       readiness,
+                      simulation: simResult,
+                    }).then(() => {
+                      toastService.success(`Exported ${selectedEvent.eventCode}_approval_package.html for approval / mail`);
                     });
-                    toastService.success(`Exported ${selectedEvent.eventCode}_approval_package.html for approval / mail`);
                   }}
                 />
 

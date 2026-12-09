@@ -62,7 +62,7 @@ interface CulinaryEventMenuStudioPanelProps {
   externalAiBusy: boolean;
   /** Option 1 — local AI engine over internal / published Recipe Master only. */
   onRunInternalAi: (strategy: string) => Promise<void> | void;
-  /** Option 2 — Gemini outside-world ideas; never recommend internal recipes. */
+  /** Option 2 — SILA Culinary Intelligence outside ideas; never recommend internal Recipe Master. */
   onRunExternalAi: (strategy: string) => Promise<void> | void;
   aiGenResult: SilaCulinaryAiMenuGenerateResult | null;
   optResult: SilaCulinaryMenuOptimizeResult | null;
@@ -85,7 +85,7 @@ function buildOverviewParts(event: SilaCulinaryEvent, overview: EventOverviewCon
 }
 
 function buildExternalBrief(event: SilaCulinaryEvent, overview: EventOverviewContext): string {
-  return `Recommend SILA published Recipe Master dishes for ${buildOverviewParts(event, overview)}. Return actual recipe names from our catalogue by course (Welcome Drinks, Starters, Main Courses, Desserts, Beverages). Prefer Arabic hospitality balance that fits the Overview.`;
+  return `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${buildOverviewParts(event, overview)}. Return authentic dish names by course (Welcome Drinks, Starters, Main Courses, Desserts, Beverages) that appear on hotel & catering menus — e.g. Mint Limonana, Hummus Bil Lahmeh, Lamb Ouzi, Umm Ali. Do NOT recommend SILA Recipe Master / internal catalogue dishes.`;
 }
 
 const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> = ({
@@ -164,8 +164,6 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     () => aiGenResult?.proposedLines ?? [],
     [aiGenResult],
   );
-  const suggestionSource = suggestionLines.length ? "gemini" : "empty";
-
   const visibleGroups = useMemo(
     () =>
       courseFilter === "All"
@@ -174,29 +172,33 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     [courseFilter, groupedPublished],
   );
 
+  // Menu types stay minimized by default; only auto-open when a single course filter is chosen.
   useEffect(() => {
     if (courseFilter !== "All") {
-      setExpandedPublishCourse((prev) => (prev === courseFilter ? prev : courseFilter));
+      setExpandedPublishCourse(courseFilter);
       return;
     }
-    const firstWithItems = visibleGroups.find((g) => g.items.length > 0)?.course ?? null;
-    setExpandedPublishCourse((prev) => (prev && visibleGroups.some((g) => g.course === prev) ? prev : firstWithItems));
+    setExpandedPublishCourse((prev) =>
+      prev && visibleGroups.some((g) => g.course === prev) ? prev : null,
+    );
   }, [courseFilter, visibleGroups]);
 
+  // Selected menu courses default collapsed; keep open only if that course still exists.
   useEffect(() => {
-    const preferred = normalizeCourseName(recipeCourse);
-    const match = selectedByCourse.find((g) => g.course === preferred)?.course
-      ?? selectedByCourse[0]?.course
-      ?? null;
-    setExpandedSelectedCourse((prev) => (prev && selectedByCourse.some((g) => g.course === prev) ? prev : match));
-  }, [selectedByCourse, recipeCourse]);
+    setExpandedSelectedCourse((prev) =>
+      prev && selectedByCourse.some((g) => g.course === prev) ? prev : null,
+    );
+  }, [selectedByCourse]);
 
   const aiPanel = (
     <section className={`aep-ai-rec${aiExpanded ? " is-expanded" : ""}`} data-testid="event-menu-option-ai">
       <header className="aep-ai-rec__toolbar">
         <div className="aep-ai-rec__title">
-          <p className="aep-panel__eyebrow">Option 2</p>
+          <p className="aep-panel__eyebrow">Option 2 · Outside world</p>
           <h3>SILA&apos;s Recommendations</h3>
+          <p className="aep-panel__hint">
+            SILA Culinary Intelligence researches banquet dishes from the outside world — never Recipe Master.
+          </p>
         </div>
         <div className="aep-overview-chips aep-overview-chips--tight" aria-label="Overview inputs">
           {[...new Set([
@@ -239,21 +241,21 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           value={aiBrief}
           onChange={(e) => onAiBriefChange(e.target.value)}
           placeholder={externalBrief}
-          aria-label="SILA recommendation brief from Overview"
+          aria-label="SILA outside-world brief from Overview"
         />
         <div className="aep-ai-rec__control-row">
           <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onAiBriefChange(externalBrief)}>
             Refresh
           </button>
           <span className="aep-provider-pill is-live">
-            <Sparkles size={12} /> Gemini
+            <Sparkles size={12} /> SILA Culinary Intelligence
           </span>
-          <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="Recommendation strategy">
+          <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="Outside-world strategy">
             {[
               { id: "BALANCED", label: "Balanced" },
               { id: "PREMIUM", label: "Premium" },
-              { id: "STOCK_AWARE", label: "Stock" },
-              { id: "LOWEST_COST", label: "Cost" },
+              { id: "STOCK_AWARE", label: "Seasonal" },
+              { id: "LOWEST_COST", label: "Value" },
             ].map((s) => (
               <button
                 key={s.id}
@@ -293,12 +295,12 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
         <div className="aep-ai-result__meta">
           <strong>
             {suggestionLines.length
-              ? `Recommended recipes (${suggestionLines.length})`
-              : "No recommendations yet"}
+              ? `SILA recommendations (${suggestionLines.length})`
+              : "No SILA recommendations yet"}
           </strong>
           {aiGenResult ? (
-            <span className={`aep-provider-pill${/gemini/i.test(aiGenResult.providerUsed) ? " is-live" : ""}`}>
-              {aiGenResult.providerUsed || "SILA"}
+            <span className={`aep-provider-pill${/sila|gemini|external|claude/i.test(aiGenResult.providerUsed) ? " is-live" : ""}`}>
+              SILA
               {aiGenResult.modelUsed ? ` · ${aiGenResult.modelUsed}` : ""}
             </span>
           ) : null}
@@ -306,35 +308,34 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
         {aiGenResult?.explanation ? <p className="aep-ai-result__explain">{aiGenResult.explanation}</p> : null}
 
         {suggestionLines.length === 0 ? (
-          <p className="aep-empty">Choose a strategy to recommend actual Recipe Master dishes from Overview.</p>
+          <p className="aep-empty">Choose a strategy to ask SILA Culinary Intelligence for outside-world banquet dishes (never internal Recipe Master).</p>
         ) : (
-          <div className={`aep-ai-suggest aep-ai-suggest--${aiDensity}`} data-testid="event-ai-suggest-list">
+          <div className={`aep-ai-suggest aep-ai-suggest--${aiDensity} aep-ai-suggest--external`} data-testid="event-ai-suggest-list">
             {suggestionLines.map((s) => {
               const open = expandedSuggestId === s.id;
+              const initial = (s.dishName || "?").trim().slice(0, 1).toUpperCase();
               return (
-                <article key={s.id} className={`aep-ai-suggest-row${open ? " is-open" : ""}`}>
+                <article key={s.id} className={`aep-ai-suggest-row aep-ai-suggest-row--external${open ? " is-open" : ""}`}>
                   <div className="aep-ai-suggest-row__main">
-                    <div>
-                      <strong>{s.dishName || "Suggestion"}</strong>
+                    <div className="aep-ai-suggest-row__media" aria-hidden="true">{initial}</div>
+                    <div className="aep-ai-suggest-row__body">
+                      <div className="aep-ai-suggest-row__top">
+                        <strong>{s.dishName || "Suggestion"}</strong>
+                        <span className="aep-chip">SILA idea</span>
+                      </div>
                       <div className="aep-ai-suggest-row__meta">
                         <span>{s.courseName || "Course"}</span>
-                        {s.recipeCode ? <code>{s.recipeCode}{s.recipeVersion != null ? ` v${s.recipeVersion}` : ""}</code> : null}
-                        <span>
-                          {s.portionSize != null ? `${s.portionSize} ${s.portionUom || "PORTION"}` : null}
-                          {s.estimatedLineCost != null ? ` · ${formatEventMoney(s.estimatedLineCost, currency)}` : ""}
-                        </span>
+                        {s.notes ? <span>{s.notes}</span> : <span>Outside Recipe Master</span>}
                       </div>
                     </div>
-                    {!s.recipeId ? (
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--sm sila-btn--primary"
-                        onClick={onOpenAiRecipeBuilder}
-                        title="Create Recipe"
-                      >
-                        Create Recipe
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      className="sila-btn sila-btn--sm sila-btn--primary"
+                      onClick={onOpenAiRecipeBuilder}
+                      title="Create Recipe from this SILA idea"
+                    >
+                      Create Recipe
+                    </button>
                   </div>
                   {open && s.notes ? (
                     <div className="aep-ai-suggest-row__ingredients">
