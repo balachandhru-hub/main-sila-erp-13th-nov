@@ -30,6 +30,7 @@ interface SilaMaterialStockByLocationPanelProps {
 }
 
 const toDraft = (qty: number): string => String(qty);
+const EMPTY_DETAIL_INVENTORY: NonNullable<SilaMaterialStockByLocationPanelProps["detailInventory"]> = [];
 
 /** Editable stock availability by plant / storage location for Material Master open + Excel Inventory sheet. */
 const SilaMaterialStockByLocationPanel: React.FC<SilaMaterialStockByLocationPanelProps> = ({
@@ -37,7 +38,7 @@ const SilaMaterialStockByLocationPanel: React.FC<SilaMaterialStockByLocationPane
   materialCode,
   baseUom,
   canEdit,
-  detailInventory = [],
+  detailInventory = EMPTY_DETAIL_INVENTORY,
   onSaved,
 }) => {
   const [rows, setRows] = useState<MaterialStockRow[]>([]);
