@@ -87,7 +87,7 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     return EVENT_MENU_COURSES.map((course) => ({
       course,
       items: groups.get(course) ?? [],
-    })).filter((g) => g.items.length > 0 || courseFilter === course);
+    })).filter((g) => g.items.length > 0 || courseFilter === g.course);
   }, [publishedRecipes, recipeCourse, courseFilter]);
 
   const selectedLines = event.primaryMenu?.lines ?? [];
