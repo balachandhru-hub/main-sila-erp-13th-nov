@@ -11,7 +11,7 @@ export interface MaterialListActions {
   canManage: boolean;
   canManageMasterData: boolean;
   onPrice: (material: SilaMaterial) => void;
-  onDisplay: (material: SilaMaterial) => void;
+  onDisplay?: (material: SilaMaterial) => void;
   onEdit: (material: SilaMaterial) => void;
   onLocations: (material: SilaMaterial) => void;
 }
@@ -62,7 +62,8 @@ const RowActions: React.FC<{ material: SilaMaterial } & MaterialListActions> = (
       title="Display material"
       aria-label={`Display ${material.materialCode}`}
       data-testid="material-display-btn"
-      onClick={() => onDisplay(material)}
+      onClick={() => onDisplay?.(material)}
+      disabled={!onDisplay}
     >
       <Eye size={15} aria-hidden />
     </button>

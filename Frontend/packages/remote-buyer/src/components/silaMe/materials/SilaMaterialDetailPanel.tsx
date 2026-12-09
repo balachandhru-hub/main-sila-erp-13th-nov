@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { EmptyState, Loader, Modal } from "@vosox/shared-ui";
 import { getMaterialDetail, type SilaMaterialDetail } from "../../../api/silaMe/silaMaterialsApi";
+import type { SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
 import { formatDateTime, formatPrice } from "./materialFormat";
 import { resolveStudioKind, StudioCover } from "../recipes/recipeStudioVisuals";
 import SilaMaterialStockByLocationPanel from "./SilaMaterialStockByLocationPanel";
@@ -22,6 +23,8 @@ interface SilaMaterialDetailPanelProps {
   /** Defaults to Inventory so opening a material shows stock by location first. */
   initialTab?: MaterialDetailTab;
   canEditInventory?: boolean;
+  /** List-row seed so Inventory still opens when the detail API is unavailable. */
+  seed?: Pick<SilaMaterial, "materialCode" | "description" | "baseUom" | "materialGroup" | "productCategory" | "source">;
 }
 
 const TABS: Array<{ id: MaterialDetailTab; label: string }> = [
@@ -40,6 +43,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
   onClose,
   initialTab = "inventory",
   canEditInventory = false,
+  seed,
 }) => {
   const [detail, setDetail] = useState<SilaMaterialDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,7 +70,13 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
     };
   }, [materialId, reloadKey]);
 
-  const kind = resolveStudioKind(detail?.materialGroup, detail?.category, detail?.description, detail?.materialCode);
+  const materialCode = detail?.materialCode || seed?.materialCode || "";
+  const description = detail?.description || seed?.description || "";
+  const baseUom = detail?.baseUom || seed?.baseUom || "";
+  const materialGroup = detail?.materialGroup || seed?.materialGroup || null;
+  const category = detail?.category || seed?.productCategory || null;
+  const canShowInventory = !!materialCode && !!baseUom;
+  const kind = resolveStudioKind(materialGroup, category, description, materialCode);
 
   return (
     <Modal
@@ -74,8 +84,8 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
       onClose={onClose}
       size="xl"
       headerProps={{
-        heading: detail ? detail.materialCode : "Material detail",
-        subHeading: detail?.description || "Plant, storage location, inventory and valuation",
+        heading: materialCode || "Material detail",
+        subHeading: description || "Plant, storage location, inventory and valuation",
       }}
       footerProps={{
         secondaryButton: { text: "Close", variant: "secondary", onClick: onClose },
@@ -83,20 +93,28 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
     >
       <div className="sila-root sila-me smat-detail" data-testid="material-detail-panel">
         {loading && <Loader size={24} message="Loading material…" />}
-        {error && <EmptyState variant="error" title="Couldn't load detail" description={error} />}
-        {detail && !loading && (
+        {!loading && error && !canShowInventory && (
+          <EmptyState variant="error" title="Couldn't load detail" description={error} />
+        )}
+        {!loading && canShowInventory && (
           <>
             <div className="smat-detail-hero">
-              <StudioCover kind={kind} title={detail.description || detail.materialCode} />
+              <StudioCover kind={kind} title={description || materialCode} />
               <div>
                 <p className="sila-help">General</p>
-                <h3>{detail.description}</h3>
+                <h3>{description || materialCode}</h3>
                 <p className="sila-help">
-                  {detail.materialType || "Type —"} · {detail.materialGroup || "Group —"} · {detail.category || "Category —"}
-                  {" · "}Base {detail.baseUom} · Source {detail.source || "—"}
+                  {detail?.materialType || "Type —"} · {materialGroup || "Group —"} · {category || "Category —"}
+                  {" · "}Base {baseUom} · Source {detail?.source || seed?.source || "—"}
                 </p>
               </div>
             </div>
+
+            {error && (
+              <div className="sila-alert sila-alert--warning" role="status">
+                Full material detail is unavailable ({error}). Inventory stock by location is still shown from assigned locations.
+              </div>
+            )}
 
             <div className="cs2-nav-tabs smat-detail-tabs" role="tablist" aria-label="Material detail" data-testid="material-detail-tabs">
               {TABS.map((item) => (
@@ -107,6 +125,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
                   aria-selected={tab === item.id}
                   className={`cs2-nav-tab${tab === item.id ? " is-active" : ""}`}
                   onClick={() => setTab(item.id)}
+                  disabled={!detail && item.id !== "inventory"}
                 >
                   {item.label}
                 </button>
@@ -121,17 +140,17 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
                 <div className="sila-card-body">
                   <SilaMaterialStockByLocationPanel
                     materialId={materialId}
-                    materialCode={detail.materialCode}
-                    baseUom={detail.baseUom}
+                    materialCode={materialCode}
+                    baseUom={baseUom}
                     canEdit={canEditInventory}
-                    detailInventory={detail.inventory}
+                    detailInventory={detail?.inventory}
                     onSaved={() => setReloadKey((key) => key + 1)}
                   />
                 </div>
               </section>
             )}
 
-            {tab === "general" && (
+            {detail && tab === "general" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">General</h2></div>
                 <div className="sila-card-body smat-detail-grid">
@@ -147,7 +166,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
               </section>
             )}
 
-            {tab === "plants" && (
+            {detail && tab === "plants" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">Plant assignments</h2></div>
                 <div className="sila-card-body">
@@ -182,7 +201,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
               </section>
             )}
 
-            {tab === "storage" && (
+            {detail && tab === "storage" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">Storage locations</h2></div>
                 <div className="sila-card-body">
@@ -215,7 +234,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
               </section>
             )}
 
-            {tab === "uom" && (
+            {detail && tab === "uom" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">UOM</h2></div>
                 <div className="sila-card-body">
@@ -233,7 +252,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
               </section>
             )}
 
-            {tab === "valuation" && (
+            {detail && tab === "valuation" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">Valuation</h2></div>
                 <div className="sila-card-body smat-detail-grid">
@@ -247,7 +266,7 @@ const SilaMaterialDetailPanel: React.FC<SilaMaterialDetailPanelProps> = ({
               </section>
             )}
 
-            {tab === "integration" && (
+            {detail && tab === "integration" && (
               <section className="sila-card">
                 <div className="sila-card-header"><h2 className="sila-card-title">Integration status</h2></div>
                 <div className="sila-card-body smat-detail-grid">
