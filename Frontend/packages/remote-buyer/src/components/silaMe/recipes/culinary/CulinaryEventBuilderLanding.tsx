@@ -8,8 +8,10 @@ import {
   type InferredCulinaryEventBrief,
 } from "./culinaryEventBriefInference";
 import type { AutonomousPlanStage } from "./culinaryEventAutonomousPlanner";
+import CulinaryEventJourneyBar from "./CulinaryEventJourneyBar";
 import "./CulinaryAiRecipeBuilderLanding.css";
 import "./CulinaryEventBuilderLanding.css";
+import "./CulinaryEventStudioPanels.css";
 
 const EXAMPLES = [
   "Staff party in JBR for 1000 guests, continental buffet",
@@ -104,32 +106,58 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
 
   const defaultKitchen = useMemo(() => pickDefaultKitchen(locations), [locations]);
 
+  const propertyOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const loc of locations) {
+      const id = (loc.propertyId || "").trim();
+      if (!id) continue;
+      if (!map.has(id)) map.set(id, loc.outletName || loc.locationName || id);
+    }
+    return [...map.entries()].map(([id, label]) => ({ id, label }));
+  }, [locations]);
+
+  const venueOptions = useMemo(
+    () =>
+      locations.map((loc) => ({
+        id: loc.locationId,
+        label: loc.locationName,
+        propertyId: loc.propertyId || "",
+      })),
+    [locations],
+  );
+
   const buildDraft = (next: InferredCulinaryEventBrief): EventBuilderDraftForm => {
     const resolved = resolveEventLocationFromHint(next.propertyHint || next.venueHint, locations);
     const kitchen = resolved || defaultKitchen;
-    const guests = next.expectedGuests ?? 0;
+    const guests = next.expectedGuests && next.expectedGuests > 0 ? next.expectedGuests : 100;
+    const mealPeriod =
+      next.mealPeriod ||
+      (/breakfast/i.test(next.eventType || "") ? "Breakfast"
+        : /lunch/i.test(next.eventType || "") ? "Lunch"
+          : /brunch/i.test(next.eventType || "") ? "Brunch"
+            : /dinner|gala/i.test(next.eventType || "") ? "Dinner" : "");
     return {
       name: next.eventName || next.rawBrief.slice(0, 80) || "Untitled event",
       eventType: next.eventType || eventTypes[0] || "Custom Event",
       cuisine: next.cuisine || "",
       serviceStyle: next.serviceStyle || "BUFFET",
-      venueName: resolved?.locationName || next.venueHint || "",
+      venueName: resolved?.locationName || kitchen?.locationName || next.venueHint || "",
       expectedGuests: guests,
-      minGuests: guests > 0 ? Math.round(guests * 0.9) : 0,
-      maxGuests: guests > 0 ? Math.round(guests * 1.1) : 0,
+      minGuests: Math.round(guests * 0.9),
+      maxGuests: Math.round(guests * 1.1),
       guestVarianceTolerance: 10,
       productionBuffer: 5,
       startDate: next.startDateHint || "",
-      startTime: next.startTimeHint || "12:00",
-      endTime: next.endTimeHint || "15:00",
+      startTime: next.startTimeHint || (mealPeriod === "Breakfast" ? "07:00" : mealPeriod === "Dinner" ? "19:00" : "12:00"),
+      endTime: next.endTimeHint || (mealPeriod === "Breakfast" ? "10:00" : mealPeriod === "Dinner" ? "23:00" : "15:00"),
       commercialModel: next.commercialModel || "INTERNAL",
       kitchenLocationId: kitchen?.locationId || "",
       outletLocationId: kitchen?.locationId || "",
-      propertyId: kitchen?.propertyId || resolved?.propertyId || "",
+      propertyId: kitchen?.propertyId || resolved?.propertyId || propertyOptions[0]?.id || "",
       description: next.rawBrief,
       strategy: "BALANCED",
-      mealPeriod: next.mealPeriod || "",
-      requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
+      mealPeriod,
+      requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
       dietaryRequirements: next.dietaryTags || [],
       targetBudget: null,
     };
@@ -203,6 +231,12 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
           </button>
         ))}
       </div>
+
+      <CulinaryEventJourneyBar
+        stages={stages}
+        visible={busy || stages.some((s) => s.status !== "pending")}
+        title="Generate Event progress journey"
+      />
 
       <form
         className="arb-landing__composer"
@@ -321,16 +355,45 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
                 </select>
               </label>
               <label>
-                <span>Venue</span>
-                <input value={draft.venueName} onChange={(e) => patch({ venueName: e.target.value })} />
+                <span>Venue (Location Master)</span>
+                <select
+                  value={draft.kitchenLocationId || ""}
+                  onChange={(e) => {
+                    const loc = locations.find((l) => l.locationId === e.target.value);
+                    patch({
+                      kitchenLocationId: e.target.value,
+                      outletLocationId: e.target.value,
+                      venueName: loc?.locationName || draft.venueName,
+                      propertyId: loc?.propertyId || draft.propertyId,
+                    });
+                  }}
+                >
+                  <option value="">Select venue / kitchen</option>
+                  {venueOptions.map((v) => (
+                    <option key={v.id} value={v.id}>{v.label}</option>
+                  ))}
+                </select>
               </label>
               <label>
-                <span>Property</span>
-                <input
+                <span>Property (Master Data)</span>
+                <select
                   value={draft.propertyId}
-                  onChange={(e) => patch({ propertyId: e.target.value })}
-                  placeholder="From Location Master"
-                />
+                  onChange={(e) => {
+                    const propertyId = e.target.value;
+                    const firstVenue = locations.find((l) => (l.propertyId || "") === propertyId);
+                    patch({
+                      propertyId,
+                      kitchenLocationId: firstVenue?.locationId || draft.kitchenLocationId,
+                      outletLocationId: firstVenue?.locationId || draft.outletLocationId,
+                      venueName: firstVenue?.locationName || draft.venueName,
+                    });
+                  }}
+                >
+                  <option value="">Select property</option>
+                  {propertyOptions.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label} ({p.id})</option>
+                  ))}
+                </select>
               </label>
               <label>
                 <span>Meal period</span>
@@ -553,29 +616,6 @@ const CulinaryEventBuilderLanding: React.FC<CulinaryEventBuilderLandingProps> = 
         </div>
       ) : null}
 
-      {busy || stages.some((s) => s.status !== "pending") ? (
-        <section className="aeb-progress" data-testid="event-prepare-progress" aria-live="polite">
-          <h2>Generating your event plan</h2>
-          <ul>
-            {stages.map((stage) => (
-              <li key={stage.id} data-status={stage.status}>
-                <span>{stage.label}</span>
-                <em>
-                  {stage.status === "running"
-                    ? "In progress"
-                    : stage.status === "done"
-                      ? stage.detail || "Done"
-                      : stage.status === "failed"
-                        ? stage.detail || "Failed"
-                        : stage.status === "skipped"
-                          ? "Skipped"
-                          : "Waiting"}
-                </em>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </div>
   );
 };

@@ -1,0 +1,415 @@
+/* Event Studio panel alignment — journey, menu, ingredients, readiness */
+
+.aep-journey {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #d7e3f4;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f7fbff 0%, #eef5ff 100%);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.aep-journey__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.aep-journey__track {
+  height: 6px;
+  border-radius: 999px;
+  background: #dbe7f6;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.aep-journey__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #0ea5e9, #2563eb);
+  transition: width 0.35s ease;
+}
+
+.aep-journey__steps {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 2px;
+}
+
+.aep-journey__step {
+  flex: 0 0 auto;
+  min-width: 108px;
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.aep-journey__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.aep-journey__step.is-done .aep-journey__dot,
+.aep-journey__step.is-skipped .aep-journey__dot {
+  background: #16a34a;
+}
+
+.aep-journey__step.is-running .aep-journey__dot {
+  background: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18);
+}
+
+.aep-journey__step.is-failed .aep-journey__dot {
+  background: #dc2626;
+}
+
+.aep-journey__label {
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aep-panel {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.aep-panel__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.aep-panel__head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.aep-panel__eyebrow {
+  margin: 0 0 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0284c7;
+  font-weight: 700;
+}
+
+.aep-panel__hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.aep-panel__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.aep-empty {
+  margin: 0;
+  padding: 12px;
+  color: #64748b;
+  font-size: 13px;
+  background: #f8fafc;
+  border-radius: 10px;
+}
+
+.aep-density,
+.aep-course-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aep-density button,
+.aep-course-chips button {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  text-transform: capitalize;
+  cursor: pointer;
+  color: #475569;
+}
+
+.aep-density button.is-active,
+.aep-course-chips button.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+
+.aep-menu-studio__options {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .aep-menu-studio__options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.aep-menu-studio__filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.aep-menu-studio__filters .sila-input {
+  flex: 1 1 160px;
+}
+
+.aep-course-block {
+  margin-top: 12px;
+}
+
+.aep-course-block h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #1e293b;
+}
+
+.aep-recipe-items--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.aep-recipe-items--compact,
+.aep-recipe-items--list {
+  display: grid;
+  gap: 6px;
+}
+
+.aep-recipe-tile {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.aep-recipe-tile code {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.aep-recipe-tile__meta {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.aep-ai-strategies {
+  margin-top: 8px;
+}
+
+.aep-ai-result {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #334155;
+}
+
+.aep-ai-result ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.aep-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 8px;
+}
+
+.aep-selected-menu__list {
+  display: grid;
+  gap: 8px;
+}
+
+.aep-selected-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.aep-selected-row__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #475569;
+  align-items: end;
+}
+
+.aep-selected-row__fields label {
+  display: grid;
+  gap: 2px;
+}
+
+.aep-selected-row__fields .sila-input {
+  width: 88px;
+  min-width: 72px;
+}
+
+.aep-selected-row__fields select.sila-input {
+  width: 120px;
+}
+
+.aep-planned {
+  font-weight: 600;
+  color: #0f172a;
+  padding-bottom: 6px;
+}
+
+.aep-cost-accent {
+  font-weight: 700;
+  color: #0f766e;
+  background: #ccfbf1;
+  border-radius: 8px;
+  padding: 4px 8px;
+  margin-bottom: 2px;
+}
+
+.aep-selected-row__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.aep-ing-board--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.aep-ing-board--compact,
+.aep-ing-board--list {
+  display: grid;
+  gap: 6px;
+}
+
+.aep-ing-tile {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.aep-ing-tile__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.aep-ing-tile__meta,
+.aep-ing-tile__qty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.aep-ing-tile__transfer {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fff7ed;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.aep-consolidate .aep-shortage {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.aep-table {
+  width: 100%;
+  font-size: 13px;
+}
+
+.aep-readiness-grid,
+.aep-review-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 12px;
+}
+
+@media (max-width: 1000px) {
+  .aep-readiness-grid,
+  .aep-review-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.aep-print-package {
+  border: 1px dashed #94a3b8;
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+}
+
+.aep-print-package h3 {
+  margin: 0 0 8px;
+}
+
+.aep-print-package__meta {
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 10px;
+}
+
+.aep-money-aed {
+  color: #0f766e;
+  font-weight: 700;
+}
+
+.aep-reconcile-shell {
+  display: grid;
+  gap: 12px;
+}
+
+.aep-reconcile-shell .aep-panel__head h3 {
+  font-size: 15px;
+}

@@ -66,7 +66,10 @@ import {
   type SilaHistoricalLearningSnapshot,
 } from "../../../../api/silaMe/silaCulinaryReconciliationApi";
 import CulinaryEventBuilderLanding, { type EventBuilderDraftForm } from "./CulinaryEventBuilderLanding";
+import CulinaryEventIngredientsPanel from "./CulinaryEventIngredientsPanel";
+import CulinaryEventJourneyBar from "./CulinaryEventJourneyBar";
 import CulinaryEventLivePanel from "./CulinaryEventLivePanel";
+import CulinaryEventMenuStudioPanel from "./CulinaryEventMenuStudioPanel";
 import CulinaryEventReconcilePanel from "./CulinaryEventReconcilePanel";
 import CulinaryEventStudioHome, { type EventStudioHomeView } from "./CulinaryEventStudioHome";
 import CulinaryEventStudioPortionPanel from "./CulinaryEventStudioPortionPanel";
@@ -78,11 +81,21 @@ import {
   type AutonomousPlanStage,
 } from "./culinaryEventAutonomousPlanner";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
+import {
+  defaultPortionSize,
+  defaultPortionUom,
+  eventDisplayCurrency,
+  formatEventMoney,
+  normalizeCourseName,
+  rememberActiveEvent,
+} from "./culinaryEventMenuHelpers";
 import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
+import { searchLocationUsers, type SilaUserLookup } from "../../../../api/silaMe/silaOrganizationApi";
 import "./CulinarySuite.css";
 import "../SilaStudioProtoTheme.css";
 import "./CulinaryEventPlannerPremium.css";
 import "./CulinaryAiRecipeBuilderLanding.css";
+import "./CulinaryEventStudioPanels.css";
 import "../creationStudio/RecipeCreationStudio.css";
 
 interface CulinaryEventPlannerWorkspaceProps {
@@ -115,7 +128,7 @@ type EventTab =
   | "live"
   | "reconcile";
 
-const EVENT_STUDIO_TABS: Array<{ id: EventTab; label: string }> = [
+const EVENT_STUDIO_TAB_DEFS: Array<{ id: EventTab; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "menu", label: "Menu Studio" },
   { id: "portion", label: "Portion Planning" },
@@ -169,11 +182,34 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   onOpenWorkspace,
 }) => {
   const [topView, setTopView] = useState<TopView>("home");
+  const [viewStack, setViewStack] = useState<TopView[]>(["home"]);
   const [calendarMode, setCalendarMode] = useState<"month" | "week" | "agenda">("agenda");
   const [eventTab, setEventTab] = useState<EventTab>("overview");
   const [guestVarianceTolerance, setGuestVarianceTolerance] = useState(10);
   const [overviewSub, setOverviewSub] = useState<"details" | "sessions" | "guests">("details");
   const [historicalSnapshots, setHistoricalSnapshots] = useState<SilaHistoricalLearningSnapshot[]>([]);
+  const [chefHits, setChefHits] = useState<SilaUserLookup[]>([]);
+  const [mealPeriodForm, setMealPeriodForm] = useState("");
+
+  const goToView = useCallback((next: TopView) => {
+    setTopView(next);
+    setViewStack((prev) => {
+      if (prev[prev.length - 1] === next) return prev;
+      return [...prev, next];
+    });
+  }, []);
+
+  const goBackView = useCallback(() => {
+    setViewStack((prev) => {
+      if (prev.length <= 1) {
+        setTopView("home");
+        return ["home"];
+      }
+      const nextStack = prev.slice(0, -1);
+      setTopView(nextStack[nextStack.length - 1] || "home");
+      return nextStack;
+    });
+  }, []);
 
   const [dashboard, setDashboard] = useState<SilaCulinaryEventDashboard | null>(null);
   const [events, setEvents] = useState<SilaCulinaryEvent[]>([]);
@@ -298,7 +334,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       childrenCount: ev.childrenCount,
       vipCount: ev.vipCount,
       staffMealsCount: ev.staffMealsCount,
-      currency: ev.currency || "AED",
+      currency: eventDisplayCurrency(ev.currency),
       netPricePerGuest: ev.netPricePerGuest ?? 350,
       fixedPackagePrice: ev.fixedPackagePrice,
       targetFoodCostPercent: ev.targetFoodCostPercent,
@@ -312,6 +348,12 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     setSimGuests(ev.guaranteedGuests);
     setSimAllowance(ev.additionalAllowancePercent);
     setSimPrice(ev.netPricePerGuest ?? 350);
+    const mealMatch = (ev.description || "").match(/Meal period:\s*([^·]+)/i);
+    const meal =
+      mealMatch?.[1]?.trim()
+      || (/breakfast|lunch|dinner|brunch/i.test(ev.eventCategory || "") ? String(ev.eventCategory) : "");
+    setMealPeriodForm(meal);
+    rememberActiveEvent(ev.id, ev.eventCode);
   };
 
   const refreshAll = useCallback(async (selectId?: string) => {
@@ -392,7 +434,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     setStatusFilter(status);
     setAttentionFilter(attention);
     setSearchFilter("");
-    setTopView("management");
+    goToView("management");
     try {
       setEvents(await listCulinaryEvents({ status: status || undefined }));
     } catch (err: unknown) {
@@ -416,7 +458,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       const detail = await getCulinaryEvent(eventId);
       setSelectedEvent(detail);
       syncFormFromEvent(detail);
-      setTopView("workspace");
+      goToView("workspace");
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to open event.");
     }
@@ -523,8 +565,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       });
       toastService.success(`Event ${created.eventCode} created.`);
       setShowCreateModal(false);
+      rememberActiveEvent(created.id, created.eventCode);
       await refreshAll(created.id);
-      setTopView("workspace");
+      goToView("workspace");
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to create event.");
     }
@@ -541,18 +584,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     }
     setCreatingFromNl(true);
     setPrepareStages(createInitialAutonomousStages());
+    setMealPeriodForm(draft.mealPeriod || "");
     try {
       const result = await runAutonomousEventPlan(
         {
           draft: {
             ...draft,
+            expectedGuests: draft.expectedGuests > 0 ? draft.expectedGuests : 100,
             brief: nlPrompt || draft.description,
+            mealPeriod: draft.mealPeriod,
           },
           strategy: draft.strategy || "BALANCED",
+          mealPeriod: draft.mealPeriod,
           requiredCourses: draft.requiredCourses,
           dietaryRequirements: draft.dietaryRequirements,
           baseForm: {
             ...form,
+            currency: "AED",
+            propertyId: draft.propertyId || form.propertyId,
+            venueName: draft.venueName || form.venueName,
+            kitchenLocationId: draft.kitchenLocationId || form.kitchenLocationId,
+            outletLocationId: draft.outletLocationId || form.outletLocationId,
             combinedMenuBudget: draft.targetBudget ?? form.combinedMenuBudget,
           },
           createPlanAlternatives: draft.strategy === "BALANCED",
@@ -567,8 +619,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       setMaterialPreview(result.materials);
       setReadiness(result.readiness);
       setHandover(result.handover);
+      rememberActiveEvent(result.event.id, result.event.eventCode);
       await refreshAll(result.event.id);
-      setTopView("workspace");
+      goToView("workspace");
       setEventTab("overview");
       toastService.success(`Event ${result.event.eventCode} prepared — review and adjust.`);
     } catch (err: unknown) {
@@ -686,24 +739,24 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const openHomeView = (view: EventStudioHomeView) => {
     if (view === "live") {
       void showEvents("IN_PROGRESS", null);
-      setTopView("management");
+      goToView("management");
       return;
     }
     if (view === "approvals") {
       void showEvents("PENDING_APPROVAL", null);
-      setTopView("management");
+      goToView("management");
       return;
     }
     if (view === "closed") {
       void showEvents("CLOSED", null);
-      setTopView("management");
+      goToView("management");
       return;
     }
     if (view === "templates") {
-      setTopView("templates");
+      goToView("templates");
       return;
     }
-    setTopView(view);
+    goToView(view as TopView);
   };
 
   const handleSaveEvent = async (nextStep?: number) => {
@@ -775,17 +828,17 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           onPromptChange={setNlPrompt}
           onOpen={openHomeView}
           onPrepareWithAi={() => {
-            setTopView("builder");
+            goToView("builder");
             if (nlPrompt.trim().length >= 2) {
               // Builder continues conversationally from the landing command.
             }
           }}
           onCreateManual={() => {
             setShowCreateModal(true);
-            setTopView("management");
+            goToView("management");
           }}
-          onRecurring={() => setTopView("recurring")}
-          onUseTemplate={() => setTopView("templates")}
+          onRecurring={() => goToView("recurring")}
+          onUseTemplate={() => goToView("templates")}
         />
       ) : null}
 
@@ -798,13 +851,13 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           serviceStyles={SERVICE_STYLES}
           busy={creatingFromNl || loading}
           stages={prepareStages}
-          onBack={() => setTopView("home")}
+          onBack={goBackView}
           onPrepareEvent={(draft) => void handlePrepareMyEvent(draft)}
           onOpenManual={() => {
             setShowCreateModal(true);
-            setTopView("management");
+            goToView("management");
           }}
-          onOpenTemplates={() => setTopView("templates")}
+          onOpenTemplates={() => goToView("templates")}
           onOpenPrevious={() => {
             void showEvents("", null);
           }}
@@ -813,15 +866,20 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
       {topView !== "home" && topView !== "builder" ? (
         <>
+          <CulinaryEventJourneyBar
+            stages={prepareStages}
+            visible={creatingFromNl || prepareStages.some((s) => s.status === "done" || s.status === "running")}
+            title="Event progress journey"
+          />
           <div className="aep-compact-bar">
-            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setTopView("home")}>
-              Event Studio home
+            <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
+              Back
             </button>
             <CulinaryTabs<TopView>
               ariaLabel="Event Studio views"
               testId="event-top-tabs"
               active={topView === "workspace" ? "workspace" : topView}
-              onChange={(next) => setTopView(next)}
+              onChange={(next) => goToView(next)}
               tabs={[
                 { id: "dashboard", label: "Overview" },
                 { id: "management", label: "All Events" },
@@ -840,7 +898,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 testId="event-kpis"
                 columns={6}
                 items={[
-                  { id: "event-today", label: "Today's Events", value: homeKpis.today, tone: "sky", drillLabel: "Show today's events", onClick: () => { setCalendarMode("agenda"); setTopView("calendar"); } },
+                  { id: "event-today", label: "Today's Events", value: homeKpis.today, tone: "sky", drillLabel: "Show today's events", onClick: () => { setCalendarMode("agenda"); goToView("calendar"); } },
                   { id: "event-upcoming", label: "Upcoming Events", value: dashboard?.upcomingEvents ?? 0, hint: `This week ${dashboard?.eventsThisWeek ?? 0} · Month ${dashboard?.eventsThisMonth ?? 0}`, tone: "blue", drillLabel: "Show all upcoming events", selected: topView === "dashboard" && !statusFilter && !attentionFilter, onClick: () => void showEvents("", null) },
                   { id: "event-pending", label: "Pending Approvals", value: dashboard?.awaitingApprovalEvents ?? 0, tone: "amber", drillLabel: "Show events awaiting approval", selected: statusFilter === "PENDING_APPROVAL", onClick: () => void showEvents("PENDING_APPROVAL", null) },
                   { id: "event-live", label: "Live Events", value: homeKpis.live, tone: "indigo", drillLabel: "Show in-progress events", onClick: () => void showEvents("IN_PROGRESS", null) },
@@ -879,7 +937,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       });
                       setShowCreateModal(false);
                       await refreshAll(created.id);
-                      setTopView("workspace");
+                      goToView("workspace");
                       toastService.success(`Created ${created.eventCode} from template ${tpl.name}.`);
                     }}
                   >
@@ -1074,7 +1132,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                             endDateUtc: new Date().toISOString(),
                           });
                           await refreshAll(created.id);
-                          setTopView("workspace");
+                          goToView("workspace");
                           setEventTab("overview");
                           toastService.success(`Created ${created.eventCode} from template.`);
                         } catch (err: unknown) {
@@ -1226,7 +1284,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </div>
 
               <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
-                {EVENT_STUDIO_TABS.map((tab) => (
+                {EVENT_STUDIO_TAB_DEFS.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -1288,8 +1346,58 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       <input className="sila-input" value={form.venueName ?? ""} onChange={(e) => setForm({ ...form, venueName: e.target.value })} />
                     </div>
                     <div className="sila-field">
-                      <label className="sila-label">Responsible Chef</label>
-                      <input className="sila-input" value={form.responsibleChef ?? ""} onChange={(e) => setForm({ ...form, responsibleChef: e.target.value })} />
+                      <label className="sila-label">Responsible Chef (User Master)</label>
+                      <input
+                        className="sila-input"
+                        value={form.responsibleChef ?? ""}
+                        list="event-chef-suggestions"
+                        placeholder="Search user master…"
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setForm({ ...form, responsibleChef: value });
+                          if (value.trim().length >= 2) {
+                            void searchLocationUsers(value.trim(), 12)
+                              .then(setChefHits)
+                              .catch(() => setChefHits([]));
+                          } else {
+                            setChefHits([]);
+                          }
+                        }}
+                      />
+                      <datalist id="event-chef-suggestions">
+                        {chefHits.map((u) => (
+                          <option key={u.userId} value={u.name || u.userName}>
+                            {u.roleName || u.designation || u.email}
+                          </option>
+                        ))}
+                      </datalist>
+                    </div>
+                    <div className="sila-field">
+                      <label className="sila-label">Meal Period</label>
+                      <select
+                        className="sila-select"
+                        value={mealPeriodForm}
+                        onChange={(e) => {
+                          const mealPeriod = e.target.value;
+                          setMealPeriodForm(mealPeriod);
+                          const baseDesc = (form.description || "").replace(/\s*·\s*Meal period:[^·]*/gi, "").trim();
+                          setForm({
+                            ...form,
+                            eventCategory: mealPeriod || form.eventCategory,
+                            description: mealPeriod ? `${baseDesc}${baseDesc ? " · " : ""}Meal period: ${mealPeriod}` : baseDesc,
+                          });
+                        }}
+                      >
+                        <option value="">Not set</option>
+                        <option value="Breakfast">Breakfast</option>
+                        <option value="Lunch">Lunch</option>
+                        <option value="Dinner">Dinner</option>
+                        <option value="Brunch">Brunch</option>
+                      </select>
+                    </div>
+                    <div className="sila-field">
+                      <label className="sila-label">Property</label>
+                      <input className="sila-input" value={form.propertyId ?? ""} onChange={(e) => setForm({ ...form, propertyId: e.target.value })} />
                     </div>
                     <div className="sila-field">
                       <label className="sila-label">Expected Guests</label>
@@ -1339,9 +1447,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       <input className="sila-input" placeholder="Save as template name..." value={templateName} onChange={(e) => setTemplateName(e.target.value)} />
                       <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={async () => {
                         if (!templateName.trim()) return;
-                        await saveCulinaryEventTemplate(selectedEvent.id, templateName.trim());
+                        await handleSaveEvent();
+                        const keyParams = [
+                          `type=${form.eventType}`,
+                          `venue=${form.venueName || ""}`,
+                          `property=${form.propertyId || ""}`,
+                          `guests=${form.expectedGuests}`,
+                          `meal=${mealPeriodForm || form.eventCategory || ""}`,
+                          `service=${form.serviceStyle}`,
+                          `chef=${form.responsibleChef || ""}`,
+                          `currency=AED`,
+                          `courses=${(selectedEvent.primaryMenu?.lines ?? []).map((l) => l.courseName).filter((v, i, a) => a.indexOf(v) === i).join("|")}`,
+                          `dishes=${selectedEvent.primaryMenu?.lines.length ?? 0}`,
+                          `budget=${form.combinedMenuBudget ?? ""}`,
+                        ].join("; ");
+                        await saveCulinaryEventTemplate(
+                          selectedEvent.id,
+                          templateName.trim(),
+                          `Key params: ${keyParams}. ${form.description || ""}`.slice(0, 2000),
+                        );
                         setTemplateName("");
-                        toastService.success("Saved event template.");
+                        toastService.success("Saved event template with key parameters.");
                       }}>Save Template</button>
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
@@ -1450,190 +1576,90 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </>
               )}
 
-              {eventTab === "menu" && (
-                <>
-                <div className="cs2-grid-2">
-                  <section className="cs2-card">
-                    <div className="cs2-card__head"><h3 className="cs2-card__title">Add Published Recipes to Event Menu</h3></div>
-                    <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-                      <input className="sila-input" value={recipeQ} onChange={(e) => setRecipeQ(e.target.value)} placeholder="Search published recipes..." />
-                      <input className="sila-input" style={{ width: 150 }} value={recipeCourse} onChange={(e) => setRecipeCourse(e.target.value)} placeholder="Course" />
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={async () => setPublishedRecipes(await searchPublishedCulinaryRecipes({ query: recipeQ || undefined }))}>
-                        Search
-                      </button>
-                    </div>
-                    <div style={{ display: "grid", gap: 6, maxHeight: 320, overflowY: "auto" }}>
-                      {publishedRecipes.map((r) => (
-                        <div key={`${r.recipeId}-${r.recipeVersion}`} style={{ display: "flex", justifyContent: "space-between", padding: 8, border: "1px solid #e2e8f0", borderRadius: 8 }}>
-                          <div>
-                            <strong>{r.name}</strong> <code>{r.recipeCode} v{r.recipeVersion}</code>
-                            <div style={{ fontSize: 12, color: "#64748b" }}>{r.category} · {r.costPerPortion != null ? `${r.currency} ${r.costPerPortion.toFixed(2)}` : "Cost unavailable"}</div>
-                          </div>
-                          <button
-                            type="button"
-                            className="sila-btn sila-btn--sm sila-btn--primary"
-                            disabled={!selectedEvent.primaryMenuId}
-                            onClick={async () => {
-                              if (!selectedEvent.primaryMenuId) return;
-                              await upsertCulinaryMenuLine(selectedEvent.primaryMenuId, {
-                                courseName: recipeCourse,
-                                itemRole: "MANDATORY",
-                                isLocked: false,
-                                recipeId: r.recipeId,
-                                recipeVersion: r.recipeVersion,
-                                dishName: r.name,
-                                serviceStyle: selectedEvent.serviceStyle,
-                                uptakePercent: selectedEvent.serviceStyle === "BUFFET" ? 60 : 100,
-                                servingFrequency: 1,
-                                portionSize: 180,
-                                portionUom: "G",
-                                isBeverage: r.category.toLowerCase().includes("beverage"),
-                                servingsPerGuest: 1,
-                              });
-                              await openEvent(selectedEvent.id);
-                            }}
-                          >
-                            + Add
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-
-                  <section className="cs2-card">
-                    <div className="cs2-card__head">
-                      <h3 className="cs2-card__title">Selected Event Menu</h3>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--sm sila-btn--secondary"
-                        onClick={() => onOpenWorkspace("ai-planner")}
-                      >
-                        Create Recipe with AI
-                      </button>
-                    </div>
-                    <div style={{ display: "grid", gap: 8 }}>
-                      {(selectedEvent.primaryMenu?.lines ?? []).map((line) => (
-                        <div key={line.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 8, background: "#f8fafc", borderRadius: 8, gap: 8 }}>
-                          <div style={{ flex: 1 }}>
-                            <strong>[{line.courseName}] {line.dishName}</strong>
-                            <div style={{ fontSize: 12, color: "#475569", display: "flex", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
-                              <label>
-                                Participation %
-                                <input
-                                  type="number"
-                                  style={{ width: 64, marginLeft: 4 }}
-                                  className="sila-input"
-                                  defaultValue={line.uptakePercent}
-                                  onBlur={(e) => void handleMenuLinePatch(line, { uptakePercent: Number(e.target.value) || 0 })}
-                                />
-                              </label>
-                              <label>
-                                Portion
-                                <input
-                                  type="number"
-                                  style={{ width: 64, marginLeft: 4 }}
-                                  className="sila-input"
-                                  defaultValue={line.portionSize}
-                                  onBlur={(e) => void handleMenuLinePatch(line, { portionSize: Number(e.target.value) || 1 })}
-                                />
-                                {line.portionUom}
-                              </label>
-                              <span>Planned {line.plannedPortions}</span>
-                              {line.costVisible && line.estimatedLineCost != null ? (
-                                <span>{selectedEvent.currency} {line.estimatedLineCost.toFixed(2)}</span>
-                              ) : null}
-                            </div>
-                          </div>
-                          <div style={{ display: "flex", gap: 4 }}>
-                            {!line.recipeId && !line.recipeDraftId && selectedEvent.primaryMenuId && (
-                              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={async () => {
-                                await createMissingRecipeDraftFromMenuLine(selectedEvent.primaryMenuId!, line.id);
-                                await openEvent(selectedEvent.id);
-                                toastService.success("Recipe Draft created.");
-                              }}>Create Draft</button>
-                            )}
-                            {selectedEvent.primaryMenuId && (
-                              <button type="button" className="sila-btn sila-btn--sm sila-btn--danger" onClick={async () => {
-                                await removeCulinaryMenuLine(selectedEvent.primaryMenuId!, line.id);
-                                await openEvent(selectedEvent.id);
-                              }}>Remove</button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                </div>
-
-                <section className="cs2-card" style={{ marginTop: 12 }}>
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Menu planning preferences</h3>
-                  </div>
-                  <div className="aeb-strategy" style={{ padding: "0 1rem 1rem" }}>
-                    {[
-                      { id: "BALANCED", label: "Balanced Menu", hint: "Variety and cost" },
-                      { id: "LOWEST_COST", label: "Reduce Food Cost", hint: "Meet target budget" },
-                      { id: "STOCK_AWARE", label: "Use Available Stock", hint: "Stock-first selection" },
-                      { id: "PREMIUM", label: "Improve Variety", hint: "Premium options" },
-                    ].map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={aiStrategy === s.id ? "is-active" : undefined}
-                        disabled={aiBusy}
-                        onClick={async () => {
-                          setAiStrategy(s.id);
-                          setAiBusy(true);
-                          try {
-                            if (s.id === "LOWEST_COST") {
-                              const res = await optimizeCulinaryEventMenu(selectedEvent.id, {
-                                maxBudget: optMaxBudget ? Number(optMaxBudget) : selectedEvent.combinedMenuBudget ?? undefined,
-                                requiredDietaryTags: [],
-                                excludedAllergens: [],
-                                strategy: "LOWEST_COST",
-                                applyChanges: true,
-                              });
-                              setOptResult(res);
-                              await openEvent(selectedEvent.id);
-                              toastService.success(res.feasible ? "Menu adjusted to reduce food cost." : "Cost target needs review.");
-                            } else {
-                              const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                                naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
-                                cuisinePreferences: [],
-                                requiredCourses: ["Starters", "Main Courses", "Desserts", "Beverages"],
-                                requiredDietaryTags: [],
-                                excludedAllergens: [],
-                                strategy: s.id,
-                                allowMissingRecipeSuggestions: true,
-                                applyToMenu: true,
-                              });
-                              setAiGenResult(res);
-                              await openEvent(selectedEvent.id);
-                              toastService.success("Menu refreshed.");
-                            }
-                          } finally {
-                            setAiBusy(false);
-                          }
-                        }}
-                      >
-                        <strong>{s.label}</strong>
-                        <span>{s.hint}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {(aiGenResult || optResult) ? (
-                    <div style={{ padding: "0 1rem 1rem", fontSize: 13 }}>
-                      {aiGenResult ? <div>{aiGenResult.explanation}</div> : null}
-                      {optResult ? (
-                        <div>
-                          Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
-                          {optResult.savings != null ? ` · Saved ${optResult.savings}` : ""}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </section>
-                </>
+                            {eventTab === "menu" && (
+                <CulinaryEventMenuStudioPanel
+                  event={selectedEvent}
+                  recipeQ={recipeQ}
+                  onRecipeQChange={setRecipeQ}
+                  recipeCourse={recipeCourse}
+                  onRecipeCourseChange={setRecipeCourse}
+                  publishedRecipes={publishedRecipes}
+                  onSearchPublished={async () => setPublishedRecipes(await searchPublishedCulinaryRecipes({ query: recipeQ || undefined }))}
+                  onAddPublished={async (r, courseName) => {
+                    if (!selectedEvent.primaryMenuId) return;
+                    const course = normalizeCourseName(courseName || recipeCourse);
+                    const isBev = /beverage|drink/i.test(r.category) || course === "Welcome Drinks" || course === "Beverages";
+                    await upsertCulinaryMenuLine(selectedEvent.primaryMenuId, {
+                      courseName: course,
+                      itemRole: "MANDATORY",
+                      isLocked: false,
+                      recipeId: r.recipeId,
+                      recipeVersion: r.recipeVersion,
+                      dishName: r.name,
+                      serviceStyle: selectedEvent.serviceStyle,
+                      uptakePercent: selectedEvent.serviceStyle === "BUFFET" ? 60 : 100,
+                      servingFrequency: 1,
+                      portionSize: defaultPortionSize(course, isBev),
+                      portionUom: defaultPortionUom(course, isBev, r.category),
+                      isBeverage: isBev,
+                      servingsPerGuest: 1,
+                    });
+                    await openEvent(selectedEvent.id);
+                  }}
+                  onPatchLine={handleMenuLinePatch}
+                  onRemoveLine={async (line) => {
+                    if (!selectedEvent.primaryMenuId) return;
+                    await removeCulinaryMenuLine(selectedEvent.primaryMenuId, line.id);
+                    await openEvent(selectedEvent.id);
+                  }}
+                  onCreateDraft={async (line) => {
+                    if (!selectedEvent.primaryMenuId) return;
+                    await createMissingRecipeDraftFromMenuLine(selectedEvent.primaryMenuId, line.id);
+                    await openEvent(selectedEvent.id);
+                    toastService.success("Recipe Draft created.");
+                  }}
+                  onOpenAiRecipeBuilder={() => onOpenWorkspace("ai-planner")}
+                  aiBrief={aiBrief}
+                  onAiBriefChange={setAiBrief}
+                  aiStrategy={aiStrategy}
+                  aiBusy={aiBusy}
+                  onRunAiStrategy={async (strategy) => {
+                    setAiStrategy(strategy);
+                    setAiBusy(true);
+                    try {
+                      if (strategy === "LOWEST_COST") {
+                        const res = await optimizeCulinaryEventMenu(selectedEvent.id, {
+                          maxBudget: optMaxBudget ? Number(optMaxBudget) : selectedEvent.combinedMenuBudget ?? undefined,
+                          requiredDietaryTags: [],
+                          excludedAllergens: [],
+                          strategy: "LOWEST_COST",
+                          applyChanges: true,
+                        });
+                        setOptResult(res);
+                        await openEvent(selectedEvent.id);
+                        toastService.success(res.feasible ? "Menu adjusted to reduce food cost." : "Cost target needs review.");
+                      } else {
+                        const res = await generateCulinaryAiMenu(selectedEvent.id, {
+                          naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
+                          cuisinePreferences: [],
+                          requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
+                          requiredDietaryTags: [],
+                          excludedAllergens: [],
+                          strategy,
+                          allowMissingRecipeSuggestions: true,
+                          applyToMenu: true,
+                        });
+                        setAiGenResult(res);
+                        await openEvent(selectedEvent.id);
+                        toastService.success("Menu refreshed.");
+                      }
+                    } finally {
+                      setAiBusy(false);
+                    }
+                  }}
+                  aiGenResult={aiGenResult}
+                  optResult={optResult}
+                />
               )}
 
               {eventTab === "portion" && (
@@ -1664,54 +1690,40 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </section>
               )}
 
-              {eventTab === "ingredients" && (
-                <section className="cs2-card" data-testid="event-ingredients-panel">
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Ingredients</h3>
-                    <span className="cs2-badge cs2-badge--indigo">{materialPreview.length} lines</span>
-                  </div>
-                  <table className="sila-table" style={{ width: "100%" }}>
-                    <thead>
-                      <tr><th>Dish</th><th>Ingredient</th><th>Material</th><th>Required</th><th>On-Hand</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      {materialPreview.length === 0 ? (
-                        <tr><td colSpan={6}>No ingredient explosion yet. Prepare the event or open Readiness.</td></tr>
-                      ) : (
-                        materialPreview.map((m, idx) => (
-                          <tr key={idx}>
-                            <td>{m.dishName}</td>
-                            <td>{m.ingredientName}</td>
-                            <td>{m.materialCode ? `${m.materialCode} — ${m.materialDescription}` : "Unmapped"}</td>
-                            <td>{m.requiredQty} {m.recipeUom}</td>
-                            <td>{m.onHandStock != null ? `${m.onHandStock} ${m.baseUom || ""}` : "—"}</td>
-                            <td><span className={`cs2-badge ${m.stockIndicator === "SUFFICIENT" ? "cs2-badge--live" : "cs2-badge--warn"}`}>{m.stockIndicator}</span></td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </section>
+                            {eventTab === "ingredients" && (
+                <CulinaryEventIngredientsPanel
+                  materials={materialPreview}
+                  kitchenLabel={selectedEvent.venueName || selectedEvent.kitchenLocationId}
+                  sisterLocationLabel={
+                    plannerLocations.find((l) => l.locationId !== selectedEvent.kitchenLocationId)?.locationName
+                    || "Central Store"
+                  }
+                  onOpenProcurement={() => {
+                    rememberActiveEvent(selectedEvent.id, selectedEvent.eventCode);
+                    onOpenWorkspace("procurement");
+                  }}
+                />
               )}
 
-              {eventTab === "readiness" && (
-                <>
-                <section className="cs2-card">
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Readiness &amp; Procurement</h3>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("mrp")}>Specialist MRP</button>
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("procurement")}>Specialist Procurement</button>
+                            {eventTab === "readiness" && (
+                <div className="aep-readiness-grid" data-testid="event-readiness-panel">
+                <section className="aep-panel">
+                  <header className="aep-panel__head">
+                    <div>
+                      <h3>Readiness &amp; Procurement</h3>
+                      <p className="aep-panel__hint">Consolidated material requirements with shortage and transfer guidance.</p>
                     </div>
-                  </div>
-                  <table className="sila-table" style={{ width: "100%" }}>
+                    <div className="aep-panel__actions">
+                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => { rememberActiveEvent(selectedEvent.id, selectedEvent.eventCode); onOpenWorkspace("mrp"); }}>Specialist MRP</button>
+                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => { rememberActiveEvent(selectedEvent.id, selectedEvent.eventCode); onOpenWorkspace("procurement"); }}>Specialist Procurement</button>
+                    </div>
+                  </header>
+                  <table className="sila-table aep-table">
                     <thead>
                       <tr>
                         <th>Material</th>
                         <th>Required</th>
                         <th>Available</th>
-                        <th>Reserved</th>
-                        <th>Incoming</th>
                         <th>Transfer</th>
                         <th>Net shortage</th>
                         <th>External PR</th>
@@ -1719,20 +1731,19 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     </thead>
                     <tbody>
                       {materialPreview.length === 0 ? (
-                        <tr><td colSpan={8}>Requirements calculate automatically when the event plan is generated.</td></tr>
+                        <tr><td colSpan={6}>Requirements calculate automatically when the event plan is generated.</td></tr>
                       ) : (
                         materialPreview.map((m, idx) => {
                           const required = Number(m.requiredQty) || 0;
                           const onHand = m.onHandStock != null ? Number(m.onHandStock) : null;
                           const shortage = onHand == null ? null : Math.max(0, required - onHand);
+                          const sister = plannerLocations.find((l) => l.locationId !== selectedEvent.kitchenLocationId)?.locationName || "Central Store";
                           return (
                             <tr key={idx}>
                               <td>{m.materialCode ? `${m.materialCode} — ${m.materialDescription}` : m.ingredientName}</td>
                               <td>{required} {m.recipeUom}</td>
                               <td>{onHand != null ? `${onHand} ${m.baseUom || ""}` : "—"}</td>
-                              <td>—</td>
-                              <td>—</td>
-                              <td>—</td>
+                              <td>{shortage != null && shortage > 0 ? `${shortage} ${m.recipeUom} from ${sister}` : "—"}</td>
                               <td>{shortage != null ? `${shortage} ${m.recipeUom}` : "—"}</td>
                               <td>
                                 <span className={`cs2-badge ${shortage && shortage > 0 ? "cs2-badge--warn" : "cs2-badge--live"}`}>
@@ -1746,18 +1757,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     </tbody>
                   </table>
                 </section>
-                <section className="cs2-card" style={{ marginTop: 12 }}>
-                  <div className="cs2-card__head">
-                    <h3 className="cs2-card__title">Mandatory Readiness Checks</h3>
+                <section className="aep-panel">
+                  <header className="aep-panel__head">
+                    <div>
+                      <h3>Mandatory Readiness Checks</h3>
+                    </div>
                     {readiness && (
                       <span className={`cs2-badge ${readiness.readyForApproval ? "cs2-badge--live" : "cs2-badge--warn"}`}>
                         {readiness.passedCount} Pass · {readiness.warningCount} Warn · {readiness.blockedCount} Block
                       </span>
                     )}
-                  </div>
+                  </header>
                   {(readiness?.checks ?? []).map((chk) => (
                     <div key={chk.checkCode} style={{ padding: 6, borderBottom: "1px solid #f1f5f9", fontSize: 13 }}>
                       <strong>[{chk.status}] {chk.label}:</strong> {chk.detail}
+                      {chk.recommendedAction ? ` — ${chk.recommendedAction}` : ""}
                     </div>
                   ))}
                   {handover && (
@@ -1766,46 +1780,56 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     </div>
                   )}
                 </section>
-                </>
+                </div>
               )}
 
               {eventTab === "costing" && (
                 <section className="cs2-card">
                   <div className="cs2-card__head">
                     <h3 className="cs2-card__title">Costing &amp; P&amp;L</h3>
-                    <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onOpenWorkspace("event-pnl")}>
+                    <button
+                      type="button"
+                      className="sila-btn sila-btn--sm sila-btn--secondary"
+                      onClick={() => {
+                        rememberActiveEvent(selectedEvent.id, selectedEvent.eventCode);
+                        onOpenWorkspace("event-pnl");
+                      }}
+                    >
                       Open Event P&amp;L Studio
                     </button>
                   </div>
+                  <p className="aep-panel__hint" style={{ marginTop: 0 }}>
+                    Linked to working event {selectedEvent.eventCode}. All amounts display in AED.
+                  </p>
                   <div className="rcs-kpi" style={{ marginBottom: 16 }} data-testid="event-costing-summary">
-                    <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong>
+                    <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong className="aep-money-aed">
                       {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                        ? `${selectedEvent.currency} ${selectedEvent.totalEstimatedMenuCost.toFixed(0)}`
+                        ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
                         : "—"}
                     </strong></div>
-                    <div className="rcs-kpi__card"><em>Cost / guest</em><strong>
+                    <div className="rcs-kpi__card"><em>Cost / guest</em><strong className="aep-money-aed">
                       {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                        ? `${selectedEvent.currency} ${(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests).toFixed(2)}`
+                        ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
                         : "—"}
                     </strong></div>
-                    <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget</em><strong>
+                    <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget</em><strong className="aep-money-aed">
                       {selectedEvent.combinedMenuBudget != null
-                        ? `${selectedEvent.currency} ${Number(selectedEvent.combinedMenuBudget).toFixed(0)}`
+                        ? formatEventMoney(Number(selectedEvent.combinedMenuBudget), selectedEvent.currency)
                         : "—"}
                     </strong></div>
-                    <div className="rcs-kpi__card"><em>Budget variance</em><strong>
+                    <div className="rcs-kpi__card"><em>Budget variance</em><strong className="aep-money-aed">
                       {selectedEvent.remainingMenuBudget != null
-                        ? `${selectedEvent.currency} ${selectedEvent.remainingMenuBudget.toFixed(0)}`
+                        ? formatEventMoney(selectedEvent.remainingMenuBudget, selectedEvent.currency)
                         : "—"}
                     </strong></div>
-                    <div className="rcs-kpi__card rcs-kpi__card--blue"><em>Net revenue</em><strong>
+                    <div className="rcs-kpi__card rcs-kpi__card--blue"><em>Net revenue</em><strong className="aep-money-aed">
                       {(selectedEvent.netPricePerGuest ?? 0) > 0
-                        ? `${selectedEvent.currency} ${((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests).toFixed(0)}`
+                        ? formatEventMoney((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests, selectedEvent.currency)
                         : "Internal"}
                     </strong></div>
-                    <div className="rcs-kpi__card"><em>Contribution</em><strong>
+                    <div className="rcs-kpi__card"><em>Contribution</em><strong className="aep-money-aed">
                       {(selectedEvent.netPricePerGuest ?? 0) > 0 && selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                        ? `${selectedEvent.currency} ${(((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests) - selectedEvent.totalEstimatedMenuCost).toFixed(0)}`
+                        ? formatEventMoney(((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests) - selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
                         : "—"}
                     </strong></div>
                   </div>
@@ -1855,12 +1879,74 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
               {eventTab === "review" && (
                 <>
-              {customerPreview && (
-                <section className="cs2-card">
-                  <div className="cs2-card__head">
+                <section className="aep-print-package" data-testid="event-approval-package" id="event-approval-print">
+                  <header className="aep-panel__head">
                     <div>
-                      <h3 className="cs2-card__title">{customerPreview.eventName} — {customerPreview.menuTitle}</h3>
-                      <div style={{ fontSize: 12, color: "#475569" }}>{customerPreview.venueName} · {customerPreview.startDateUtc.slice(0, 10)} · {customerPreview.serviceStyle}</div>
+                      <h3>Consolidated Approval Package</h3>
+                      <p className="aep-print-package__meta">
+                        {selectedEvent.eventCode} · {selectedEvent.name} · {selectedEvent.venueName || "—"} · Guests {selectedEvent.planningGuests}
+                        {" · "}{mealPeriodForm || selectedEvent.eventCategory || "Meal n/a"}
+                        {" · "}Chef {selectedEvent.responsibleChef || "—"}
+                        {" · "}{formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)} food cost
+                      </p>
+                    </div>
+                    <div className="aep-panel__actions">
+                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => window.print()}>
+                        Print / PDF
+                      </button>
+                      <button
+                        type="button"
+                        className="sila-btn sila-btn--sm sila-btn--primary"
+                        onClick={async () => {
+                          const rep = await exportCulinaryEventReport(selectedEvent.id, "APPROVAL_PACKAGE");
+                          downloadEventReportResult(rep);
+                          toastService.success(`Exported ${rep.fileName} for approval / mail`);
+                        }}
+                      >
+                        Download for mail
+                      </button>
+                    </div>
+                  </header>
+                  <div className="aep-review-grid">
+                    <div>
+                      <strong>Menu</strong>
+                      <ul>
+                        {(selectedEvent.primaryMenu?.lines ?? []).map((line) => (
+                          <li key={line.id}>
+                            [{line.courseName}] {line.dishName} · {line.portionSize} {line.portionUom} · Planned {line.plannedPortions}
+                            {line.estimatedLineCost != null ? ` · ${formatEventMoney(line.estimatedLineCost, selectedEvent.currency)}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <strong>Procurement shortfall</strong>
+                      <ul>
+                        {materialPreview
+                          .filter((m) => m.onHandStock != null && Number(m.requiredQty) > Number(m.onHandStock))
+                          .slice(0, 12)
+                          .map((m, idx) => (
+                            <li key={idx}>
+                              {m.materialCode || m.ingredientName}: need {m.requiredQty} {m.recipeUom}, on hand {m.onHandStock}
+                            </li>
+                          ))}
+                      </ul>
+                      <strong>Readiness</strong>
+                      <ul>
+                        {(readiness?.checks ?? []).slice(0, 8).map((chk) => (
+                          <li key={chk.checkCode}>[{chk.status}] {chk.label}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+
+              {customerPreview && (
+                <section className="aep-panel">
+                  <div className="aep-panel__head">
+                    <div>
+                      <h3>{customerPreview.eventName} — {customerPreview.menuTitle}</h3>
+                      <div className="aep-panel__hint">{customerPreview.venueName} · {customerPreview.startDateUtc.slice(0, 10)} · {customerPreview.serviceStyle}</div>
                     </div>
                     <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => window.print()}>Print Customer Menu</button>
                   </div>
@@ -1881,10 +1967,10 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </section>
               )}
 
-                <div className="cs2-grid-2" style={{ marginTop: 12 }}>
-                  <section className="cs2-card">
-                    <div className="cs2-card__head">
-                      <h3 className="cs2-card__title">Review &amp; Approval Workspace</h3>
+                <div className="aep-review-grid" style={{ marginTop: 12 }}>
+                  <section className="aep-panel">
+                    <div className="aep-panel__head">
+                      <h3>Review &amp; Approval Workspace</h3>
                       {readiness && (
                         <span className={`cs2-badge ${readiness.readyForApproval ? "cs2-badge--live" : "cs2-badge--warn"}`}>
                           {readiness.passedCount} Pass · {readiness.warningCount} Warn · {readiness.blockedCount} Block
@@ -1932,9 +2018,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     </div>
                   </section>
 
-                  <section className="cs2-card">
-                    <div className="cs2-card__head">
-                      <h3 className="cs2-card__title">Event Reports &amp; MRP Handover</h3>
+                  <section className="aep-panel">
+                    <div className="aep-panel__head">
+                      <h3>Event Reports &amp; MRP Handover</h3>
                       {handover && (
                         <span className={`cs2-badge ${handover.mrpReady ? "cs2-badge--live" : "cs2-badge--warn"}`}>
                           {handover.mrpReady ? "MRP Ready" : "Review Warnings"}
@@ -1960,29 +2046,12 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                           <div style={{ color: "#b45309", marginTop: 4 }}>Warnings: {handover.outstandingWarnings.join(" | ")}</div>
                         )}
                         <div style={{ marginTop: 8 }}>
-                          <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={() => onOpenWorkspace("mrp")}>
+                          <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={() => { rememberActiveEvent(selectedEvent.id, selectedEvent.eventCode); onOpenWorkspace("mrp"); }}>
                             Launch Event MRP
                           </button>
                         </div>
                       </div>
                     )}
-                    <div style={{ marginTop: 12, padding: 12, border: "1px solid #cfe3f7", borderRadius: 12, background: "#f8fbff" }}>
-                      <strong>Approval package</strong>
-                      <div style={{ fontSize: 12, color: "#64748b", margin: "4px 0 8px" }}>
-                        Local verified export for in-workspace review. PDF immersive preview hardens in a follow-up; APPROVAL_PACKAGE export is available now.
-                      </div>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--sm sila-btn--primary"
-                        onClick={async () => {
-                          const rep = await exportCulinaryEventReport(selectedEvent.id, "APPROVAL_PACKAGE");
-                          downloadEventReportResult(rep);
-                          toastService.success(`Exported ${rep.fileName}`);
-                        }}
-                      >
-                        Download Approval Package
-                      </button>
-                    </div>
                   </section>
                 </div>
                 </>
@@ -2004,7 +2073,15 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               )}
 
               {eventTab === "reconcile" && (
-                <section className="cs2-card" data-testid="event-reconcile-panel-wrap">
+                <section className="aep-panel aep-reconcile-shell" data-testid="event-reconcile-panel-wrap">
+                  <header className="aep-panel__head">
+                    <div>
+                      <h3>Reconciliation &amp; Closure</h3>
+                      <p className="aep-panel__hint">
+                        Align actual guests, waste, leftovers, and operational closure for {selectedEvent.eventCode}. Amounts use AED.
+                      </p>
+                    </div>
+                  </header>
                   <CulinaryEventReconcilePanel event={selectedEvent} />
                 </section>
               )}
@@ -2105,7 +2182,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <span>{readiness?.readyForApproval ? "Ready for approval" : readiness ? `${readiness.warningCount} warnings` : "Draft"}</span>
                 </div>
                 <div className="rcs-footer__actions">
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => setTopView("home")}>
+                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
                     Cancel
                   </button>
                   <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => void handleSaveEvent()} disabled={!selectedEvent}>
