@@ -929,7 +929,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       ) : null}
 
       {topView !== "builder" ? (
-        <header className="aep-topbar" data-testid="event-studio-topbar">
+        <header className="aep-topbar aep-topbar--hero" data-testid="event-studio-topbar">
           <div className="aep-topbar__studios" role="tablist" aria-label="Event studios">
             {([
               { id: "events" as const, label: "Event Studio" },
@@ -948,60 +948,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </button>
             ))}
           </div>
-
-          {topView === "workspace" && selectedEvent ? (
-            <div className="aep-topbar__event" data-testid="event-studio-header">
-              <strong className="aep-topbar__title" title={selectedEvent.name} data-testid="event-studio-event-name">{selectedEvent.name}</strong>
-              <span
-                className={`aep-topbar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
-                title={selectedEvent.status}
-              >
-                {selectedEvent.status.replace(/_/g, " ")}
-              </span>
-              <span className="aep-topbar__meta" title={[
-                selectedEvent.eventCode,
-                selectedEvent.eventType,
-                selectedEvent.startDateUtc.slice(0, 10),
-                selectedEvent.venueName || "Venue TBD",
-                selectedEvent.responsibleChef || "",
-              ].filter(Boolean).join(" · ")}>
-                <code>{selectedEvent.eventCode}</code>
-                <span>{selectedEvent.eventType}</span>
-                <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
-                <span>{selectedEvent.venueName || "Venue TBD"}</span>
-              </span>
-            </div>
-          ) : null}
-
-          {topView === "workspace" && selectedEvent ? (
-            <div className="aep-topbar__kpis rstudio-kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
-              <div className="rstudio-kpi rstudio-kpi--blue" title="Guests">
-                <span>Guests</span>
-                <strong>{selectedEvent.planningGuests.toLocaleString()}</strong>
-              </div>
-              <div className="rstudio-kpi rstudio-kpi--lavender" title="Recipes">
-                <span>Recipes</span>
-                <strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong>
-              </div>
-              <div
-                className="rstudio-kpi rstudio-kpi--mint"
-                title={selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                  ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                  : "Cost"}
-              >
-                <span>Cost</span>
-                <strong>
-                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                    : "—"}
-                </strong>
-              </div>
-              <div className="rstudio-kpi rstudio-kpi--rose" title="Readiness">
-                <span>Ready</span>
-                <strong>{readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}</strong>
-              </div>
-            </div>
-          ) : null}
 
           <div className="aep-topbar__icons" role="toolbar" aria-label="Event Studio actions">
             <button
@@ -1485,6 +1431,62 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </div>
             </div>
           ) : (
+            <>
+            <div className="aep-event-bar" data-testid="event-studio-header" aria-label="Event identity">
+              <div className="aep-event-bar__main">
+                <strong className="aep-event-bar__title" title={selectedEvent.name} data-testid="event-studio-event-name">
+                  {selectedEvent.name}
+                </strong>
+                <span
+                  className={`aep-event-bar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
+                  title={selectedEvent.status}
+                >
+                  {selectedEvent.status.replace(/_/g, " ")}
+                </span>
+                <span
+                  className="aep-event-bar__meta"
+                  title={[
+                    selectedEvent.eventCode,
+                    selectedEvent.eventType,
+                    selectedEvent.startDateUtc.slice(0, 10),
+                    selectedEvent.venueName || "Venue TBD",
+                    selectedEvent.responsibleChef || "",
+                  ].filter(Boolean).join(" · ")}
+                >
+                  <code>{selectedEvent.eventCode}</code>
+                  <span>{selectedEvent.eventType}</span>
+                  <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
+                  <span>{selectedEvent.venueName || "Venue TBD"}</span>
+                </span>
+              </div>
+              <div className="aep-event-bar__kpis rstudio-kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
+                <div className="rstudio-kpi rstudio-kpi--blue" title="Guests">
+                  <span>Guests</span>
+                  <strong>{selectedEvent.planningGuests.toLocaleString()}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--lavender" title="Recipes">
+                  <span>Recipes</span>
+                  <strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong>
+                </div>
+                <div
+                  className="rstudio-kpi rstudio-kpi--mint"
+                  title={selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
+                    : "Cost"}
+                >
+                  <span>Cost</span>
+                  <strong>
+                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
+                      : "—"}
+                  </strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--rose" title="Readiness">
+                  <span>Ready</span>
+                  <strong>{readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}</strong>
+                </div>
+              </div>
+            </div>
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
               <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
                 {EVENT_STUDIO_TAB_DEFS.map((tab) => (
@@ -2407,6 +2409,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </aside>
               ) : null}
             </div>
+            </>
           )}
         </>
       )}
