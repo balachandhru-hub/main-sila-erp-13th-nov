@@ -520,7 +520,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           detail.startDateUtc?.slice(0, 10),
         ].filter(Boolean).join(" · ");
         setAiBrief(
-          `Invent an original outside-world culinary menu for ${brief}. Do not recommend or reuse our internal Recipe Master dishes — propose new dish concepts from the outside world for each course.`,
+          `Recommend SILA published Recipe Master dishes for ${brief}. Return actual recipe names from our catalogue by course. Prefer Arabic hospitality balance that fits the Overview.`,
         );
         setAiGenResult(null);
         setOptResult(null);
@@ -1947,40 +1947,53 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     setAiStrategy(strategy);
                     setExternalAiBusy(true);
                     try {
-                      const cuisine = (form.eventCategory || selectedEvent.eventCategory || "")
-                        .split(/[,/|;]/)
-                        .map((x) => x.trim())
-                        .filter(Boolean);
-                      const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                        naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
+                      const cuisinePref = [
+                        ...(form.eventCategory || selectedEvent.eventCategory || "")
+                          .split(/[,/|;]/)
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                        "Arabic",
+                      ].filter((v, i, a) => a.indexOf(v) === i);
+                      const overviewBrief =
+                        aiBrief.trim() ||
+                        `Recommend SILA published Recipe Master dishes for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests · ${selectedEvent.serviceStyle}. Return actual recipe names by course.`;
+                      let res = await generateCulinaryAiMenu(selectedEvent.id, {
+                        naturalLanguageBrief: overviewBrief,
                         eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
-                        cuisinePreferences: cuisine.length ? cuisine : ["Arabic"],
+                        cuisinePreferences: cuisinePref,
                         requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
                         requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
                         excludedAllergens: [],
                         strategy,
-                        allowMissingRecipeSuggestions: true,
+                        allowMissingRecipeSuggestions: false,
                         applyToMenu: false,
-                        externalOnly: true,
+                        externalOnly: false,
                         preferredProvider: "GEMINI",
                       });
-                      // Hard guarantee: Option 2 never surfaces internal Recipe Master links.
-                      const externalized: SilaCulinaryAiMenuGenerateResult = {
-                        ...res,
-                        proposedLines: (res.proposedLines || []).map((line) => ({
-                          ...line,
-                          recipeId: null,
-                          recipeCode: null,
-                          recipeVersion: null,
-                          recipeDraftId: null,
-                          lineStatus: "RECIPE_REQUIRED",
-                        })),
-                        missingRecipeCount: (res.proposedLines || []).length,
-                      };
-                      setAiGenResult(externalized);
-                      toastService.success(`Gemini returned ${externalized.proposedLines.length} outside-world ideas (not internal recipes).`);
+                      // If Gemini returns placeholders / no linked recipes, fall back to LOCAL catalog match.
+                      const named = (res.proposedLines || []).filter((l) => l.recipeId && l.dishName && !/^Chef\s+/i.test(l.dishName));
+                      if (named.length < 3) {
+                        res = await generateCulinaryAiMenu(selectedEvent.id, {
+                          naturalLanguageBrief: overviewBrief,
+                          eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
+                          cuisinePreferences: cuisinePref,
+                          requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
+                          requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
+                          excludedAllergens: [],
+                          strategy,
+                          allowMissingRecipeSuggestions: false,
+                          applyToMenu: false,
+                          externalOnly: false,
+                          preferredProvider: "LOCAL",
+                        });
+                      }
+                      setAiGenResult(res);
+                      const linked = (res.proposedLines || []).filter((l) => l.recipeId).length;
+                      toastService.success(
+                        `SILA recommended ${res.proposedLines.length} dishes (${linked} linked Recipe Master) via ${res.providerUsed || "AI"}.`,
+                      );
                     } catch (err: unknown) {
-                      toastService.error(err instanceof Error ? err.message : "Gemini external recommend failed.");
+                      toastService.error(err instanceof Error ? err.message : "SILA recommendations failed.");
                     } finally {
                       setExternalAiBusy(false);
                     }

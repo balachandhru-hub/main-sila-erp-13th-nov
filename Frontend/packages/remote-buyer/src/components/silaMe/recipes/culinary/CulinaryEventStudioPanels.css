@@ -123,17 +123,17 @@
 
 .aep-event-bar--kpis {
   display: block;
-  padding: 0.65rem 0.85rem;
-  margin: 0.45rem 0 0.55rem;
+  padding: 0.28rem 0.55rem;
+  margin: 0.3rem 0 0.4rem;
   border: 1px solid #d5e6f5;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
+  border-radius: 8px;
+  background: #fff;
 }
 
 .aep-event-bar__kpis.rstudio-kpis {
   display: grid !important;
   grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 0.28rem;
   flex: 1 1 auto;
   max-width: none;
   width: 100%;
@@ -143,29 +143,29 @@
 
 .aep-event-bar__kpis .rstudio-kpi {
   min-width: 0;
-  gap: 0.15rem !important;
-  padding: 0.45rem 0.55rem !important;
-  border-radius: 0.65rem !important;
+  gap: 0.02rem !important;
+  padding: 0.16rem 0.28rem !important;
+  border-radius: 0.4rem !important;
   box-shadow: none !important;
   border-width: 1px !important;
 }
 
 .aep-event-bar__kpis--lg .rstudio-kpi {
-  min-height: 3.35rem;
+  min-height: 1.85rem;
 }
 
 .aep-event-bar__kpis .rstudio-kpi span {
-  font-size: 0.62rem !important;
+  font-size: 0.52rem !important;
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  line-height: 1.15;
+  line-height: 1.05;
   white-space: nowrap;
 }
 
 .aep-event-bar__kpis .rstudio-kpi strong {
-  font-size: 0.88rem !important;
-  line-height: 1.2;
+  font-size: 0.68rem !important;
+  line-height: 1.1;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -943,15 +943,41 @@
   }
 }
 
-.aep-menu-studio__filters {
+.aep-menu-studio__toolbar {
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
   margin-bottom: 10px;
 }
 
+.aep-menu-studio__toolbar .aep-ai-strategies {
+  flex: 0 0 auto;
+}
+
+.aep-menu-studio__filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .aep-menu-studio__filters .sila-input {
-  flex: 1 1 160px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+}
+
+.aep-menu-studio__course-select {
+  flex: 0 0 9.5rem !important;
+  max-width: 9.5rem;
+}
+
+.aep-menu-studio__filters .sila-btn {
+  flex: 0 0 auto;
+  height: 34px;
 }
 
 .aep-course-block {
