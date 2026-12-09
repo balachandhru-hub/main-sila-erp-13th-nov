@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Modal, toastService } from "@vosox/shared-ui";
 import {
   confirmMaterialImport,
@@ -23,6 +24,8 @@ interface SilaMaterialExcelPanelProps {
 }
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const TEMPLATE_HELP =
+  "Download template — Materials, Conversions, and optional Inventory (MaterialCode, Plant, StorageLocation, OnHandQty, Uom) for stock by location.";
 
 /** Download template, export and upload (preview, then confirm) of the material Excel file. */
 const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImport, filters, hasFilters, onImported }) => {
@@ -93,37 +96,56 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
   };
 
   const canConfirm = !!preview && preview.fileErrors.length === 0 && preview.invalidRows === 0 && preview.validRows > 0;
+  const idle = busy === "";
 
   return (
     <>
-      <div className="smat-counts">
-        <p className="sila-help" style={{ flexBasis: "100%", margin: 0 }}>
-          Template sheets: Materials, Conversions, and optional Inventory (MaterialCode, Plant, StorageLocation, OnHandQty, Uom) for stock by location.
-        </p>
+      <div className="smat-excel-actions" role="group" aria-label="Material Excel actions">
         {canImport && (
-          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
-            onClick={() => run("template", downloadMaterialTemplate)}>
-            {busy === "template" ? "Downloading..." : "Download template"}
+          <button
+            type="button"
+            className="lic-icon-btn"
+            title={TEMPLATE_HELP}
+            aria-label="Download template"
+            disabled={!idle}
+            onClick={() => run("template", downloadMaterialTemplate)}
+            data-testid="material-download-template"
+          >
+            <Download size={16} aria-hidden />
           </button>
         )}
-        {hasFilters && (
-          <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
-            onClick={() => run("export", () => exportMaterials(filters))}>
-            {busy === "export" ? "Exporting..." : "Export Filtered Results"}
-          </button>
-        )}
-        <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
-          onClick={() => run("export", () => exportMaterials())}>
-          {busy === "export" ? "Exporting..." : hasFilters ? "Export All Authorized Materials" : "Export Excel"}
+        <button
+          type="button"
+          className="lic-icon-btn"
+          title={hasFilters ? "Export Excel (filtered results)" : "Export Excel"}
+          aria-label={hasFilters ? "Export Excel filtered results" : "Export Excel"}
+          disabled={!idle}
+          onClick={() => run("export", () => exportMaterials(hasFilters ? filters : undefined))}
+          data-testid="material-export-excel"
+        >
+          <FileSpreadsheet size={16} aria-hidden />
         </button>
         {canImport && (
           <>
-            <button type="button" className="sila-btn sila-btn--primary sila-btn--sm" disabled={busy !== ""}
-              onClick={() => inputRef.current?.click()}>
-              {busy === "preview" ? "Reading..." : "Upload Excel"}
+            <button
+              type="button"
+              className="lic-icon-btn lic-icon-btn--ok"
+              title="Upload Excel"
+              aria-label={busy === "preview" ? "Reading Excel file" : "Upload Excel"}
+              disabled={!idle}
+              onClick={() => inputRef.current?.click()}
+              data-testid="material-upload-excel"
+            >
+              <Upload size={16} aria-hidden />
             </button>
-            <input ref={inputRef} type="file" accept=".xlsx" hidden aria-label="Material Excel file"
-              onChange={(event) => handleFile(event.target.files?.[0])} />
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".xlsx"
+              hidden
+              aria-label="Material Excel file"
+              onChange={(event) => handleFile(event.target.files?.[0])}
+            />
           </>
         )}
       </div>

@@ -43,6 +43,14 @@ assert.match(stockPanel, /material-inventory-save/);
 const excelPanel = read("../materials/SilaMaterialExcelPanel.tsx");
 assert.match(excelPanel, /stockUpdates/);
 assert.match(excelPanel, /optional Inventory/);
+assert.match(excelPanel, /smat-excel-actions/);
+assert.match(excelPanel, /lic-icon-btn/);
+assert.match(excelPanel, /Download template/);
+assert.match(excelPanel, /Export Excel/);
+assert.match(excelPanel, /<Download size/);
+assert.match(excelPanel, /<FileSpreadsheet size/);
+assert.doesNotMatch(excelPanel, />Download template</, "template is an icon button, not a text label");
+assert.doesNotMatch(excelPanel, />Export Excel</, "export is an icon button, not a text label");
 
 const materialsApi = read("../../../api/silaMe/silaMaterialsApi.ts");
 assert.match(materialsApi, /stockUpdates/);

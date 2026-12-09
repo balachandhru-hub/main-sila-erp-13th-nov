@@ -1922,6 +1922,21 @@ button.lic-kpi {
 }
 
 /* Material Master on the command center look */
+.lic-mm .lic-header__right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.lic-mm .lic-header__right .smat-excel-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
 .lic-mm .lic-header__right .smat-counts {
   display: flex;
   flex-wrap: wrap;
