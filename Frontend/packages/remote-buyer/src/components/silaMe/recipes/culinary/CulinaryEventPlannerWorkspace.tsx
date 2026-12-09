@@ -951,7 +951,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
           {topView === "workspace" && selectedEvent ? (
             <div className="aep-topbar__event" data-testid="event-studio-header">
-              <strong className="aep-topbar__title" title={selectedEvent.name}>{selectedEvent.name}</strong>
+              <strong className="aep-topbar__title" title={selectedEvent.name} data-testid="event-studio-event-name">{selectedEvent.name}</strong>
               <span
                 className={`aep-topbar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
                 title={selectedEvent.status}
