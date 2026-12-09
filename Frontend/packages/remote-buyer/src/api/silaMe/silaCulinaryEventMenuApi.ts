@@ -336,6 +336,8 @@ export interface SilaCulinaryAiMenuGenerateRequest {
   strategy: string;
   allowMissingRecipeSuggestions: boolean;
   applyToMenu: boolean;
+  /** LOCAL | GEMINI | CLAUDE — Event Studio Option 2 prefers GEMINI. */
+  preferredProvider?: string | null;
 }
 
 export interface SilaCulinaryAiMenuGenerateResult {

@@ -210,6 +210,7 @@ class MenuGenerateRequest(BaseModel):
     target_food_cost_percent: float = 28.0
     strategy: str = "BALANCED"
     allow_missing_recipe_suggestions: bool = True
+    preferred_provider: str | None = None
     locked_recipe_ids: list[str] = Field(default_factory=list)
     catalog: list[PublishedRecipeCatalogItem] = Field(default_factory=list)
     provider_config: ProviderRuntimeConfig | None = None

@@ -2687,6 +2687,16 @@ namespace Buyer.Application.Features.Shared
                     .FirstOrDefaultAsync(cancellationToken);
 
                 HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_ENGINE);
+                string preferred = (request.PreferredProvider ?? "").Trim().ToUpperInvariant();
+                bool preferGemini = preferred == "GEMINI";
+                bool preferClaude = preferred == "CLAUDE";
+                string operatingMode = preferGemini || preferClaude
+                    ? "HYBRID"
+                    : (aiCfg?.OperatingMode ?? "LOCAL");
+                Dictionary<string, string> taskRouting = new();
+                if (preferGemini) taskRouting["MENU_GENERATION"] = "GEMINI";
+                else if (preferClaude) taskRouting["MENU_GENERATION"] = "CLAUDE";
+
                 object payload = new
                 {
                     event_type = ev.EventType,
@@ -2703,6 +2713,7 @@ namespace Buyer.Application.Features.Shared
                     target_food_cost_percent = ev.TargetFoodCostPercent,
                     strategy = request.Strategy,
                     allow_missing_recipe_suggestions = request.AllowMissingRecipeSuggestions,
+                    preferred_provider = string.IsNullOrWhiteSpace(preferred) ? null : preferred,
                     locked_recipe_ids = lockedIds.Select(x => x.ToString()),
                     catalog = catalog.Select(c => new
                     {
@@ -2724,17 +2735,18 @@ namespace Buyer.Application.Features.Shared
                     provider_config = aiCfg == null ? null : new
                     {
                         tenant_id = buyerId.ToString(),
-                        operating_mode = aiCfg.OperatingMode,
-                        tenant_external_ai_allowed = aiCfg.AllowExternalAi,
+                        operating_mode = operatingMode,
+                        tenant_external_ai_allowed = aiCfg.AllowExternalAi || preferGemini || preferClaude,
                         local_enabled = aiCfg.LocalEnabled,
                         local_endpoint = aiCfg.LocalEndpoint,
                         local_model = aiCfg.LocalModel,
-                        gemini_enabled = aiCfg.GeminiEnabled,
+                        gemini_enabled = aiCfg.GeminiEnabled || preferGemini,
                         gemini_model = aiCfg.GeminiModel,
                         gemini_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedGeminiApiKey) ? null : SafeUnprotect(aiCfg.ProtectedGeminiApiKey),
-                        claude_enabled = aiCfg.ClaudeEnabled,
+                        claude_enabled = aiCfg.ClaudeEnabled || preferClaude,
                         claude_model = aiCfg.ClaudeModel,
-                        claude_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey)
+                        claude_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey),
+                        task_routing = taskRouting
                     }
                 };
 

@@ -343,6 +343,8 @@ namespace Buyer.Domain.Dtos
         public string Strategy { get; set; } = "BALANCED";
         public bool AllowMissingRecipeSuggestions { get; set; } = true;
         public bool ApplyToMenu { get; set; } = false;
+        /// <summary>LOCAL | GEMINI | CLAUDE — Event Studio Option 2 prefers GEMINI when configured.</summary>
+        public string? PreferredProvider { get; set; }
     }
 
     public class SilaCulinaryAiMenuGenerateResultDto

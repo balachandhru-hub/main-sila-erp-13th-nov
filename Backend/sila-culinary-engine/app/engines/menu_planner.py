@@ -501,29 +501,37 @@ async def generate_ai_menu(req: MenuGenerateRequest) -> MenuGenerateResponse:
     model_used = "sila-menu-planner-v1"
     ai_picks: list[dict] = []
 
+    preferred = (req.preferred_provider or "").strip().upper()
+    routing = dict(req.provider_config.task_routing) if req.provider_config is not None else {}
+    if preferred in ("GEMINI", "CLAUDE", "LOCAL"):
+        routing["MENU_GENERATION"] = preferred
+
     if req.provider_config is not None and (
-        req.provider_config.operating_mode != "LOCAL" or req.provider_config.local_endpoint
+        req.provider_config.operating_mode != "LOCAL"
+        or req.provider_config.local_endpoint
+        or preferred in ("GEMINI", "CLAUDE")
+        or routing.get("MENU_GENERATION") in ("GEMINI", "CLAUDE")
     ):
         try:
             policy = ProviderPolicy(
-                operating_mode=req.provider_config.operating_mode,
+                operating_mode=req.provider_config.operating_mode if preferred not in ("GEMINI", "CLAUDE") else "HYBRID",
                 tenant_id=req.provider_config.tenant_id,
                 local_enabled=req.provider_config.local_enabled,
                 local_endpoint=req.provider_config.local_endpoint,
                 local_model=req.provider_config.local_model,
-                gemini_enabled=req.provider_config.gemini_enabled,
+                gemini_enabled=req.provider_config.gemini_enabled or preferred == "GEMINI",
                 gemini_model=req.provider_config.gemini_model,
                 gemini_api_key_present=bool(req.provider_config.gemini_api_key),
                 gemini_api_key=req.provider_config.gemini_api_key,
-                claude_enabled=req.provider_config.claude_enabled,
+                claude_enabled=req.provider_config.claude_enabled or preferred == "CLAUDE",
                 claude_model=req.provider_config.claude_model,
                 claude_api_key_present=bool(req.provider_config.claude_api_key),
                 claude_api_key=req.provider_config.claude_api_key,
-                tenant_external_ai_allowed=req.provider_config.tenant_external_ai_allowed,
+                tenant_external_ai_allowed=req.provider_config.tenant_external_ai_allowed or preferred in ("GEMINI", "CLAUDE"),
                 timeout_seconds=req.provider_config.timeout_seconds,
                 max_retries=req.provider_config.max_retries,
                 fallback_policy=req.provider_config.fallback_policy,
-                task_routing=req.provider_config.task_routing,
+                task_routing=routing,
             )
             router = AiProviderRouter(
                 {

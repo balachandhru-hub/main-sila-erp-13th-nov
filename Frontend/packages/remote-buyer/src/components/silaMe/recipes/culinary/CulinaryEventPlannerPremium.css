@@ -66,15 +66,12 @@ body:has([data-testid="culinary-events-workspace"]) .cs2-chat-fab {
 }
 
 .aep-compact-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--aep-line);
-  border-radius: 12px;
-  background: #fff;
+  display: none;
+}
+
+.aep-shell.aep-workspace-full,
+.aep-workspace-full {
+  gap: 0.85rem;
 }
 
 .aep-assistant {
