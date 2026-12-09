@@ -116,6 +116,7 @@ import "../creationStudio/RecipeCreationStudio.css";
 
 interface CulinaryEventPlannerWorkspaceProps {
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
+  onExitStudio?: () => void;
 }
 
 type TopView =
@@ -196,6 +197,7 @@ const REPORT_CODES = [
 
 const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps> = ({
   onOpenWorkspace,
+  onExitStudio,
 }) => {
   const [topView, setTopView] = useState<TopView>("home");
   const [viewStack, setViewStack] = useState<TopView[]>(["home"]);
@@ -218,6 +220,10 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const goBackView = useCallback(() => {
     setViewStack((prev) => {
       if (prev.length <= 1) {
+        if (onExitStudio) {
+          onExitStudio();
+          return prev;
+        }
         setTopView("home");
         return ["home"];
       }
@@ -225,7 +231,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       setTopView(nextStack[nextStack.length - 1] || "home");
       return nextStack;
     });
-  }, []);
+  }, [onExitStudio]);
 
   const [dashboard, setDashboard] = useState<SilaCulinaryEventDashboard | null>(null);
   const [events, setEvents] = useState<SilaCulinaryEvent[]>([]);
@@ -922,6 +928,163 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         />
       ) : null}
 
+      {topView !== "builder" ? (
+        <header className="aep-topbar" data-testid="event-studio-topbar">
+          <div className="aep-topbar__studios" role="tablist" aria-label="Event studios">
+            {([
+              { id: "events" as const, label: "Event Studio" },
+              { id: "mrp" as const, label: "Event MRP" },
+              { id: "procurement" as const, label: "Event Procurement" },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={item.id === "events"}
+                className={item.id === "events" ? "is-active" : undefined}
+                onClick={() => onOpenWorkspace(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {topView === "workspace" && selectedEvent ? (
+            <div className="aep-topbar__event" data-testid="event-studio-header">
+              <strong className="aep-topbar__title" title={selectedEvent.name}>{selectedEvent.name}</strong>
+              <span
+                className={`aep-topbar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
+                title={selectedEvent.status}
+              >
+                {selectedEvent.status.replace(/_/g, " ")}
+              </span>
+              <span className="aep-topbar__meta" title={[
+                selectedEvent.eventCode,
+                selectedEvent.eventType,
+                selectedEvent.startDateUtc.slice(0, 10),
+                selectedEvent.venueName || "Venue TBD",
+                selectedEvent.responsibleChef || "",
+              ].filter(Boolean).join(" · ")}>
+                <code>{selectedEvent.eventCode}</code>
+                <span>{selectedEvent.eventType}</span>
+                <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
+                <span>{selectedEvent.venueName || "Venue TBD"}</span>
+              </span>
+            </div>
+          ) : null}
+
+          {topView === "workspace" && selectedEvent ? (
+            <div className="aep-topbar__kpis rstudio-kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
+              <div className="rstudio-kpi rstudio-kpi--blue"><span>Guests</span><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
+              <div className="rstudio-kpi rstudio-kpi--lavender"><span>Recipes</span><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
+              <div className="rstudio-kpi rstudio-kpi--mint"><span>Cost</span><strong>
+                {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                  ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
+                  : "—"}
+              </strong></div>
+              <div className="rstudio-kpi rstudio-kpi--mint"><span>/Guest</span><strong>
+                {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
+                  ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
+                  : "—"}
+              </strong></div>
+              <div className="rstudio-kpi rstudio-kpi--rose"><span>Ready</span><strong>
+                {readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}
+              </strong></div>
+            </div>
+          ) : null}
+
+          <div className="aep-topbar__icons" role="toolbar" aria-label="Event Studio actions">
+            <button
+              type="button"
+              className="rcs-icon-btn"
+              onClick={goBackView}
+              title="Back"
+              aria-label="Back"
+              data-testid="event-page-back"
+            >
+              <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+            {([
+              { id: "dashboard" as const, label: "Overview", Icon: LayoutDashboard },
+              { id: "management" as const, label: "All Events", Icon: List },
+              { id: "calendar" as const, label: "Calendar", Icon: CalendarDays },
+              { id: "recurring" as const, label: "Recurring", Icon: Repeat },
+              { id: "workspace" as const, label: "Workspace", Icon: PanelsTopLeft },
+              { id: "intelligence" as const, label: "Intelligence", Icon: Sparkles },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`aep-page-chrome__btn${topView === item.id ? " is-active" : ""}`}
+                onClick={() => goToView(item.id)}
+                title={item.label}
+                aria-label={item.label}
+                aria-pressed={topView === item.id}
+              >
+                <item.Icon size={15} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            ))}
+            {topView === "workspace" && selectedEvent ? (
+              <>
+                <button
+                  type="button"
+                  className="rcs-icon-btn"
+                  title="Duplicate event"
+                  aria-label="Duplicate event"
+                  data-testid="event-duplicate"
+                  onClick={async () => {
+                    const dup = await duplicateCulinaryEvent(selectedEvent.id);
+                    toastService.success(`Duplicated as ${dup.eventCode}.`);
+                    await refreshAll(dup.id);
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`rcs-icon-btn${assistantOpen ? " is-active" : ""}`}
+                  title={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
+                  aria-label={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
+                  aria-pressed={assistantOpen}
+                  data-testid="event-culinary-intelligence-toggle"
+                  onClick={() => setAssistantOpen((v) => !v)}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rcs-icon-btn rcs-icon-btn--danger"
+                  title="Delete event"
+                  aria-label="Delete event"
+                  data-testid="event-delete"
+                  onClick={() => void handleDeleteEvent(selectedEvent.id, selectedEvent.eventCode)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rcs-icon-btn"
+                  title="Save draft"
+                  aria-label="Save draft"
+                  onClick={() => void handleSaveEvent()}
+                >
+                  <Save size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rcs-icon-btn cs2-icon-btn--primary"
+                  title="Review & Approval"
+                  aria-label="Review and Approval"
+                  onClick={() => handleTabSelect("review")}
+                >
+                  <ClipboardCheck size={14} aria-hidden="true" />
+                </button>
+              </>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
+
       {topView !== "home" && topView !== "builder" ? (
         <>
           <CulinaryEventJourneyBar
@@ -929,42 +1092,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             visible={creatingFromNl || prepareStages.some((s) => s.status === "done" || s.status === "running")}
             title="Event progress journey"
           />
-          {topView !== "workspace" ? (
-            <div className="aep-page-chrome" data-testid="event-page-chrome">
-              <button
-                type="button"
-                className="rcs-icon-btn"
-                onClick={goBackView}
-                title="Back"
-                aria-label="Back"
-                data-testid="event-page-back"
-              >
-                <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-              <div className="aep-page-chrome__actions" role="toolbar" aria-label="Event Studio pages">
-                {([
-                  { id: "dashboard" as const, label: "Overview", Icon: LayoutDashboard },
-                  { id: "management" as const, label: "All Events", Icon: List },
-                  { id: "calendar" as const, label: "Calendar", Icon: CalendarDays },
-                  { id: "recurring" as const, label: "Recurring", Icon: Repeat },
-                  { id: "workspace" as const, label: "Workspace", Icon: PanelsTopLeft },
-                  { id: "intelligence" as const, label: "Intelligence", Icon: Sparkles },
-                ]).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`aep-page-chrome__btn${topView === item.id ? " is-active" : ""}`}
-                    onClick={() => goToView(item.id)}
-                    title={item.label}
-                    aria-label={item.label}
-                    aria-pressed={topView === item.id}
-                  >
-                    <item.Icon size={15} strokeWidth={1.9} aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
 
           {(topView === "dashboard" || topView === "management") ? (
             <div className="aep-kpi-wrap">
@@ -1348,94 +1475,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             </div>
           ) : (
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
-              <header className="aep-event-bar" data-testid="event-studio-header">
-                <button
-                  type="button"
-                  className="rcs-icon-btn rcs-icon-btn--quiet"
-                  onClick={goBackView}
-                  title="Back"
-                  aria-label="Back"
-                  data-testid="event-workspace-back"
-                >
-                  <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-                <div className="aep-event-bar__main">
-                  <strong className="aep-event-bar__title" title={selectedEvent.name}>{selectedEvent.name}</strong>
-                  <span
-                    className={`aep-event-bar__status ${selectedEvent.status === "APPROVED" ? "is-live" : ""}`}
-                    title={selectedEvent.status}
-                  >
-                    {selectedEvent.status.replace(/_/g, " ")}
-                  </span>
-                  <span className="aep-event-bar__meta" title={[
-                    selectedEvent.eventCode,
-                    selectedEvent.eventType,
-                    selectedEvent.startDateUtc.slice(0, 10),
-                    selectedEvent.venueName || "Venue TBD",
-                    selectedEvent.responsibleChef || "",
-                  ].filter(Boolean).join(" · ")}>
-                    <code>{selectedEvent.eventCode}</code>
-                    <span>{selectedEvent.eventType}</span>
-                    <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
-                    <span>{selectedEvent.venueName || "Venue TBD"}</span>
-                  </span>
-                </div>
-                <div className="aep-event-bar__kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
-                  <span title="Guests"><em>Guests</em><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></span>
-                  <span title="Recipes"><em>Recipes</em><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></span>
-                  <span title="Food cost"><em>Cost</em><strong>
-                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                      : "—"}
-                  </strong></span>
-                  <span title="Cost per guest"><em>/Guest</em><strong>
-                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
-                      : "—"}
-                  </strong></span>
-                  <span title="Readiness"><em>Ready</em><strong>
-                    {readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}
-                  </strong></span>
-                </div>
-                <div className="aep-event-bar__actions" data-testid="event-header-actions">
-                  <button
-                    type="button"
-                    className="rcs-icon-btn rcs-icon-btn--quiet"
-                    title="Duplicate event"
-                    aria-label="Duplicate event"
-                    data-testid="event-duplicate"
-                    onClick={async () => {
-                      const dup = await duplicateCulinaryEvent(selectedEvent.id);
-                      toastService.success(`Duplicated as ${dup.eventCode}.`);
-                      await refreshAll(dup.id);
-                    }}
-                  >
-                    <Copy size={14} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className={`rcs-icon-btn rcs-icon-btn--quiet${assistantOpen ? " is-active" : ""}`}
-                    title={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
-                    aria-label={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
-                    aria-pressed={assistantOpen}
-                    data-testid="event-culinary-intelligence-toggle"
-                    onClick={() => setAssistantOpen((v) => !v)}
-                  >
-                    <Sparkles size={14} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="rcs-icon-btn rcs-icon-btn--quiet rcs-icon-btn--danger"
-                    title="Delete event"
-                    aria-label="Delete event"
-                    data-testid="event-delete"
-                    onClick={() => void handleDeleteEvent(selectedEvent.id, selectedEvent.eventCode)}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              </header>
-
               <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
                 {EVENT_STUDIO_TAB_DEFS.map((tab) => (
                   <button
@@ -2356,38 +2395,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </div>
               </aside>
               ) : null}
-
-              <footer className="rcs-footer" data-testid="event-studio-sticky-footer">
-                <div className="rcs-footer__status">
-                  <span>{selectedEvent.status}</span>
-                  <span>{recalcBusy ? "Updating calculations…" : `Rev ${selectedEvent.revisionNumber}`}</span>
-                  <span>{readiness?.readyForApproval ? "Ready for approval" : readiness ? `${readiness.warningCount} warnings` : "Draft"}</span>
-                </div>
-                <div className="rcs-footer__actions">
-                  <button type="button" className="rcs-icon-btn" title="Cancel" aria-label="Cancel" onClick={goBackView}>
-                    <X size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="rcs-icon-btn"
-                    title="Save draft"
-                    aria-label="Save draft"
-                    onClick={() => void handleSaveEvent()}
-                    disabled={!selectedEvent}
-                  >
-                    <Save size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="rcs-icon-btn cs2-icon-btn--primary"
-                    title="Review & Approval"
-                    aria-label="Review and Approval"
-                    onClick={() => handleTabSelect("review")}
-                  >
-                    <ClipboardCheck size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              </footer>
             </div>
           )}
         </>

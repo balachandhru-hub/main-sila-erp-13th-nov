@@ -8,18 +8,20 @@ import "./CulinarySuite.css";
 interface CulinaryMenuEventWorkspacesProps {
   mode: "menus" | "events" | "procurement" | "food-cost";
   onOpenWorkspace: (target: CulinaryWorkspaceKind) => void;
+  onExitStudio?: () => void;
 }
 
 const CulinaryMenuEventWorkspaces: React.FC<CulinaryMenuEventWorkspacesProps> = ({
   mode,
   onOpenWorkspace,
+  onExitStudio,
 }) => {
   if (mode === "menus") {
     return <CulinaryMenuStudioWorkspace onOpenWorkspace={onOpenWorkspace} />;
   }
 
   if (mode === "events") {
-    return <CulinaryEventPlannerWorkspace onOpenWorkspace={onOpenWorkspace} />;
+    return <CulinaryEventPlannerWorkspace onOpenWorkspace={onOpenWorkspace} onExitStudio={onExitStudio} />;
   }
 
   if (mode === "procurement") {
