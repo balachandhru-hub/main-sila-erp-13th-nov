@@ -975,21 +975,31 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
           {topView === "workspace" && selectedEvent ? (
             <div className="aep-topbar__kpis rstudio-kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
-              <div className="rstudio-kpi rstudio-kpi--blue"><span>Guests</span><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
-              <div className="rstudio-kpi rstudio-kpi--lavender"><span>Recipes</span><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
-              <div className="rstudio-kpi rstudio-kpi--mint"><span>Cost</span><strong>
-                {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+              <div className="rstudio-kpi rstudio-kpi--blue" title="Guests">
+                <span>Guests</span>
+                <strong>{selectedEvent.planningGuests.toLocaleString()}</strong>
+              </div>
+              <div className="rstudio-kpi rstudio-kpi--lavender" title="Recipes">
+                <span>Recipes</span>
+                <strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong>
+              </div>
+              <div
+                className="rstudio-kpi rstudio-kpi--mint"
+                title={selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
                   ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                  : "—"}
-              </strong></div>
-              <div className="rstudio-kpi rstudio-kpi--mint"><span>/Guest</span><strong>
-                {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                  ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
-                  : "—"}
-              </strong></div>
-              <div className="rstudio-kpi rstudio-kpi--rose"><span>Ready</span><strong>
-                {readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}
-              </strong></div>
+                  : "Cost"}
+              >
+                <span>Cost</span>
+                <strong>
+                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
+                    : "—"}
+                </strong>
+              </div>
+              <div className="rstudio-kpi rstudio-kpi--rose" title="Readiness">
+                <span>Ready</span>
+                <strong>{readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}</strong>
+              </div>
             </div>
           ) : null}
 
@@ -1004,26 +1014,6 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             >
               <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
             </button>
-            {([
-              { id: "dashboard" as const, label: "Overview", Icon: LayoutDashboard },
-              { id: "management" as const, label: "All Events", Icon: List },
-              { id: "calendar" as const, label: "Calendar", Icon: CalendarDays },
-              { id: "recurring" as const, label: "Recurring", Icon: Repeat },
-              { id: "workspace" as const, label: "Workspace", Icon: PanelsTopLeft },
-              { id: "intelligence" as const, label: "Intelligence", Icon: Sparkles },
-            ]).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`aep-page-chrome__btn${topView === item.id ? " is-active" : ""}`}
-                onClick={() => goToView(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                aria-pressed={topView === item.id}
-              >
-                <item.Icon size={15} strokeWidth={1.9} aria-hidden="true" />
-              </button>
-            ))}
             {topView === "workspace" && selectedEvent ? (
               <>
                 <button
@@ -1080,7 +1070,28 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <ClipboardCheck size={14} aria-hidden="true" />
                 </button>
               </>
-            ) : null}
+            ) : (
+              ([
+                { id: "dashboard" as const, label: "Overview", Icon: LayoutDashboard },
+                { id: "management" as const, label: "All Events", Icon: List },
+                { id: "calendar" as const, label: "Calendar", Icon: CalendarDays },
+                { id: "recurring" as const, label: "Recurring", Icon: Repeat },
+                { id: "workspace" as const, label: "Workspace", Icon: PanelsTopLeft },
+                { id: "intelligence" as const, label: "Intelligence", Icon: Sparkles },
+              ]).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`aep-page-chrome__btn${topView === item.id ? " is-active" : ""}`}
+                  onClick={() => goToView(item.id)}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-pressed={topView === item.id}
+                >
+                  <item.Icon size={15} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              ))
+            )}
           </div>
         </header>
       ) : null}

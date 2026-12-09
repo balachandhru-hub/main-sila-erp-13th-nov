@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Expand, LayoutGrid, List, Minimize2, Rows3, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Expand, LayoutGrid, List, Minimize2, Rows3, Sparkles, X } from "lucide-react";
 import type {
   SilaCulinaryAiMenuGenerateResult,
   SilaCulinaryEvent,
@@ -109,6 +109,8 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   const [courseFilter, setCourseFilter] = useState<string>("All");
   const [aiExpanded, setAiExpanded] = useState(false);
   const [expandedSuggestId, setExpandedSuggestId] = useState<string | null>(null);
+  const [expandedPublishCourse, setExpandedPublishCourse] = useState<string | null>(null);
+  const [expandedSelectedCourse, setExpandedSelectedCourse] = useState<string | null>(null);
   const [ingredientCache, setIngredientCache] = useState<Record<string, SilaRecipeIngredient[] | "loading" | "error">>({});
   const currency = eventDisplayCurrency(event.currency);
 
@@ -136,16 +138,50 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   }, [publishedRecipes, recipeCourse, courseFilter]);
 
   const selectedLines = event.primaryMenu?.lines ?? [];
+  const selectedByCourse = useMemo(() => {
+    const map = new Map<string, SilaCulinaryMenuLine[]>();
+    for (const course of EVENT_MENU_COURSES) map.set(course, []);
+    for (const line of selectedLines) {
+      const course = normalizeCourseName(line.courseName);
+      const bucket = map.get(course) ?? map.get("Other")!;
+      bucket.push(line);
+      map.set(course, bucket);
+    }
+    return EVENT_MENU_COURSES
+      .map((course) => ({ course, lines: map.get(course) ?? [] }))
+      .filter((g) => g.lines.length > 0);
+  }, [selectedLines]);
+
   const suggestionLines = useMemo(() => {
     if (aiGenResult?.proposedLines?.length) return aiGenResult.proposedLines;
     return selectedLines;
   }, [aiGenResult, selectedLines]);
   const suggestionSource = aiGenResult?.proposedLines?.length ? "gemini" : selectedLines.length ? "menu" : "empty";
 
-  const visibleGroups =
-    courseFilter === "All"
-      ? groupedPublished
-      : groupedPublished.filter((g) => g.course === courseFilter);
+  const visibleGroups = useMemo(
+    () =>
+      courseFilter === "All"
+        ? groupedPublished
+        : groupedPublished.filter((g) => g.course === courseFilter),
+    [courseFilter, groupedPublished],
+  );
+
+  useEffect(() => {
+    if (courseFilter !== "All") {
+      setExpandedPublishCourse((prev) => (prev === courseFilter ? prev : courseFilter));
+      return;
+    }
+    const firstWithItems = visibleGroups.find((g) => g.items.length > 0)?.course ?? null;
+    setExpandedPublishCourse((prev) => (prev && visibleGroups.some((g) => g.course === prev) ? prev : firstWithItems));
+  }, [courseFilter, visibleGroups]);
+
+  useEffect(() => {
+    const preferred = normalizeCourseName(recipeCourse);
+    const match = selectedByCourse.find((g) => g.course === preferred)?.course
+      ?? selectedByCourse[0]?.course
+      ?? null;
+    setExpandedSelectedCourse((prev) => (prev && selectedByCourse.some((g) => g.course === prev) ? prev : match));
+  }, [selectedByCourse, recipeCourse]);
 
   const loadIngredients = async (line: SilaCulinaryMenuLine) => {
     const key = line.recipeId || line.id;
@@ -435,44 +471,58 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
             {visibleGroups.length === 0 ? (
               <p className="aep-empty">Search published recipes to populate the course boards.</p>
             ) : (
-              visibleGroups.map((group) => (
-                <div key={group.course} className="aep-course-block">
-                  <h4>{group.course}</h4>
-                  {group.items.length === 0 ? (
-                    <p className="aep-empty">No published recipes in this course yet.</p>
-                  ) : (
-                    <div className={`aep-recipe-items aep-recipe-items--${density}`}>
-                      {group.items.map((r) => {
-                        const course = normalizeCourseName(group.course);
-                        const isBev = /beverage|drink/i.test(r.category) || course === "Welcome Drinks" || course === "Beverages";
-                        return (
-                          <article key={`${r.recipeId}-${r.recipeVersion}`} className="aep-recipe-tile">
-                            <div>
-                              <strong>{r.name}</strong>
-                              <code>{r.recipeCode} v{r.recipeVersion}</code>
-                              <div className="aep-recipe-tile__meta">
-                                {r.category}
-                                {r.costPerPortion != null
-                                  ? ` · ${formatEventMoney(r.costPerPortion, r.currency || currency)}`
-                                  : " · Cost unavailable"}
-                                {` · ${defaultPortionSize(course, isBev)} ${defaultPortionUom(course, isBev, r.category)}`}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="sila-btn sila-btn--sm sila-btn--primary"
-                              disabled={!event.primaryMenuId}
-                              onClick={() => void onAddPublished(r, course)}
-                            >
-                              Select
-                            </button>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ))
+              visibleGroups.map((group) => {
+                const open = expandedPublishCourse === group.course;
+                return (
+                  <div key={group.course} className={`aep-course-block${open ? " is-open" : " is-collapsed"}`}>
+                    <button
+                      type="button"
+                      className="aep-course-block__toggle"
+                      aria-expanded={open}
+                      onClick={() => setExpandedPublishCourse(open ? null : group.course)}
+                    >
+                      {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      <strong>{group.course}</strong>
+                      <span>{group.items.length}</span>
+                    </button>
+                    {open ? (
+                      group.items.length === 0 ? (
+                        <p className="aep-empty">No published recipes in this course yet.</p>
+                      ) : (
+                        <div className={`aep-recipe-items aep-recipe-items--${density}`}>
+                          {group.items.map((r) => {
+                            const course = normalizeCourseName(group.course);
+                            const isBev = /beverage|drink/i.test(r.category) || course === "Welcome Drinks" || course === "Beverages";
+                            return (
+                              <article key={`${r.recipeId}-${r.recipeVersion}`} className="aep-recipe-tile">
+                                <div>
+                                  <strong>{r.name}</strong>
+                                  <code>{r.recipeCode} v{r.recipeVersion}</code>
+                                  <div className="aep-recipe-tile__meta">
+                                    {r.category}
+                                    {r.costPerPortion != null
+                                      ? ` · ${formatEventMoney(r.costPerPortion, r.currency || currency)}`
+                                      : " · Cost unavailable"}
+                                    {` · ${defaultPortionSize(course, isBev)} ${defaultPortionUom(course, isBev, r.category)}`}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="sila-btn sila-btn--sm sila-btn--primary"
+                                  disabled={!event.primaryMenuId}
+                                  onClick={() => void onAddPublished(r, course)}
+                                >
+                                  Select
+                                </button>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : null}
+                  </div>
+                );
+              })
             )}
           </div>
         </section>
@@ -496,80 +546,103 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           <span className="cs2-badge cs2-badge--indigo">{selectedLines.length} dishes</span>
         </header>
         <div className="aep-selected-menu__list">
-          {selectedLines.length === 0 ? (
+          {selectedByCourse.length === 0 ? (
             <p className="aep-empty">No dishes yet — select published recipes or generate AI recommendations.</p>
           ) : (
-            selectedLines.map((line) => (
-              <article key={line.id} className="aep-selected-row">
-                <div className="aep-selected-row__main">
-                  <strong>
-                    [{line.courseName}] {line.dishName}
-                  </strong>
-                  <div className="aep-selected-row__fields">
-                    <label>
-                      Course
-                      <select
-                        className="sila-input"
-                        value={normalizeCourseName(line.courseName)}
-                        onChange={(e) => void onPatchLine(line, { courseName: e.target.value })}
-                      >
-                        {EVENT_MENU_COURSES.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Participation %
-                      <input
-                        type="number"
-                        className="sila-input"
-                        defaultValue={line.uptakePercent}
-                        onBlur={(e) => void onPatchLine(line, { uptakePercent: Number(e.target.value) || 0 })}
-                      />
-                    </label>
-                    <label>
-                      Portion
-                      <input
-                        type="number"
-                        className="sila-input"
-                        defaultValue={line.portionSize}
-                        onBlur={(e) => void onPatchLine(line, { portionSize: Number(e.target.value) || 1 })}
-                      />
-                    </label>
-                    <label>
-                      UOM
-                      <select
-                        className="sila-input"
-                        value={line.portionUom || defaultPortionUom(line.courseName, line.isBeverage)}
-                        onChange={(e) => void onPatchLine(line, { portionUom: e.target.value })}
-                      >
-                        {[line.portionUom, ...PORTION_UOMS]
-                          .filter((u, i, arr) => u && arr.indexOf(u) === i)
-                          .map((u) => (
-                            <option key={u} value={u}>{u}</option>
-                          ))}
-                      </select>
-                    </label>
-                    <span className="aep-planned">Planned {line.plannedPortions}</span>
-                    {line.costVisible && line.estimatedLineCost != null ? (
-                      <span className="aep-cost-accent">{formatEventMoney(line.estimatedLineCost, currency)}</span>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="aep-selected-row__actions">
-                  {!line.recipeId && !line.recipeDraftId && event.primaryMenuId ? (
-                    <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => void onCreateDraft(line)}>
-                      Create Draft
-                    </button>
+            selectedByCourse.map((group) => {
+              const open = expandedSelectedCourse === group.course;
+              return (
+                <section
+                  key={group.course}
+                  className={`aep-selected-course${open ? " is-open" : " is-collapsed"}`}
+                  data-testid={`event-selected-course-${group.course}`}
+                >
+                  <button
+                    type="button"
+                    className="aep-selected-course__toggle"
+                    aria-expanded={open}
+                    onClick={() => setExpandedSelectedCourse(open ? null : group.course)}
+                  >
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    <strong>{group.course}</strong>
+                    <span>{group.lines.length}</span>
+                  </button>
+                  {open ? (
+                    <div className="aep-selected-course__body">
+                      {group.lines.map((line) => (
+                        <article key={line.id} className="aep-selected-row">
+                          <div className="aep-selected-row__main">
+                            <strong>{line.dishName}</strong>
+                            <div className="aep-selected-row__fields">
+                              <label>
+                                Course
+                                <select
+                                  className="sila-input"
+                                  value={normalizeCourseName(line.courseName)}
+                                  onChange={(e) => void onPatchLine(line, { courseName: e.target.value })}
+                                >
+                                  {EVENT_MENU_COURSES.map((c) => (
+                                    <option key={c} value={c}>{c}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label>
+                                Participation %
+                                <input
+                                  type="number"
+                                  className="sila-input"
+                                  defaultValue={line.uptakePercent}
+                                  onBlur={(e) => void onPatchLine(line, { uptakePercent: Number(e.target.value) || 0 })}
+                                />
+                              </label>
+                              <label>
+                                Portion
+                                <input
+                                  type="number"
+                                  className="sila-input"
+                                  defaultValue={line.portionSize}
+                                  onBlur={(e) => void onPatchLine(line, { portionSize: Number(e.target.value) || 1 })}
+                                />
+                              </label>
+                              <label>
+                                UOM
+                                <select
+                                  className="sila-input"
+                                  value={line.portionUom || defaultPortionUom(line.courseName, line.isBeverage)}
+                                  onChange={(e) => void onPatchLine(line, { portionUom: e.target.value })}
+                                >
+                                  {[line.portionUom, ...PORTION_UOMS]
+                                    .filter((u, i, arr) => u && arr.indexOf(u) === i)
+                                    .map((u) => (
+                                      <option key={u} value={u}>{u}</option>
+                                    ))}
+                                </select>
+                              </label>
+                              <span className="aep-planned">Planned {line.plannedPortions}</span>
+                              {line.costVisible && line.estimatedLineCost != null ? (
+                                <span className="aep-cost-accent">{formatEventMoney(line.estimatedLineCost, currency)}</span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="aep-selected-row__actions">
+                            {!line.recipeId && !line.recipeDraftId && event.primaryMenuId ? (
+                              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => void onCreateDraft(line)}>
+                                Create Draft
+                              </button>
+                            ) : null}
+                            {event.primaryMenuId ? (
+                              <button type="button" className="sila-btn sila-btn--sm sila-btn--danger" onClick={() => void onRemoveLine(line)}>
+                                Remove
+                              </button>
+                            ) : null}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
                   ) : null}
-                  {event.primaryMenuId ? (
-                    <button type="button" className="sila-btn sila-btn--sm sila-btn--danger" onClick={() => void onRemoveLine(line)}>
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-              </article>
-            ))
+                </section>
+              );
+            })
           )}
         </div>
       </section>
