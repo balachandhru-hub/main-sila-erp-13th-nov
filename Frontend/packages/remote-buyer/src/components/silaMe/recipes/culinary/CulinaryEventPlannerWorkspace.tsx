@@ -1348,36 +1348,59 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             </div>
           ) : (
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
-              <header className="rcs-header rstudio-hero rstudio-hero--compact aep-event-hero" data-testid="event-studio-header">
-                <div className="aep-event-hero__nav">
-                  <button
-                    type="button"
-                    className="rcs-icon-btn"
-                    onClick={goBackView}
-                    title="Back"
-                    aria-label="Back"
-                    data-testid="event-workspace-back"
+              <header className="aep-event-bar" data-testid="event-studio-header">
+                <button
+                  type="button"
+                  className="rcs-icon-btn rcs-icon-btn--quiet"
+                  onClick={goBackView}
+                  title="Back"
+                  aria-label="Back"
+                  data-testid="event-workspace-back"
+                >
+                  <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+                <div className="aep-event-bar__main">
+                  <strong className="aep-event-bar__title" title={selectedEvent.name}>{selectedEvent.name}</strong>
+                  <span
+                    className={`aep-event-bar__status ${selectedEvent.status === "APPROVED" ? "is-live" : ""}`}
+                    title={selectedEvent.status}
                   >
-                    <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
-                  </button>
+                    {selectedEvent.status.replace(/_/g, " ")}
+                  </span>
+                  <span className="aep-event-bar__meta" title={[
+                    selectedEvent.eventCode,
+                    selectedEvent.eventType,
+                    selectedEvent.startDateUtc.slice(0, 10),
+                    selectedEvent.venueName || "Venue TBD",
+                    selectedEvent.responsibleChef || "",
+                  ].filter(Boolean).join(" · ")}>
+                    <code>{selectedEvent.eventCode}</code>
+                    <span>{selectedEvent.eventType}</span>
+                    <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
+                    <span>{selectedEvent.venueName || "Venue TBD"}</span>
+                  </span>
                 </div>
-                <div className="rstudio-hero__copy">
-                  <div className="aep-event-hero__top">
-                    <p className="rstudio-kicker">Event Studio</p>
-                  </div>
-                  <div className="rstudio-hero__title-row">
-                    <h2 className="rstudio-hero__title">{selectedEvent.name}</h2>
-                    <span className={`cs2-badge ${selectedEvent.status === "APPROVED" ? "cs2-badge--live" : "cs2-badge--indigo"}`}>{selectedEvent.status}</span>
-                  </div>
-                  <div className="rcs-subtitle">
-                    {selectedEvent.eventCode} · {selectedEvent.eventType} · {selectedEvent.startDateUtc.slice(0, 10)} · {selectedEvent.venueName || "Venue TBD"}
-                    {selectedEvent.responsibleChef ? ` · ${selectedEvent.responsibleChef}` : ""}
-                  </div>
+                <div className="aep-event-bar__kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
+                  <span title="Guests"><em>Guests</em><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></span>
+                  <span title="Recipes"><em>Recipes</em><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></span>
+                  <span title="Food cost"><em>Cost</em><strong>
+                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
+                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
+                      : "—"}
+                  </strong></span>
+                  <span title="Cost per guest"><em>/Guest</em><strong>
+                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
+                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
+                      : "—"}
+                  </strong></span>
+                  <span title="Readiness"><em>Ready</em><strong>
+                    {readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}
+                  </strong></span>
                 </div>
-                <div className="rcs-header__actions" data-testid="event-header-actions">
+                <div className="aep-event-bar__actions" data-testid="event-header-actions">
                   <button
                     type="button"
-                    className="rcs-icon-btn"
+                    className="rcs-icon-btn rcs-icon-btn--quiet"
                     title="Duplicate event"
                     aria-label="Duplicate event"
                     data-testid="event-duplicate"
@@ -1387,57 +1410,31 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       await refreshAll(dup.id);
                     }}
                   >
-                    <Copy size={15} aria-hidden="true" />
+                    <Copy size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    className={`rcs-icon-btn${assistantOpen ? " is-active" : ""}`}
+                    className={`rcs-icon-btn rcs-icon-btn--quiet${assistantOpen ? " is-active" : ""}`}
                     title={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
                     aria-label={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
                     aria-pressed={assistantOpen}
                     data-testid="event-culinary-intelligence-toggle"
                     onClick={() => setAssistantOpen((v) => !v)}
                   >
-                    <Sparkles size={15} aria-hidden="true" />
+                    <Sparkles size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    className="rcs-icon-btn rcs-icon-btn--danger"
+                    className="rcs-icon-btn rcs-icon-btn--quiet rcs-icon-btn--danger"
                     title="Delete event"
                     aria-label="Delete event"
                     data-testid="event-delete"
                     onClick={() => void handleDeleteEvent(selectedEvent.id, selectedEvent.eventCode)}
                   >
-                    <Trash2 size={15} aria-hidden="true" />
+                    <Trash2 size={14} aria-hidden="true" />
                   </button>
                 </div>
               </header>
-
-              <div className="rcs-kpi aep-kpi-row rstudio-kpis" data-testid="event-studio-kpi-strip">
-                <div className="rstudio-kpi rstudio-kpi--blue"><span>Guests</span><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
-                <div className="rstudio-kpi rstudio-kpi--lavender"><span>Recipes</span><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
-                <div className="rstudio-kpi rstudio-kpi--mint"><span>Food cost</span><strong>
-                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                    : "—"}
-                </strong></div>
-                <div className="rstudio-kpi rstudio-kpi--mint"><span>Cost / guest</span><strong>
-                  {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
-                    : "—"}
-                </strong></div>
-                <div className="rstudio-kpi rstudio-kpi--amber"><span>Budget var.</span><strong>
-                  {selectedEvent.remainingMenuBudget != null ? formatEventMoney(selectedEvent.remainingMenuBudget, selectedEvent.currency) : "—"}
-                </strong></div>
-                <div className="rstudio-kpi rstudio-kpi--sky"><span>Revenue</span><strong>
-                  {(selectedEvent.netPricePerGuest ?? 0) > 0
-                    ? formatEventMoney((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests, selectedEvent.currency)
-                    : "Internal"}
-                </strong></div>
-                <div className="rstudio-kpi rstudio-kpi--rose"><span>Readiness</span><strong>
-                  {readiness?.readyForApproval ? "Ready" : readiness ? `${readiness.blockedCount} block` : "—"}
-                </strong></div>
-              </div>
 
               <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
                 {EVENT_STUDIO_TAB_DEFS.map((tab) => (

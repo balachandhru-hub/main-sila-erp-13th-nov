@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Expand, Minimize2, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Expand, LayoutGrid, List, Minimize2, Rows3, Sparkles, X } from "lucide-react";
 import type {
   SilaCulinaryAiMenuGenerateResult,
   SilaCulinaryEvent,
@@ -7,6 +7,7 @@ import type {
   SilaCulinaryMenuOptimizeResult,
   SilaCulinaryPublishedRecipeSearchItem,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
+import { getRecipe, type SilaRecipeIngredient } from "../../../../api/silaMe/silaRecipeApi";
 import {
   EVENT_MENU_COURSES,
   defaultPortionSize,
@@ -104,8 +105,11 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   optResult,
 }) => {
   const [density, setDensity] = useState<EventMenuDensity>("compact");
+  const [aiDensity, setAiDensity] = useState<EventMenuDensity>("list");
   const [courseFilter, setCourseFilter] = useState<string>("All");
   const [aiExpanded, setAiExpanded] = useState(false);
+  const [expandedSuggestId, setExpandedSuggestId] = useState<string | null>(null);
+  const [ingredientCache, setIngredientCache] = useState<Record<string, SilaRecipeIngredient[] | "loading" | "error">>({});
   const currency = eventDisplayCurrency(event.currency);
 
   const overviewBrief = useMemo(() => buildOverviewBrief(event, overview), [event, overview]);
@@ -132,132 +136,230 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   }, [publishedRecipes, recipeCourse, courseFilter]);
 
   const selectedLines = event.primaryMenu?.lines ?? [];
+  const suggestionLines = useMemo(() => {
+    if (aiGenResult?.proposedLines?.length) return aiGenResult.proposedLines;
+    return selectedLines;
+  }, [aiGenResult, selectedLines]);
+  const suggestionSource = aiGenResult?.proposedLines?.length ? "gemini" : selectedLines.length ? "menu" : "empty";
+
   const visibleGroups =
     courseFilter === "All"
       ? groupedPublished
       : groupedPublished.filter((g) => g.course === courseFilter);
 
+  const loadIngredients = async (line: SilaCulinaryMenuLine) => {
+    const key = line.recipeId || line.id;
+    if (!line.recipeId) {
+      setIngredientCache((prev) => ({ ...prev, [key]: [] }));
+      return;
+    }
+    if (ingredientCache[key] && ingredientCache[key] !== "error") return;
+    setIngredientCache((prev) => ({ ...prev, [key]: "loading" }));
+    try {
+      const detail = await getRecipe(line.recipeId, line.recipeVersion ?? undefined);
+      setIngredientCache((prev) => ({ ...prev, [key]: detail.ingredients || [] }));
+    } catch {
+      setIngredientCache((prev) => ({ ...prev, [key]: "error" }));
+    }
+  };
+
+  const toggleSuggestExpand = (line: SilaCulinaryMenuLine) => {
+    const next = expandedSuggestId === line.id ? null : line.id;
+    setExpandedSuggestId(next);
+    if (next) void loadIngredients(line);
+  };
+
   const aiPanel = (
     <section className={`aep-ai-rec${aiExpanded ? " is-expanded" : ""}`} data-testid="event-menu-option-ai">
-      <header className="aep-panel__head">
-        <div>
+      <header className="aep-ai-rec__toolbar">
+        <div className="aep-ai-rec__title">
           <p className="aep-panel__eyebrow">Option 2 · Gemini</p>
           <h3>AI Culinary Recommendation</h3>
-          <p className="aep-panel__hint">
-            Driven by Overview — {overview.mealPeriod || "meal"} · {overview.venueName || event.venueName || "venue"} ·{" "}
-            {overview.guests || event.planningGuests} guests · {overview.serviceStyle || event.serviceStyle}.
-          </p>
+        </div>
+        <div className="aep-overview-chips aep-overview-chips--tight" aria-label="Overview inputs">
+          {[...new Set([
+            overview.eventType || event.eventType,
+            overview.mealPeriod || null,
+            overview.venueName || event.venueName || null,
+            `${overview.guests || event.planningGuests} guests`,
+            overview.serviceStyle || event.serviceStyle || null,
+            overview.cuisine && overview.cuisine !== overview.mealPeriod ? overview.cuisine : null,
+          ].filter(Boolean))].map((chip) => (
+            <span key={String(chip)} className="aep-chip">{chip}</span>
+          ))}
         </div>
         <div className="aep-panel__actions">
           <button
             type="button"
-            className="sila-btn sila-btn--sm sila-btn--secondary"
+            className="rcs-icon-btn"
             onClick={() => setAiExpanded((v) => !v)}
             data-testid="event-ai-rec-expand"
+            title={aiExpanded ? "Exit full screen" : "Full screen"}
+            aria-label={aiExpanded ? "Exit full screen" : "Full screen"}
           >
             {aiExpanded ? <Minimize2 size={14} /> : <Expand size={14} />}
-            <span>{aiExpanded ? "Exit full screen" : "Full screen"}</span>
           </button>
-          <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={onOpenAiRecipeBuilder}>
-            Create Recipe
+          <button type="button" className="rcs-icon-btn" onClick={onOpenAiRecipeBuilder} title="Create Recipe" aria-label="Create Recipe">
+            <Sparkles size={14} />
           </button>
           {aiExpanded ? (
-            <button type="button" className="sila-btn sila-btn--sm sila-btn--ghost" onClick={() => setAiExpanded(false)} aria-label="Close">
-              <X size={16} />
+            <button type="button" className="rcs-icon-btn" onClick={() => setAiExpanded(false)} aria-label="Close" title="Close">
+              <X size={14} />
             </button>
           ) : null}
         </div>
       </header>
 
-      <div className="aep-overview-chips" aria-label="Overview inputs">
-        {[...new Set([
-          overview.eventType || event.eventType,
-          overview.mealPeriod || null,
-          overview.venueName || event.venueName || null,
-          `${overview.guests || event.planningGuests} guests`,
-          overview.serviceStyle || event.serviceStyle || null,
-          overview.cuisine && overview.cuisine !== overview.mealPeriod ? overview.cuisine : null,
-        ].filter(Boolean))].map((chip) => (
-          <span key={String(chip)} className="aep-chip">{chip}</span>
-        ))}
-      </div>
-
-      <label className="aep-field">
-        <span>Recommendation brief (from Overview — editable)</span>
+      <div className="aep-ai-rec__controls">
         <textarea
-          className="sila-input"
-          rows={aiExpanded ? 5 : 3}
+          className="sila-input aep-ai-rec__brief"
+          rows={2}
           value={aiBrief}
           onChange={(e) => onAiBriefChange(e.target.value)}
           placeholder={overviewBrief}
+          aria-label="Recommendation brief from Overview"
         />
-      </label>
-      <div className="aep-field-actions">
-        <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onAiBriefChange(overviewBrief)}>
-          Refresh from Overview
-        </button>
-        <span className="aep-provider-pill">
-          <Sparkles size={12} /> Gemini preferred
-        </span>
-      </div>
-
-      <div className="aeb-strategy aep-ai-strategies">
-        {[
-          { id: "BALANCED", label: "Balanced Menu", hint: "Variety and cost" },
-          { id: "LOWEST_COST", label: "Reduce Food Cost", hint: "Meet target budget" },
-          { id: "STOCK_AWARE", label: "Use Available Stock", hint: "Stock-first selection" },
-          { id: "PREMIUM", label: "Improve Variety", hint: "Premium options" },
-        ].map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={aiStrategy === s.id ? "is-active" : undefined}
-            disabled={aiBusy}
-            onClick={() => void onRunAiStrategy(s.id)}
-          >
-            <strong>{s.label}</strong>
-            <span>{s.hint}</span>
+        <div className="aep-ai-rec__control-row">
+          <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onAiBriefChange(overviewBrief)}>
+            Refresh
           </button>
-        ))}
+          <span className="aep-provider-pill is-live">
+            <Sparkles size={12} /> Gemini
+          </span>
+          <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="Menu strategy">
+            {[
+              { id: "BALANCED", label: "Balanced" },
+              { id: "LOWEST_COST", label: "Cost" },
+              { id: "STOCK_AWARE", label: "Stock" },
+              { id: "PREMIUM", label: "Variety" },
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={aiStrategy === s.id ? "is-active" : undefined}
+                disabled={aiBusy}
+                onClick={() => void onRunAiStrategy(s.id)}
+                title={s.label}
+              >
+                {aiBusy && aiStrategy === s.id ? "…" : s.label}
+              </button>
+            ))}
+          </div>
+          <div className="aep-density aep-density--icons" role="group" aria-label="Suggestion view">
+            {([
+              { id: "list" as const, Icon: List, label: "List" },
+              { id: "compact" as const, Icon: Rows3, label: "Compact" },
+              { id: "grid" as const, Icon: LayoutGrid, label: "Cards" },
+            ]).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                className={aiDensity === mode.id ? "is-active" : undefined}
+                title={mode.label}
+                aria-label={mode.label}
+                aria-pressed={aiDensity === mode.id}
+                onClick={() => setAiDensity(mode.id)}
+              >
+                <mode.Icon size={14} />
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {(aiGenResult || optResult) ? (
-        <div className="aep-ai-result">
+      <div className="aep-ai-result aep-ai-result--fill" data-testid="event-ai-suggestions">
+        <div className="aep-ai-result__meta">
+          <strong>
+            {suggestionSource === "gemini"
+              ? `Gemini suggestions (${suggestionLines.length})`
+              : suggestionSource === "menu"
+                ? `Event menu recipes (${suggestionLines.length}) — generate to refresh`
+                : "No suggestions yet"}
+          </strong>
           {aiGenResult ? (
-            <div className="aep-ai-result__meta">
-              <span className={`aep-provider-pill${/gemini/i.test(aiGenResult.providerUsed) ? " is-live" : ""}`}>
-                {aiGenResult.providerUsed || "LOCAL"}{aiGenResult.modelUsed ? ` · ${aiGenResult.modelUsed}` : ""}
-              </span>
-              {aiGenResult.estimatedTotalCost != null ? (
-                <strong className="aep-cost-accent">{formatEventMoney(aiGenResult.estimatedTotalCost, aiGenResult.currency || currency)}</strong>
-              ) : null}
-            </div>
+            <span className={`aep-provider-pill${/gemini/i.test(aiGenResult.providerUsed) ? " is-live" : ""}`}>
+              {aiGenResult.providerUsed || "LOCAL"}
+              {aiGenResult.modelUsed ? ` · ${aiGenResult.modelUsed}` : ""}
+            </span>
           ) : null}
-          {aiGenResult ? <p>{aiGenResult.explanation}</p> : null}
-          {aiGenResult?.proposedLines?.length ? (
-            <div className={`aep-ai-suggest-grid${aiExpanded ? " is-wide" : ""}`}>
-              {aiGenResult.proposedLines.map((s) => (
-                <article key={s.id} className="aep-ai-suggest-card">
-                  <strong>{s.dishName || "Suggestion"}</strong>
-                  <span>{s.courseName || "Course"}</span>
-                  <span>
-                    {s.portionSize != null ? `${s.portionSize} ${s.portionUom || "PORTION"}` : "—"}
-                    {s.estimatedLineCost != null ? ` · ${formatEventMoney(s.estimatedLineCost, currency)}` : ""}
-                  </span>
-                </article>
-              ))}
-            </div>
-          ) : null}
-          {optResult ? (
-            <p>
-              Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
-              {optResult.savings != null ? ` · Saved ${formatEventMoney(optResult.savings, currency)}` : ""}
-            </p>
+          {aiGenResult?.estimatedTotalCost != null ? (
+            <strong className="aep-cost-accent">{formatEventMoney(aiGenResult.estimatedTotalCost, aiGenResult.currency || currency)}</strong>
           ) : null}
         </div>
-      ) : (
-        <p className="aep-empty">Generate with Gemini using Overview context to populate suggested recipes.</p>
-      )}
+        {aiGenResult?.explanation ? <p className="aep-ai-result__explain">{aiGenResult.explanation}</p> : null}
+        {optResult ? (
+          <p className="aep-ai-result__explain">
+            Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
+            {optResult.savings != null ? ` · Saved ${formatEventMoney(optResult.savings, currency)}` : ""}
+          </p>
+        ) : null}
+
+        {suggestionLines.length === 0 ? (
+          <p className="aep-empty">Choose a strategy above to generate Gemini recipe suggestions from Overview.</p>
+        ) : (
+          <div className={`aep-ai-suggest aep-ai-suggest--${aiDensity}`} data-testid="event-ai-suggest-list">
+            {suggestionLines.map((s) => {
+              const cacheKey = s.recipeId || s.id;
+              const ingredients = ingredientCache[cacheKey];
+              const open = expandedSuggestId === s.id;
+              return (
+                <article key={s.id} className={`aep-ai-suggest-row${open ? " is-open" : ""}`}>
+                  <div className="aep-ai-suggest-row__main">
+                    <div>
+                      <strong>{s.dishName || "Suggestion"}</strong>
+                      <div className="aep-ai-suggest-row__meta">
+                        <span>{s.courseName || "Course"}</span>
+                        {s.recipeCode ? <code>{s.recipeCode}{s.recipeVersion != null ? ` v${s.recipeVersion}` : ""}</code> : null}
+                        <span>
+                          {s.portionSize != null ? `${s.portionSize} ${s.portionUom || "PORTION"}` : "—"}
+                          {s.estimatedLineCost != null ? ` · ${formatEventMoney(s.estimatedLineCost, currency)}` : ""}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  {open ? (
+                    <div className="aep-ai-suggest-row__ingredients" data-testid={`event-ai-suggest-ingredients-${s.id}`}>
+                      {!s.recipeId ? (
+                        <p className="aep-empty">No linked recipe — create a draft to capture ingredients.</p>
+                      ) : ingredients === "loading" ? (
+                        <p className="aep-empty">Loading ingredients…</p>
+                      ) : ingredients === "error" ? (
+                        <p className="aep-empty">Could not load ingredients for this recipe.</p>
+                      ) : !ingredients?.length ? (
+                        <p className="aep-empty">No ingredients on this recipe.</p>
+                      ) : (
+                        <ul>
+                          {ingredients.map((ing) => (
+                            <li key={ing.id || ing.ingredientCode}>
+                              <strong>{ing.itemName}</strong>
+                              <span>
+                                {ing.quantity} {ing.uom}
+                                {ing.cost != null ? ` · ${formatEventMoney(ing.cost, ing.currency || currency)}` : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="aep-ai-suggest-row__expand"
+                    title={open ? "Hide ingredients" : "Show ingredients"}
+                    aria-label={open ? "Hide ingredients" : "Show ingredients"}
+                    aria-expanded={open}
+                    data-testid={`event-ai-suggest-expand-${s.id}`}
+                    onClick={() => toggleSuggestExpand(s)}
+                  >
+                    {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    <span>{open ? "Hide ingredients" : "Ingredients"}</span>
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 
