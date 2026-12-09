@@ -65,12 +65,15 @@ interface CulinaryEventMenuStudioPanelProps {
 }
 
 function buildOverviewBrief(event: SilaCulinaryEvent, overview: EventOverviewContext): string {
+  const meal = overview.mealPeriod || null;
+  const cuisine = overview.cuisine && overview.cuisine !== meal ? overview.cuisine : null;
+  const guests = overview.guests || event.planningGuests || event.expectedGuests || 100;
   const parts = [
     overview.eventType || event.eventType,
-    overview.mealPeriod ? `${overview.mealPeriod} service` : null,
-    overview.cuisine || event.eventCategory || null,
+    meal ? `${meal} service` : null,
+    cuisine,
     overview.venueName || event.venueName ? `at ${overview.venueName || event.venueName}` : null,
-    `for ${overview.guests || event.expectedGuests || event.planningGuests || 100} guests`,
+    `for ${guests} guests`,
     overview.serviceStyle || event.serviceStyle,
     overview.eventDate || event.startDateUtc?.slice(0, 10),
     overview.dietary?.length ? `dietary ${overview.dietary.join(", ")}` : null,
@@ -108,10 +111,10 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   const overviewBrief = useMemo(() => buildOverviewBrief(event, overview), [event, overview]);
 
   useEffect(() => {
-    if (!aiBrief.trim()) onAiBriefChange(overviewBrief);
-    // Seed once from overview when empty.
+    // Seed from Overview when entering a different event; user edits stick until Refresh.
+    onAiBriefChange(overviewBrief);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overviewBrief]);
+  }, [event.id]);
 
   const groupedPublished = useMemo(() => {
     const groups = new Map<string, SilaCulinaryPublishedRecipeSearchItem[]>();
@@ -167,14 +170,14 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
       </header>
 
       <div className="aep-overview-chips" aria-label="Overview inputs">
-        {[
+        {[...new Set([
           overview.eventType || event.eventType,
-          overview.mealPeriod || "Dinner",
-          overview.venueName || event.venueName || "PRIA",
+          overview.mealPeriod || null,
+          overview.venueName || event.venueName || null,
           `${overview.guests || event.planningGuests} guests`,
-          overview.serviceStyle || event.serviceStyle,
-          overview.cuisine || event.eventCategory || "Arabic",
-        ].filter(Boolean).map((chip) => (
+          overview.serviceStyle || event.serviceStyle || null,
+          overview.cuisine && overview.cuisine !== overview.mealPeriod ? overview.cuisine : null,
+        ].filter(Boolean))].map((chip) => (
           <span key={String(chip)} className="aep-chip">{chip}</span>
         ))}
       </div>

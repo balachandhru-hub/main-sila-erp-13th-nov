@@ -280,7 +280,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [recipeCourse, setRecipeCourse] = useState("Main Courses");
   const [publishedRecipes, setPublishedRecipes] = useState<SilaCulinaryPublishedRecipeSearchItem[]>([]);
 
-  const [aiBrief, setAiBrief] = useState("International corporate gala buffet for 500 guests with halal main courses and gluten-free dessert option");
+  const [aiBrief, setAiBrief] = useState("");
   const [aiStrategy, setAiStrategy] = useState("BALANCED");
   const [aiGenResult, setAiGenResult] = useState<SilaCulinaryAiMenuGenerateResult | null>(null);
   const [optMaxBudget, setOptMaxBudget] = useState("");
@@ -456,9 +456,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
   const openEvent = async (eventId: string) => {
     try {
+      const switching = selectedEvent?.id !== eventId;
       const detail = await getCulinaryEvent(eventId);
       setSelectedEvent(detail);
       syncFormFromEvent(detail);
+      if (switching) {
+        const guests = detail.planningGuests || detail.expectedGuests || 100;
+        const meal = detail.eventCategory || "Dinner";
+        const cuisine = /dinner|lunch|breakfast|brunch/i.test(meal) ? "Arabic" : meal;
+        const brief = [
+          `Recommend a complete culinary menu for ${detail.eventType || "Event"}`,
+          `${meal} service`,
+          cuisine !== meal ? cuisine : null,
+          detail.venueName ? `at ${detail.venueName}` : null,
+          `for ${guests} guests`,
+          detail.serviceStyle,
+          detail.startDateUtc?.slice(0, 10),
+        ].filter(Boolean).join(" · ");
+        setAiBrief(`${brief}. Prefer Arabic hospitality balance with premium presentation. Return course-aligned published recipes.`);
+        setAiGenResult(null);
+        setOptResult(null);
+      }
       goToView("workspace");
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to open event.");
@@ -1246,7 +1264,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             </div>
           ) : (
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
-              <header className="rstudio-hero rstudio-hero--compact aep-event-hero" data-testid="event-studio-header">
+              <header className="rcs-header rstudio-hero rstudio-hero--compact aep-event-hero" data-testid="event-studio-header">
                 <div className="rstudio-hero__copy">
                   <div className="aep-event-hero__top">
                     <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
@@ -1272,28 +1290,28 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 </div>
               </header>
 
-              <div className="aep-kpi-row" data-testid="event-studio-kpi-strip">
-                <div className="aep-kpi-pill aep-kpi-pill--blue"><em>Guests</em><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
-                <div className="aep-kpi-pill"><em>Recipes</em><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
-                <div className="aep-kpi-pill aep-kpi-pill--teal"><em>Food cost</em><strong>
+              <div className="rcs-kpi aep-kpi-row rstudio-kpis" data-testid="event-studio-kpi-strip">
+                <div className="rstudio-kpi rstudio-kpi--blue"><span>Guests</span><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
+                <div className="rstudio-kpi rstudio-kpi--lavender"><span>Recipes</span><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
+                <div className="rstudio-kpi rstudio-kpi--mint"><span>Food cost</span><strong>
                   {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
                     ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
                     : "—"}
                 </strong></div>
-                <div className="aep-kpi-pill aep-kpi-pill--teal"><em>Cost / guest</em><strong>
+                <div className="rstudio-kpi rstudio-kpi--mint"><span>Cost / guest</span><strong>
                   {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
                     ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
                     : "—"}
                 </strong></div>
-                <div className="aep-kpi-pill aep-kpi-pill--amber"><em>Budget var.</em><strong>
+                <div className="rstudio-kpi rstudio-kpi--amber"><span>Budget var.</span><strong>
                   {selectedEvent.remainingMenuBudget != null ? formatEventMoney(selectedEvent.remainingMenuBudget, selectedEvent.currency) : "—"}
                 </strong></div>
-                <div className="aep-kpi-pill"><em>Revenue</em><strong>
+                <div className="rstudio-kpi rstudio-kpi--sky"><span>Revenue</span><strong>
                   {(selectedEvent.netPricePerGuest ?? 0) > 0
                     ? formatEventMoney((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests, selectedEvent.currency)
                     : "Internal"}
                 </strong></div>
-                <div className="aep-kpi-pill aep-kpi-pill--rose"><em>Readiness</em><strong>
+                <div className="rstudio-kpi rstudio-kpi--rose"><span>Readiness</span><strong>
                   {readiness?.readyForApproval ? "Ready" : readiness ? `${readiness.blockedCount} block` : "—"}
                 </strong></div>
               </div>
@@ -1596,13 +1614,15 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   event={selectedEvent}
                   overview={{
                     mealPeriod: mealPeriodForm || selectedEvent.eventCategory || "",
-                    cuisine: form.eventCategory || selectedEvent.eventCategory || "",
-                    guests: form.expectedGuests || selectedEvent.expectedGuests || selectedEvent.planningGuests,
+                    cuisine: /dinner|lunch|breakfast|brunch/i.test(form.eventCategory || "")
+                      ? "Arabic"
+                      : (form.eventCategory || "Arabic"),
+                    guests: selectedEvent.planningGuests || form.expectedGuests || selectedEvent.expectedGuests,
                     venueName: form.venueName || selectedEvent.venueName || "",
                     propertyId: form.propertyId || selectedEvent.propertyId || "",
                     serviceStyle: form.serviceStyle || selectedEvent.serviceStyle,
                     eventType: form.eventType || selectedEvent.eventType,
-                    eventDate: form.startDateUtc || selectedEvent.startDateUtc?.slice(0, 10),
+                    eventDate: (form.startDateUtc || selectedEvent.startDateUtc || "").slice(0, 10),
                     dietary: (form.dietaryRequirements || selectedEvent.dietaryRequirements || [])
                       .map((d) => d.requirementType)
                       .filter(Boolean),
