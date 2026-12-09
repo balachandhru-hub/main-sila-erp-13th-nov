@@ -1260,22 +1260,22 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               <div className="rcs-kpi" data-testid="event-studio-kpi-strip">
                 <div className="rcs-kpi__card rcs-kpi__card--blue"><em>Guests</em><strong>{selectedEvent.planningGuests.toLocaleString()}</strong></div>
                 <div className="rcs-kpi__card"><em>Recipes</em><strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong></div>
-                <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong>
+                <div className="rcs-kpi__card rcs-kpi__card--teal"><em>Food cost</em><strong className="aep-money-aed">
                   {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                    ? `${selectedEvent.currency} ${selectedEvent.totalEstimatedMenuCost.toFixed(0)}`
+                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
                     : "—"}
                 </strong></div>
-                <div className="rcs-kpi__card"><em>Cost / guest</em><strong>
+                <div className="rcs-kpi__card"><em>Cost / guest</em><strong className="aep-money-aed">
                   {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null && selectedEvent.planningGuests > 0
-                    ? `${selectedEvent.currency} ${(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests).toFixed(2)}`
+                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost / selectedEvent.planningGuests, selectedEvent.currency)
                     : "—"}
                 </strong></div>
-                <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget var.</em><strong>
-                  {selectedEvent.remainingMenuBudget != null ? `${selectedEvent.currency} ${selectedEvent.remainingMenuBudget.toFixed(0)}` : "—"}
+                <div className="rcs-kpi__card rcs-kpi__card--amber"><em>Budget var.</em><strong className="aep-money-aed">
+                  {selectedEvent.remainingMenuBudget != null ? formatEventMoney(selectedEvent.remainingMenuBudget, selectedEvent.currency) : "—"}
                 </strong></div>
-                <div className="rcs-kpi__card"><em>Revenue</em><strong>
+                <div className="rcs-kpi__card"><em>Revenue</em><strong className="aep-money-aed">
                   {(selectedEvent.netPricePerGuest ?? 0) > 0
-                    ? `${selectedEvent.currency} ${((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests).toFixed(0)}`
+                    ? formatEventMoney((selectedEvent.netPricePerGuest ?? 0) * selectedEvent.planningGuests, selectedEvent.currency)
                     : "Internal"}
                 </strong></div>
                 <div className="rcs-kpi__card rcs-kpi__card--rose"><em>Readiness</em><strong>
