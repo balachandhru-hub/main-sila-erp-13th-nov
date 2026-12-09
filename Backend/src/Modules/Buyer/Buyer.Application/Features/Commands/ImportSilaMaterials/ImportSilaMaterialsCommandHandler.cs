@@ -10,9 +10,9 @@ using SharedKernel.LoggerServices;
 namespace Buyer.Application.Features.Commands.ImportSilaMaterials
 {
     /// <summary>
-    /// Reads the material Excel file (Materials + Conversions sheets), validates every row and, when confirmed and valid,
-    /// updates the inventory fields, upserts the conversions and creates a price change request (approval) for every new
-    /// unit price. The approved price is never overwritten by an import.
+    /// Reads the material Excel file (Materials + Conversions + optional Inventory sheets), validates every row and, when
+    /// confirmed and valid, updates inventory fields, upserts conversions, creates price change requests for new unit
+    /// prices, and posts Inventory-sheet stock counts (same ledger path as Material Master Inventory tab).
     /// </summary>
     public class ImportSilaMaterialsCommandHandler : IRequestHandler<ImportSilaMaterialsCommand, SilaMaterialImportResultDto>
     {
@@ -46,11 +46,12 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
             plan.Result.FileName = Path.GetFileName(request.FileName ?? string.Empty);
             List<SilaMaterialExcelRow> materialRows = new List<SilaMaterialExcelRow>();
             List<SilaConversionExcelRow> conversionRows = new List<SilaConversionExcelRow>();
+            List<SilaInventoryExcelRow> inventoryRows = new List<SilaInventoryExcelRow>();
             try
             {
                 using MemoryStream stream = new MemoryStream(request.Content);
                 using XLWorkbook workbook = new XLWorkbook(stream);
-                SilaMaterialExcelReader.Read(workbook, plan.Result.FileErrors, materialRows, conversionRows);
+                SilaMaterialExcelReader.Read(workbook, plan.Result.FileErrors, materialRows, conversionRows, inventoryRows);
             }
             catch (Exception exception) when (exception is not BaseCustomException)
             {
@@ -58,14 +59,19 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
                 throw new BadRequestCustomException("The Excel file cannot be read.", "Save the materials as an .xlsx workbook based on the downloaded template.");
             }
 
-            if (plan.Result.FileErrors.Count == 0 && materialRows.Count == 0 && conversionRows.Count == 0)
+            if (plan.Result.FileErrors.Count == 0
+                && materialRows.Count == 0
+                && conversionRows.Count == 0
+                && inventoryRows.Count == 0)
             {
-                plan.Result.FileErrors.Add("The file has no material or conversion rows.");
+                plan.Result.FileErrors.Add("The file has no material, conversion or inventory rows.");
             }
 
             if (plan.Result.FileErrors.Count == 0)
             {
                 await SilaMaterialImportValidator.ValidateAsync(_repository, _logger, buyer.Id, materialRows, conversionRows, plan, cancellationToken);
+                await SilaMaterialStockImport.ValidateAsync(_repository, buyer.Id, inventoryRows, plan, plan.Result.Rows, cancellationToken);
+                SilaMaterialStockImport.RefreshResultCounts(plan);
             }
 
             if (request.Confirm && plan.CanApply)
@@ -74,7 +80,7 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
             }
 
             _logger.LogInfo(
-                $"Material import {(plan.Result.Applied ? "applied" : "previewed")}. Rows: {plan.Result.TotalRows}, Invalid: {plan.Result.InvalidRows}, Changed: {plan.Result.ChangedRows}, PriceChanges: {plan.Result.PriceChanges}, LocationAssignments: {plan.Result.LocationAssignments}, Conversions: {plan.Result.Conversions}, FileErrors: {plan.Result.FileErrors.Count}");
+                $"Material import {(plan.Result.Applied ? "applied" : "previewed")}. Rows: {plan.Result.TotalRows}, Invalid: {plan.Result.InvalidRows}, Changed: {plan.Result.ChangedRows}, PriceChanges: {plan.Result.PriceChanges}, LocationAssignments: {plan.Result.LocationAssignments}, StockUpdates: {plan.Result.StockUpdates}, Conversions: {plan.Result.Conversions}, FileErrors: {plan.Result.FileErrors.Count}");
             return plan.Result;
         }
 
@@ -111,6 +117,8 @@ namespace Buyer.Application.Features.Commands.ImportSilaMaterials
             {
                 await SilaLocationStocking.EnsureStockedAsync(_repository, stocking.Key, stocking.Value, cancellationToken);
             }
+
+            await SilaMaterialStockImport.ApplyAsync(_repository, _logger, buyerId, userId, plan, cancellationToken);
 
             await _repository.SaveAsync();
             plan.Result.Applied = true;

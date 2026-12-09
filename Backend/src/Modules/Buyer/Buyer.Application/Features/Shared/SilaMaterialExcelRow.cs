@@ -30,4 +30,18 @@ namespace Buyer.Application.Features.Shared
         public string ToUom { get; set; } = string.Empty;
         public List<string> Errors { get; set; } = new();
     }
+
+    /// <summary>One row of the optional Inventory sheet: stock on hand at a plant / storage location.</summary>
+    public class SilaInventoryExcelRow
+    {
+        public int RowNumber { get; set; }
+        public string MaterialCode { get; set; } = string.Empty;
+        public string Plant { get; set; } = string.Empty;
+        public string StorageLocation { get; set; } = string.Empty;
+        public decimal OnHandQty { get; set; }
+        public string? Uom { get; set; }
+        public Guid? MaterialId { get; set; }
+        public Guid? LocationId { get; set; }
+        public List<string> Errors { get; set; } = new();
+    }
 }

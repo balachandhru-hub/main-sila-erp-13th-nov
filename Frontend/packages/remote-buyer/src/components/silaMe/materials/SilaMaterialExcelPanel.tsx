@@ -81,7 +81,7 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
         return;
       }
       toastService.success(
-        `Import done: ${result.changedRows} material(s) changed, ${result.conversions} conversion(s), ${result.priceChanges} price change(s) sent for approval.`,
+        `Import done: ${result.changedRows} material(s) changed, ${result.conversions} conversion(s), ${result.stockUpdates ?? 0} stock update(s), ${result.priceChanges} price change(s) sent for approval.`,
       );
       closePreview();
       onImported();
@@ -97,6 +97,9 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
   return (
     <>
       <div className="smat-counts">
+        <p className="sila-help" style={{ flexBasis: "100%", margin: 0 }}>
+          Template sheets: Materials, Conversions, and optional Inventory (MaterialCode, Plant, StorageLocation, OnHandQty, Uom) for stock by location.
+        </p>
         {canImport && (
           <button type="button" className="sila-btn sila-btn--secondary sila-btn--sm" disabled={busy !== ""}
             onClick={() => run("template", downloadMaterialTemplate)}>
@@ -146,6 +149,7 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
               <span className="sila-badge sila-badge--warning">{preview.priceChanges} price change(s) for approval</span>
               <span className="sila-badge sila-badge--info">{preview.conversions} conversion(s)</span>
               <span className="sila-badge sila-badge--success">{preview.locationAssignments ?? 0} storage location assignment(s)</span>
+              <span className="sila-badge sila-badge--info">{preview.stockUpdates ?? 0} inventory stock update(s)</span>
             </div>
             {preview.fileErrors.length > 0 && (
               <div className="sila-alert sila-alert--danger" role="alert">
@@ -176,7 +180,7 @@ const SilaMaterialExcelPanel: React.FC<SilaMaterialExcelPanelProps> = ({ canImpo
                         <td className="smat-num">{row.rowNumber}</td>
                         <td>{row.materialCode || "—"}</td>
                         <td>
-                          <span className={`sila-badge sila-badge--${row.action === "INVALID" ? "danger" : row.action === "UNCHANGED" ? "neutral" : "info"}`}>
+                          <span className={`sila-badge sila-badge--${row.action === "INVALID" ? "danger" : row.action === "UNCHANGED" ? "neutral" : row.action === "STOCK" ? "success" : "info"}`}>
                             {codeLabel(row.action)}
                           </span>
                         </td>

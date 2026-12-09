@@ -14,6 +14,8 @@ namespace Buyer.Application.Features.Shared
         public Dictionary<Guid, HashSet<Guid>> StockingByLocation { get; set; } = new();
         public int LocationAssignments => StockingByLocation.Values.Sum(x => x.Count);
         public List<SilaMaterialExcelRow> PriceRows { get; set; } = new();
+        /// <summary>Validated Inventory sheet rows that will post a stock-count adjustment when applied.</summary>
+        public List<SilaInventoryExcelRow> StockRows { get; set; } = new();
         /// <summary>Materials of the file by code (case-insensitive).</summary>
         public Dictionary<string, ItemBuyerMaster> Materials { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>Active conversions per material, including the ones of the file.</summary>

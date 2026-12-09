@@ -55,7 +55,7 @@ export interface SilaMaterialImportRow {
   sheet: string;
   rowNumber: number;
   materialCode: string;
-  /** CHANGE | UNCHANGED | CONVERSION | INVALID */
+  /** CHANGE | UNCHANGED | CONVERSION | STOCK | INVALID */
   action: string;
   priceChange: boolean;
   messages: string[];
@@ -71,6 +71,9 @@ export interface SilaMaterialImportResult {
   unchangedRows: number;
   priceChanges: number;
   conversions: number;
+  locationAssignments: number;
+  /** Optional Inventory sheet rows that set or change on-hand by location. */
+  stockUpdates: number;
   fileErrors: string[];
   rows: SilaMaterialImportRow[];
 }

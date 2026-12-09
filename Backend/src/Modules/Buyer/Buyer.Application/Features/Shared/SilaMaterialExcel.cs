@@ -5,8 +5,9 @@ using Buyer.Domain.Entities;
 namespace Buyer.Application.Features.Shared
 {
     /// <summary>
-    /// The material Excel file: sheet "Materials" (one row per material, keyed by MaterialCode) and sheet "Conversions"
-    /// (MaterialCode, FromUom, Factor, ToUom). Description, BaseUom and ApprovedUnitPrice are for reading only; a value in
+    /// The material Excel file: sheet "Materials" (one row per material, keyed by MaterialCode), sheet "Conversions"
+    /// (MaterialCode, FromUom, Factor, ToUom), and optional sheet "Inventory" (MaterialCode, Plant, StorageLocation, OnHandQty, Uom)
+    /// for stock by location. Description, BaseUom and ApprovedUnitPrice are for reading only; a value in
     /// NewUnitPrice requests a price change (approval), it never overwrites the approved price. Plant and StorageLocation hold
     /// semicolon separated codes (1050;1060 and FJ01;FL01); an import adds the material to those locations and never removes one.
     /// </summary>
@@ -15,6 +16,7 @@ namespace Buyer.Application.Features.Shared
         public const string CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
         public const string MATERIALS_SHEET = "Materials";
         public const string CONVERSIONS_SHEET = "Conversions";
+        public const string INVENTORY_SHEET = "Inventory";
         public const int MAX_ROWS = 5000;
         public const long MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -28,11 +30,14 @@ namespace Buyer.Application.Features.Shared
 
         public static readonly string[] ConversionColumns = { "MaterialCode", "FromUom", "Factor", "ToUom" };
 
-        /// <summary>The template (headers only) or the export of the given materials and their conversions.</summary>
+        public static readonly string[] InventoryColumns = { "MaterialCode", "Plant", "StorageLocation", "OnHandQty", "Uom" };
+
+        /// <summary>The template (headers only) or the export of the given materials, conversions and optional Inventory stock rows.</summary>
         public static byte[] Build(
             List<ItemBuyerMaster> materials,
             Dictionary<Guid, List<MaterialUomConversion>> conversions,
-            Dictionary<Guid, List<SilaMaterialLocationDto>>? stocking = null)
+            Dictionary<Guid, List<SilaMaterialLocationDto>>? stocking = null,
+            List<SilaInventoryExcelRow>? inventoryRows = null)
         {
             using XLWorkbook workbook = new XLWorkbook();
             IXLWorksheet sheet = workbook.Worksheets.Add(MATERIALS_SHEET);
@@ -89,8 +94,26 @@ namespace Buyer.Application.Features.Shared
                 }
             }
 
+            // Optional Inventory tab: always present in the template so stock by location can be loaded from file.
+            IXLWorksheet inventorySheet = workbook.Worksheets.Add(INVENTORY_SHEET);
+            WriteHeader(inventorySheet, InventoryColumns);
+            int inventoryRow = 2;
+            if (inventoryRows != null)
+            {
+                foreach (SilaInventoryExcelRow stock in inventoryRows)
+                {
+                    inventorySheet.Cell(inventoryRow, 1).Value = stock.MaterialCode;
+                    inventorySheet.Cell(inventoryRow, 2).Value = stock.Plant;
+                    inventorySheet.Cell(inventoryRow, 3).Value = stock.StorageLocation;
+                    SetNumber(inventorySheet.Cell(inventoryRow, 4), stock.OnHandQty);
+                    inventorySheet.Cell(inventoryRow, 5).Value = stock.Uom ?? string.Empty;
+                    inventoryRow++;
+                }
+            }
+
             sheet.Columns().AdjustToContents();
             conversionSheet.Columns().AdjustToContents();
+            inventorySheet.Columns().AdjustToContents();
             using MemoryStream stream = new MemoryStream();
             workbook.SaveAs(stream);
             return stream.ToArray();

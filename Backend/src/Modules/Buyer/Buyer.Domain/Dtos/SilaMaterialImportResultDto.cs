@@ -18,6 +18,8 @@ namespace Buyer.Domain.Dtos
         public int Conversions { get; set; }
         /// <summary>Material / storage location assignments the import adds (or reactivates).</summary>
         public int LocationAssignments { get; set; }
+        /// <summary>Inventory sheet rows that set or change on-hand stock by location.</summary>
+        public int StockUpdates { get; set; }
         /// <summary>Messages that concern the whole file, e.g. a missing approval flow.</summary>
         public List<string> FileErrors { get; set; } = new();
         /// <summary>Invalid rows first, then the others; at most 500.</summary>

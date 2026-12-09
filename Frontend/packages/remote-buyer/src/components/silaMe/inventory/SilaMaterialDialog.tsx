@@ -10,12 +10,15 @@ import {
   type SilaUomConversion,
 } from "../../../api/silaMe/silaInventoryApi";
 import { codeLabel, productTypeLabel } from "../materials/materialFormat";
+import SilaMaterialStockByLocationPanel from "../materials/SilaMaterialStockByLocationPanel";
 
 interface SilaMaterialDialogProps {
   material: SilaMaterial;
   onClose: () => void;
   /** Called after a save, and on close when conversions were changed. */
   onSaved: () => void;
+  /** Open on Inventory tab when true (stock by location). */
+  initialTab?: "details" | "inventory";
 }
 
 const numberText = (value: number | null | undefined): string => (value === null || value === undefined ? "" : String(value));
@@ -24,7 +27,8 @@ const numberText = (value: number | null | undefined): string => (value === null
  * Edits the inventory fields of a material (inventory type, batch / expiry / serial management, standard and moving average
  * price) and its UOM conversions (e.g. 1 BTL = 750 ML). The unit price changes only through the price panel (approval).
  */
-const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClose, onSaved }) => {
+const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClose, onSaved, initialTab = "details" }) => {
+  const [tab, setTab] = useState<"details" | "inventory">(initialTab);
   const [barcode, setBarcode] = useState(material.barcode ?? "");
   const [isInventoryItem, setIsInventoryItem] = useState(material.isInventoryItem);
   const [inventoryType, setInventoryType] = useState(material.inventoryType ?? "");
@@ -168,10 +172,41 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
       headerProps={{ heading: material.materialCode, subHeading: material.description }}
       footerProps={{
         secondaryButton: { text: "Close", variant: "secondary", onClick: close, disabled: saving },
-        primaryButton: { text: "Save", onClick: handleSave, loading: saving, disabled: convBusy },
+        primaryButton:
+          tab === "details"
+            ? { text: "Save", onClick: handleSave, loading: saving, disabled: convBusy }
+            : undefined,
       }}
     >
       <div className="sila-root sila-me sinv-dialog">
+        <div className="cs2-nav-tabs" role="tablist" aria-label="Material edit" style={{ marginBottom: 12 }}>
+          <button type="button" role="tab" aria-selected={tab === "details"} className={`cs2-nav-tab${tab === "details" ? " is-active" : ""}`} onClick={() => setTab("details")}>
+            Details
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "inventory"}
+            className={`cs2-nav-tab${tab === "inventory" ? " is-active" : ""}`}
+            onClick={() => setTab("inventory")}
+            data-testid="material-edit-inventory-tab"
+          >
+            Inventory
+          </button>
+        </div>
+
+        {tab === "inventory" ? (
+          <SilaMaterialStockByLocationPanel
+            materialId={material.id}
+            materialCode={material.materialCode}
+            baseUom={material.baseUom}
+            canEdit
+            onSaved={() => {
+              setConversionsChanged(true);
+            }}
+          />
+        ) : (
+        <>
         <div className="sila-form-grid">
           <div className="sila-field">
             <label className="sila-label" htmlFor="sinv-mat-type">Inventory type</label>
@@ -332,6 +367,8 @@ const SilaMaterialDialog: React.FC<SilaMaterialDialogProps> = ({ material, onClo
             </button>
           </div>
         </section>
+        </>
+        )}
       </div>
     </Modal>
   );

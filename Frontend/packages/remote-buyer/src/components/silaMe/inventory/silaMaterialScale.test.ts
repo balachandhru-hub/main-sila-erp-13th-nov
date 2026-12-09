@@ -24,10 +24,36 @@ assert.match(inventory, /Last page/);
 assert.match(inventory, /Page number/);
 assert.match(inventory, /localStorage/, "the chosen view is remembered");
 assert.match(inventory, /getMaterialCount/);
+assert.match(inventory, /SilaMaterialDetailPanel/);
+assert.match(inventory, /onDisplay=/);
+assert.match(inventory, /initialTab="inventory"/);
+assert.match(inventory, /canEditInventory=/);
+
+const detail = read("../materials/SilaMaterialDetailPanel.tsx");
+assert.match(detail, /initialTab = "inventory"/);
+assert.match(detail, /SilaMaterialStockByLocationPanel/);
+assert.match(detail, /id: "inventory"/);
+
+const stockPanel = read("../materials/SilaMaterialStockByLocationPanel.tsx");
+assert.match(stockPanel, /createLiveStockCount/);
+assert.match(stockPanel, /getMaterialLocations/);
+assert.match(stockPanel, /material-inventory-tab/);
+assert.match(stockPanel, /material-inventory-save/);
+
+const excelPanel = read("../materials/SilaMaterialExcelPanel.tsx");
+assert.match(excelPanel, /stockUpdates/);
+assert.match(excelPanel, /optional Inventory/);
+
+const materialsApi = read("../../../api/silaMe/silaMaterialsApi.ts");
+assert.match(materialsApi, /stockUpdates/);
+assert.match(materialsApi, /locationAssignments/);
 
 const list = read("SilaMaterialList.tsx");
 assert.match(list, /lic-icon-btn/);
 assert.match(list, /<Tag size/);
+assert.match(list, /<Eye size/);
+assert.match(list, /Display material/);
+assert.match(list, /onDisplay/);
 assert.match(list, /<Pencil size/);
 assert.match(list, /<MapPin size/);
 assert.doesNotMatch(list, /Update unit price<\/button>/, "row actions are icon buttons, not text");

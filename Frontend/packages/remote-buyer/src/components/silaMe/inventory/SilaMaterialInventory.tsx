@@ -30,6 +30,7 @@ import {
   toggleQuickFilter,
 } from "./materialFlexiSchema";
 import SilaMaterialList, { type MaterialView } from "./SilaMaterialList";
+import SilaMaterialDetailPanel from "../materials/SilaMaterialDetailPanel";
 import SilaMaterialPricePanel from "../materials/SilaMaterialPricePanel";
 import SilaMaterialExcelPanel from "../materials/SilaMaterialExcelPanel";
 import SilaMaterialErpPullPanel from "../materials/SilaMaterialErpPullPanel";
@@ -93,6 +94,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<SilaMaterial | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [locating, setLocating] = useState<SilaMaterial | null>(null);
   const [pageDraft, setPageDraft] = useState("1");
   const [namingGroups, setNamingGroups] = useState<SilaMaterialFacetValue[] | null>(null);
@@ -419,6 +421,7 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
             canManage={canManage}
             canManageMasterData={canManageMasterData}
             onPrice={setPricing}
+            onDisplay={(material) => setDetailId(material.id)}
             onEdit={setEditing}
             onLocations={setLocating}
           />
@@ -492,6 +495,14 @@ const SilaMaterialInventory: React.FC<SilaMaterialInventoryProps> = ({ canManage
       )}
       {locating && <SilaMaterialLocationsDialog material={locating} onClose={closeLocations} onSaved={afterLocations} />}
       {editing && <SilaMaterialDialog material={editing} onClose={closeDialog} onSaved={afterSave} />}
+      {detailId && (
+        <SilaMaterialDetailPanel
+          materialId={detailId}
+          initialTab="inventory"
+          canEditInventory={canManage}
+          onClose={() => setDetailId(null)}
+        />
+      )}
       {pricing && (
         <SilaMaterialPricePanel
           material={pricing}

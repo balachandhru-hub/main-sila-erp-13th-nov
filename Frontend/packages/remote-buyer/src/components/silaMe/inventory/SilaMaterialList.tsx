@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Barcode, ChevronDown, ChevronRight, MapPin, Pencil, Tag } from "lucide-react";
+import { Barcode, ChevronDown, ChevronRight, Eye, MapPin, Pencil, Tag } from "lucide-react";
 import type { SilaMaterial } from "../../../api/silaMe/silaInventoryApi";
 import MaterialThumb from "../shared/MaterialThumb";
 import { codeWithDescription } from "./silaMaterialLabel";
@@ -11,6 +11,7 @@ export interface MaterialListActions {
   canManage: boolean;
   canManageMasterData: boolean;
   onPrice: (material: SilaMaterial) => void;
+  onDisplay: (material: SilaMaterial) => void;
   onEdit: (material: SilaMaterial) => void;
   onLocations: (material: SilaMaterial) => void;
 }
@@ -41,9 +42,9 @@ const proposedText = (material: SilaMaterial): string | null =>
     ? null
     : `Proposed ${formatPrice(material.proposedUnitCost, material.currency, material.proposedPriceUom || material.baseUom)}`;
 
-/** Aligned icon actions of a material line: price, edit, plants and locations. */
+/** Aligned icon actions of a material line: price, display, edit, plants and locations. */
 const RowActions: React.FC<{ material: SilaMaterial } & MaterialListActions> = ({
-  material, canManage, canManageMasterData, onPrice, onEdit, onLocations,
+  material, canManage, canManageMasterData, onPrice, onDisplay, onEdit, onLocations,
 }) => (
   <span className="lic-mm-actions">
     <button
@@ -54,6 +55,16 @@ const RowActions: React.FC<{ material: SilaMaterial } & MaterialListActions> = (
       onClick={() => onPrice(material)}
     >
       <Tag size={15} aria-hidden />
+    </button>
+    <button
+      type="button"
+      className="lic-icon-btn"
+      title="Display material"
+      aria-label={`Display ${material.materialCode}`}
+      data-testid="material-display-btn"
+      onClick={() => onDisplay(material)}
+    >
+      <Eye size={15} aria-hidden />
     </button>
     {canManage && (
       <button type="button" className="lic-icon-btn" title="Edit material" aria-label={`Edit ${material.materialCode}`} onClick={() => onEdit(material)}>

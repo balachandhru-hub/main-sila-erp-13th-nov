@@ -14,7 +14,8 @@ namespace Buyer.Application.Features.Shared
             XLWorkbook workbook,
             List<string> fileErrors,
             List<SilaMaterialExcelRow> materials,
-            List<SilaConversionExcelRow> conversions)
+            List<SilaConversionExcelRow> conversions,
+            List<SilaInventoryExcelRow>? inventory = null)
         {
             if (!workbook.TryGetWorksheet(SilaMaterialExcel.MATERIALS_SHEET, out IXLWorksheet? sheet))
             {
@@ -78,9 +79,73 @@ namespace Buyer.Application.Features.Shared
                 ReadConversions(ReadTable(conversionSheet), fileErrors, conversions);
             }
 
-            if (materials.Count + conversions.Count > SilaMaterialExcel.MAX_ROWS)
+            // Inventory sheet is optional — present in the template for stock-by-location loads.
+            if (inventory != null && workbook.TryGetWorksheet(SilaMaterialExcel.INVENTORY_SHEET, out IXLWorksheet? inventorySheet))
+            {
+                ReadInventory(ReadTable(inventorySheet), fileErrors, inventory);
+            }
+
+            if (materials.Count + conversions.Count + (inventory?.Count ?? 0) > SilaMaterialExcel.MAX_ROWS)
             {
                 fileErrors.Add($"The file has too many rows. Import at most {SilaMaterialExcel.MAX_ROWS} rows at a time.");
+            }
+        }
+
+        private static void ReadInventory(List<List<string>> table, List<string> fileErrors, List<SilaInventoryExcelRow> inventory)
+        {
+            if (table.Count == 0)
+            {
+                return;
+            }
+
+            Dictionary<string, int> columns = Columns(table[0]);
+            if (!columns.ContainsKey("MATERIALCODE") || !columns.ContainsKey("STORAGELOCATION") || !columns.ContainsKey("ONHANDQTY"))
+            {
+                fileErrors.Add("The Inventory sheet must have the columns MaterialCode, StorageLocation and OnHandQty (Plant and Uom are optional).");
+                return;
+            }
+
+            for (int index = 1; index < table.Count; index++)
+            {
+                List<string> cells = table[index];
+                if (cells.All(string.IsNullOrWhiteSpace))
+                {
+                    continue;
+                }
+
+                SilaInventoryExcelRow row = new SilaInventoryExcelRow
+                {
+                    RowNumber = index + 1,
+                    MaterialCode = Cell(cells, columns, "MATERIALCODE").ToUpperInvariant(),
+                    Plant = Cell(cells, columns, "PLANT").ToUpperInvariant(),
+                    StorageLocation = Cell(cells, columns, "STORAGELOCATION").ToUpperInvariant(),
+                    Uom = Text(cells, columns, "UOM")?.ToUpperInvariant()
+                };
+                if (row.MaterialCode.Length == 0)
+                {
+                    row.Errors.Add("MaterialCode is required.");
+                }
+
+                if (row.StorageLocation.Length == 0)
+                {
+                    row.Errors.Add("StorageLocation is required.");
+                }
+
+                decimal? qty = Number(cells, columns, "ONHANDQTY", row.Errors);
+                if (qty == null)
+                {
+                    row.Errors.Add("OnHandQty is required.");
+                }
+                else if (qty < 0)
+                {
+                    row.Errors.Add("OnHandQty cannot be negative.");
+                }
+                else
+                {
+                    row.OnHandQty = qty.Value;
+                }
+
+                inventory.Add(row);
             }
         }
 

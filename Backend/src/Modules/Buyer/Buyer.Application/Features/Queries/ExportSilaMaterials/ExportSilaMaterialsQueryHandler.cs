@@ -58,10 +58,57 @@ namespace Buyer.Application.Features.Queries.ExportSilaMaterials
                 _repository, materials.Select(x => x.Id), cancellationToken);
             Dictionary<Guid, List<SilaMaterialLocationDto>> stocking = await SilaMaterialStocking.GetStockingAsync(
                 _repository, buyer.Id, materials.Select(x => x.Id), cancellationToken);
-            byte[] file = SilaMaterialExcel.Build(materials, conversions, stocking);
+            List<SilaInventoryExcelRow> inventoryRows = await BuildInventoryRowsAsync(materials, stocking, cancellationToken);
+            byte[] file = SilaMaterialExcel.Build(materials, conversions, stocking, inventoryRows);
 
-            _logger.LogInfo($"Materials exported. Rows: {materials.Count}, BuyerId: {buyer.Id}");
+            _logger.LogInfo($"Materials exported. Rows: {materials.Count}, InventoryRows: {inventoryRows.Count}, BuyerId: {buyer.Id}");
             return file;
+        }
+
+        /// <summary>Optional Inventory sheet rows: assigned locations with current ledger on-hand (base UOM).</summary>
+        private async Task<List<SilaInventoryExcelRow>> BuildInventoryRowsAsync(
+            List<MaterialEntity> materials,
+            Dictionary<Guid, List<SilaMaterialLocationDto>> stocking,
+            CancellationToken cancellationToken)
+        {
+            List<SilaInventoryExcelRow> rows = new List<SilaInventoryExcelRow>();
+            List<Guid> materialIds = materials.Select(x => x.Id).ToList();
+            if (materialIds.Count == 0 || stocking.Count == 0)
+            {
+                return rows;
+            }
+
+            Dictionary<(Guid MaterialId, Guid LocationId), decimal> onHand = (await _repository.InventoryBalance
+                    .FindByCondition(x => materialIds.Contains(x.MaterialId) && x.IsActive)
+                    .Select(x => new { x.MaterialId, x.LocationId, x.OnHandQty })
+                    .ToListAsync(cancellationToken))
+                .GroupBy(x => (x.MaterialId, x.LocationId))
+                .ToDictionary(x => x.Key, x => x.Sum(row => row.OnHandQty));
+
+            Dictionary<Guid, MaterialEntity> byId = materials.ToDictionary(x => x.Id);
+            foreach (KeyValuePair<Guid, List<SilaMaterialLocationDto>> pair in stocking.OrderBy(x => byId.TryGetValue(x.Key, out MaterialEntity? m) ? m.MaterialCode : string.Empty))
+            {
+                if (!byId.TryGetValue(pair.Key, out MaterialEntity? material) || !SilaMaterialRules.HoldsStock(material))
+                {
+                    continue;
+                }
+
+                string baseUom = UomConverter.BaseUomOf(material);
+                foreach (SilaMaterialLocationDto location in pair.Value.OrderBy(x => x.PlantCode).ThenBy(x => x.LocationCode))
+                {
+                    onHand.TryGetValue((material.Id, location.LocationId), out decimal qty);
+                    rows.Add(new SilaInventoryExcelRow
+                    {
+                        MaterialCode = material.MaterialCode ?? string.Empty,
+                        Plant = location.PlantCode ?? string.Empty,
+                        StorageLocation = location.LocationCode,
+                        OnHandQty = qty,
+                        Uom = baseUom
+                    });
+                }
+            }
+
+            return rows;
         }
     }
 }
