@@ -188,22 +188,32 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
       ) : (
         <div className="aes-portion__table-wrap">
           <table className="aes-portion__table">
+            <colgroup>
+              <col className="aes-portion__col--recipe" />
+              <col className="aes-portion__col--uptake" />
+              <col className="aes-portion__col--servings" />
+              <col className="aes-portion__col--portion" />
+              <col className="aes-portion__col--expected" />
+              <col className="aes-portion__col--planned" />
+              <col className="aes-portion__col--output" />
+              <col className="aes-portion__col--cost" />
+            </colgroup>
             <thead>
               <tr>
-                <th>Recipe</th>
-                <th>Participation %</th>
-                <th>Servings / guest</th>
-                <th>Portion size</th>
-                <th>Expected</th>
-                <th>Planned</th>
-                <th>Required output</th>
-                <th>Line cost</th>
+                <th scope="col">Recipe</th>
+                <th scope="col">Participation %</th>
+                <th scope="col" className="aes-portion__cell--num">Servings / guest</th>
+                <th scope="col">Portion size</th>
+                <th scope="col" className="aes-portion__cell--num">Expected</th>
+                <th scope="col" className="aes-portion__cell--num">Planned</th>
+                <th scope="col" className="aes-portion__cell--num">Required output</th>
+                <th scope="col" className="aes-portion__cell--num">Line cost</th>
               </tr>
             </thead>
             <tbody>
               {lineCalcs.map(({ line, calc }) => (
                 <tr key={line.id}>
-                  <td>
+                  <td className="aes-portion__cell--recipe">
                     <strong>{line.dishName}</strong>
                     <div className="aes-portion__meta">
                       {line.courseName}
@@ -211,27 +221,30 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
                     </div>
                   </td>
                   <td>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={line.uptakePercent}
-                      disabled={busy || line.isLocked || savingLineId === line.id}
-                      onChange={(e) => {
-                        const value = Number(e.target.value) || 0;
-                        void (async () => {
-                          setSavingLineId(line.id);
-                          try {
-                            await onPatchLine(line, { uptakePercent: value });
-                          } finally {
-                            setSavingLineId(null);
-                          }
-                        })();
-                      }}
-                    />
-                    <span>{line.uptakePercent}%</span>
+                    <div className="aes-portion__control">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={line.uptakePercent}
+                        disabled={busy || line.isLocked || savingLineId === line.id}
+                        aria-label={`${line.dishName} participation percent`}
+                        onChange={(e) => {
+                          const value = Number(e.target.value) || 0;
+                          void (async () => {
+                            setSavingLineId(line.id);
+                            try {
+                              await onPatchLine(line, { uptakePercent: value });
+                            } finally {
+                              setSavingLineId(null);
+                            }
+                          })();
+                        }}
+                      />
+                      <span className="aes-portion__pct">{line.uptakePercent}%</span>
+                    </div>
                   </td>
-                  <td>
+                  <td className="aes-portion__cell--num">
                     <input
                       type="number"
                       min={0}
@@ -239,6 +252,7 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
                       className="aes-portion__num"
                       defaultValue={line.servingsPerGuest}
                       disabled={busy || line.isLocked}
+                      aria-label={`${line.dishName} servings per guest`}
                       onBlur={(e) => {
                         const value = Number(e.target.value) || 0;
                         if (value === line.servingsPerGuest) return;
@@ -247,33 +261,36 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
                     />
                   </td>
                   <td>
-                    <input
-                      type="number"
-                      min={1}
-                      className="aes-portion__num"
-                      defaultValue={line.portionSize}
-                      disabled={busy || line.isLocked}
-                      onBlur={(e) => {
-                        const value = Number(e.target.value) || 1;
-                        if (value === line.portionSize) return;
-                        void onPatchLine(line, { portionSize: value });
-                      }}
-                    />
-                    <span>{line.portionUom}</span>
+                    <div className="aes-portion__portion">
+                      <input
+                        type="number"
+                        min={1}
+                        className="aes-portion__num"
+                        defaultValue={line.portionSize}
+                        disabled={busy || line.isLocked}
+                        aria-label={`${line.dishName} portion size`}
+                        onBlur={(e) => {
+                          const value = Number(e.target.value) || 1;
+                          if (value === line.portionSize) return;
+                          void onPatchLine(line, { portionSize: value });
+                        }}
+                      />
+                      <span className="aes-portion__uom">{line.portionUom}</span>
+                    </div>
                   </td>
-                  <td>
+                  <td className="aes-portion__cell--num">
                     {calc.expectedServings.toLocaleString(undefined, { maximumFractionDigits: 1 })}
                   </td>
-                  <td>
+                  <td className="aes-portion__cell--num">
                     <strong>{calc.plannedServings.toLocaleString()}</strong>
                     <div className="aes-portion__meta">server: {line.plannedPortions}</div>
                   </td>
-                  <td>
+                  <td className="aes-portion__cell--num">
                     {calc.requiredUsableOutputDisplay.toLocaleString(undefined, { maximumFractionDigits: 3 })}{" "}
                     {calc.requiredUsableOutputUom}
                     <div className="aes-portion__meta">CALCULATED</div>
                   </td>
-                  <td>
+                  <td className="aes-portion__cell--num">
                     {line.costVisible && line.estimatedLineCost != null
                       ? `${event.currency} ${line.estimatedLineCost.toFixed(2)}`
                       : "Unavailable"}

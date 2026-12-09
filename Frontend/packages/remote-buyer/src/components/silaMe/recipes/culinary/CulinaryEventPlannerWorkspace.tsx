@@ -76,6 +76,10 @@ import {
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
 import { getCulinaryPlannerContext } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import CulinaryEventApprovalPackagePanel, {
+  downloadApprovalPackageHtml,
+  readinessTone,
+} from "./CulinaryEventApprovalPackagePanel";
 import {
   getCulinaryReconciliationDashboard,
   type SilaHistoricalLearningSnapshot,
@@ -548,13 +552,15 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         setReadiness(rd);
         setHandover(ho);
       } else if (tab === "review") {
-        const [preview, rd, revs, ho] = await Promise.all([
+        const [preview, materials, rd, revs, ho] = await Promise.all([
           getCulinaryCustomerMenuPreview(ev.id),
+          getCulinaryEventMaterialPreview(ev.id),
           getCulinaryEventReadiness(ev.id),
           listCulinaryEventRevisions(ev.id),
           getCulinaryEventPhase2BHandover(ev.id),
         ]);
         setCustomerPreview(preview);
+        setMaterialPreview(materials);
         setReadiness(rd);
         setRevisions(revs);
         setHandover(ho);
@@ -2220,67 +2226,22 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
               {eventTab === "review" && (
                 <>
-                <section className="aep-print-package" data-testid="event-approval-package" id="event-approval-print">
-                  <header className="aep-panel__head">
-                    <div>
-                      <h3>Consolidated Approval Package</h3>
-                      <p className="aep-print-package__meta">
-                        {selectedEvent.eventCode} · {selectedEvent.name} · {selectedEvent.venueName || "—"} · Guests {selectedEvent.planningGuests}
-                        {" · "}{mealPeriodForm || selectedEvent.eventCategory || "Meal n/a"}
-                        {" · "}Chef {selectedEvent.responsibleChef || "—"}
-                        {" · "}{formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)} food cost
-                      </p>
-                    </div>
-                    <div className="aep-panel__actions">
-                      <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => window.print()}>
-                        Print / PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="sila-btn sila-btn--sm sila-btn--primary"
-                        onClick={async () => {
-                          const rep = await exportCulinaryEventReport(selectedEvent.id, "APPROVAL_PACKAGE");
-                          downloadEventReportResult(rep);
-                          toastService.success(`Exported ${rep.fileName} for approval / mail`);
-                        }}
-                      >
-                        Download for mail
-                      </button>
-                    </div>
-                  </header>
-                  <div className="aep-review-grid">
-                    <div>
-                      <strong>Menu</strong>
-                      <ul>
-                        {(selectedEvent.primaryMenu?.lines ?? []).map((line) => (
-                          <li key={line.id}>
-                            [{line.courseName}] {line.dishName} · {line.portionSize} {line.portionUom} · Planned {line.plannedPortions}
-                            {line.estimatedLineCost != null ? ` · ${formatEventMoney(line.estimatedLineCost, selectedEvent.currency)}` : ""}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div>
-                      <strong>Procurement shortfall</strong>
-                      <ul>
-                        {materialPreview
-                          .filter((m) => m.onHandStock != null && Number(m.requiredQty) > Number(m.onHandStock))
-                          .slice(0, 12)
-                          .map((m, idx) => (
-                            <li key={idx}>
-                              {m.materialCode || m.ingredientName}: need {m.requiredQty} {m.recipeUom}, on hand {m.onHandStock}
-                            </li>
-                          ))}
-                      </ul>
-                      <strong>Readiness</strong>
-                      <ul>
-                        {(readiness?.checks ?? []).slice(0, 8).map((chk) => (
-                          <li key={chk.checkCode}>[{chk.status}] {chk.label}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </section>
+                <CulinaryEventApprovalPackagePanel
+                  event={selectedEvent}
+                  mealPeriod={mealPeriodForm || selectedEvent.eventCategory}
+                  materials={materialPreview}
+                  readiness={readiness}
+                  onPrint={() => window.print()}
+                  onDownload={() => {
+                    downloadApprovalPackageHtml({
+                      event: selectedEvent,
+                      mealPeriod: mealPeriodForm || selectedEvent.eventCategory,
+                      materials: materialPreview,
+                      readiness,
+                    });
+                    toastService.success(`Exported ${selectedEvent.eventCode}_approval_package.html for approval / mail`);
+                  }}
+                />
 
               {customerPreview && (
                 <section className="aep-panel">
@@ -2318,11 +2279,20 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                         </span>
                       )}
                     </div>
-                    {readiness?.checks.map((chk) => (
-                      <div key={chk.checkCode} style={{ padding: 6, borderBottom: "1px solid #f1f5f9", fontSize: 13 }}>
-                        <strong>[{chk.status}] {chk.label}:</strong> {chk.detail}
-                      </div>
-                    ))}
+                    <ul className="aep-approval-checks" style={{ marginTop: 4 }}>
+                      {readiness?.checks.map((chk) => {
+                        const tone = readinessTone(chk.status);
+                        return (
+                          <li key={chk.checkCode} className={`aep-approval-check aep-approval-check--${tone}`}>
+                            <span className={`aep-status-pill aep-status-pill--${tone}`}>{chk.status}</span>
+                            <div>
+                              <strong>{chk.label}</strong>
+                              {chk.detail ? <p>{chk.detail}</p> : null}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                     <div style={{ marginTop: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={async () => {
                         const updated = await submitCulinaryEventForApproval(selectedEvent.id);
