@@ -7,7 +7,6 @@ import type {
   SilaCulinaryMenuOptimizeResult,
   SilaCulinaryPublishedRecipeSearchItem,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
-import { getRecipe, type SilaRecipeIngredient } from "../../../../api/silaMe/silaRecipeApi";
 import {
   EVENT_MENU_COURSES,
   defaultPortionSize,
@@ -59,17 +58,21 @@ interface CulinaryEventMenuStudioPanelProps {
   aiBrief: string;
   onAiBriefChange: (value: string) => void;
   aiStrategy: string;
-  aiBusy: boolean;
-  onRunAiStrategy: (strategy: string) => Promise<void> | void;
+  internalAiBusy: boolean;
+  externalAiBusy: boolean;
+  /** Option 1 — local AI engine over internal / published Recipe Master only. */
+  onRunInternalAi: (strategy: string) => Promise<void> | void;
+  /** Option 2 — Gemini outside-world ideas; never recommend internal recipes. */
+  onRunExternalAi: (strategy: string) => Promise<void> | void;
   aiGenResult: SilaCulinaryAiMenuGenerateResult | null;
   optResult: SilaCulinaryMenuOptimizeResult | null;
 }
 
-function buildOverviewBrief(event: SilaCulinaryEvent, overview: EventOverviewContext): string {
+function buildOverviewParts(event: SilaCulinaryEvent, overview: EventOverviewContext): string {
   const meal = overview.mealPeriod || null;
   const cuisine = overview.cuisine && overview.cuisine !== meal ? overview.cuisine : null;
   const guests = overview.guests || event.planningGuests || event.expectedGuests || 100;
-  const parts = [
+  return [
     overview.eventType || event.eventType,
     meal ? `${meal} service` : null,
     cuisine,
@@ -78,8 +81,11 @@ function buildOverviewBrief(event: SilaCulinaryEvent, overview: EventOverviewCon
     overview.serviceStyle || event.serviceStyle,
     overview.eventDate || event.startDateUtc?.slice(0, 10),
     overview.dietary?.length ? `dietary ${overview.dietary.join(", ")}` : null,
-  ].filter(Boolean);
-  return `Recommend a complete culinary menu for ${parts.join(" · ")}. Prefer Arabic hospitality balance with premium presentation. Return course-aligned published recipes.`;
+  ].filter(Boolean).join(" · ");
+}
+
+function buildExternalBrief(event: SilaCulinaryEvent, overview: EventOverviewContext): string {
+  return `Invent an original outside-world culinary menu for ${buildOverviewParts(event, overview)}. Do not recommend or reuse our internal Recipe Master dishes — propose new dish concepts Gemini would bring from the outside world for each course.`;
 }
 
 const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> = ({
@@ -99,8 +105,10 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   aiBrief,
   onAiBriefChange,
   aiStrategy,
-  aiBusy,
-  onRunAiStrategy,
+  internalAiBusy,
+  externalAiBusy,
+  onRunInternalAi,
+  onRunExternalAi,
   aiGenResult,
   optResult,
 }) => {
@@ -111,14 +119,13 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   const [expandedSuggestId, setExpandedSuggestId] = useState<string | null>(null);
   const [expandedPublishCourse, setExpandedPublishCourse] = useState<string | null>(null);
   const [expandedSelectedCourse, setExpandedSelectedCourse] = useState<string | null>(null);
-  const [ingredientCache, setIngredientCache] = useState<Record<string, SilaRecipeIngredient[] | "loading" | "error">>({});
   const currency = eventDisplayCurrency(event.currency);
 
-  const overviewBrief = useMemo(() => buildOverviewBrief(event, overview), [event, overview]);
+  const externalBrief = useMemo(() => buildExternalBrief(event, overview), [event, overview]);
 
   useEffect(() => {
-    // Seed from Overview when entering a different event; user edits stick until Refresh.
-    onAiBriefChange(overviewBrief);
+    // Seed Option 2 brief from Overview when entering a different event; user edits stick until Refresh.
+    onAiBriefChange(externalBrief);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
@@ -152,11 +159,12 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
       .filter((g) => g.lines.length > 0);
   }, [selectedLines]);
 
-  const suggestionLines = useMemo(() => {
-    if (aiGenResult?.proposedLines?.length) return aiGenResult.proposedLines;
-    return selectedLines;
-  }, [aiGenResult, selectedLines]);
-  const suggestionSource = aiGenResult?.proposedLines?.length ? "gemini" : selectedLines.length ? "menu" : "empty";
+  // Option 2 only — never fall back to internal selected menu recipes.
+  const suggestionLines = useMemo(
+    () => aiGenResult?.proposedLines ?? [],
+    [aiGenResult],
+  );
+  const suggestionSource = suggestionLines.length ? "gemini" : "empty";
 
   const visibleGroups = useMemo(
     () =>
@@ -183,34 +191,13 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     setExpandedSelectedCourse((prev) => (prev && selectedByCourse.some((g) => g.course === prev) ? prev : match));
   }, [selectedByCourse, recipeCourse]);
 
-  const loadIngredients = async (line: SilaCulinaryMenuLine) => {
-    const key = line.recipeId || line.id;
-    if (!line.recipeId) {
-      setIngredientCache((prev) => ({ ...prev, [key]: [] }));
-      return;
-    }
-    if (ingredientCache[key] && ingredientCache[key] !== "error") return;
-    setIngredientCache((prev) => ({ ...prev, [key]: "loading" }));
-    try {
-      const detail = await getRecipe(line.recipeId, line.recipeVersion ?? undefined);
-      setIngredientCache((prev) => ({ ...prev, [key]: detail.ingredients || [] }));
-    } catch {
-      setIngredientCache((prev) => ({ ...prev, [key]: "error" }));
-    }
-  };
-
-  const toggleSuggestExpand = (line: SilaCulinaryMenuLine) => {
-    const next = expandedSuggestId === line.id ? null : line.id;
-    setExpandedSuggestId(next);
-    if (next) void loadIngredients(line);
-  };
-
   const aiPanel = (
     <section className={`aep-ai-rec${aiExpanded ? " is-expanded" : ""}`} data-testid="event-menu-option-ai">
       <header className="aep-ai-rec__toolbar">
         <div className="aep-ai-rec__title">
-          <p className="aep-panel__eyebrow">Option 2 · Gemini</p>
-          <h3>AI Culinary Recommendation</h3>
+          <p className="aep-panel__eyebrow">Option 2 · Gemini · Outside world</p>
+          <h3>External Culinary Ideas</h3>
+          <p className="aep-panel__hint">Gemini invents dishes from outside SILA — not Recipe Master.</p>
         </div>
         <div className="aep-overview-chips aep-overview-chips--tight" aria-label="Overview inputs">
           {[...new Set([
@@ -235,7 +222,7 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           >
             {aiExpanded ? <Minimize2 size={14} /> : <Expand size={14} />}
           </button>
-          <button type="button" className="rcs-icon-btn" onClick={onOpenAiRecipeBuilder} title="Create Recipe" aria-label="Create Recipe">
+          <button type="button" className="rcs-icon-btn" onClick={onOpenAiRecipeBuilder} title="Create Recipe from idea" aria-label="Create Recipe from idea">
             <Sparkles size={14} />
           </button>
           {aiExpanded ? (
@@ -252,32 +239,32 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           rows={2}
           value={aiBrief}
           onChange={(e) => onAiBriefChange(e.target.value)}
-          placeholder={overviewBrief}
-          aria-label="Recommendation brief from Overview"
+          placeholder={externalBrief}
+          aria-label="External Gemini brief from Overview"
         />
         <div className="aep-ai-rec__control-row">
-          <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onAiBriefChange(overviewBrief)}>
+          <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => onAiBriefChange(externalBrief)}>
             Refresh
           </button>
           <span className="aep-provider-pill is-live">
-            <Sparkles size={12} /> Gemini
+            <Sparkles size={12} /> Gemini · External only
           </span>
-          <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="Menu strategy">
+          <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="External menu strategy">
             {[
               { id: "BALANCED", label: "Balanced" },
-              { id: "LOWEST_COST", label: "Cost" },
-              { id: "STOCK_AWARE", label: "Stock" },
-              { id: "PREMIUM", label: "Variety" },
+              { id: "PREMIUM", label: "Premium" },
+              { id: "STOCK_AWARE", label: "Seasonal" },
+              { id: "LOWEST_COST", label: "Value" },
             ].map((s) => (
               <button
                 key={s.id}
                 type="button"
                 className={aiStrategy === s.id ? "is-active" : undefined}
-                disabled={aiBusy}
-                onClick={() => void onRunAiStrategy(s.id)}
+                disabled={externalAiBusy}
+                onClick={() => void onRunExternalAi(s.id)}
                 title={s.label}
               >
-                {aiBusy && aiStrategy === s.id ? "…" : s.label}
+                {externalAiBusy && aiStrategy === s.id ? "…" : s.label}
               </button>
             ))}
           </div>
@@ -307,36 +294,28 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
         <div className="aep-ai-result__meta">
           <strong>
             {suggestionSource === "gemini"
-              ? `Gemini suggestions (${suggestionLines.length})`
-              : suggestionSource === "menu"
-                ? `Event menu recipes (${suggestionLines.length}) — generate to refresh`
-                : "No suggestions yet"}
+              ? `Outside-world ideas (${suggestionLines.length})`
+              : "No external ideas yet"}
           </strong>
           {aiGenResult ? (
             <span className={`aep-provider-pill${/gemini/i.test(aiGenResult.providerUsed) ? " is-live" : ""}`}>
-              {aiGenResult.providerUsed || "LOCAL"}
+              {aiGenResult.providerUsed || "GEMINI"}
               {aiGenResult.modelUsed ? ` · ${aiGenResult.modelUsed}` : ""}
             </span>
           ) : null}
-          {aiGenResult?.estimatedTotalCost != null ? (
-            <strong className="aep-cost-accent">{formatEventMoney(aiGenResult.estimatedTotalCost, aiGenResult.currency || currency)}</strong>
-          ) : null}
         </div>
         {aiGenResult?.explanation ? <p className="aep-ai-result__explain">{aiGenResult.explanation}</p> : null}
-        {optResult ? (
+        {aiGenResult?.missingRecipeCount ? (
           <p className="aep-ai-result__explain">
-            Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
-            {optResult.savings != null ? ` · Saved ${formatEventMoney(optResult.savings, currency)}` : ""}
+            {aiGenResult.missingRecipeCount} ideas need Create Recipe — they are not linked to internal Recipe Master.
           </p>
         ) : null}
 
         {suggestionLines.length === 0 ? (
-          <p className="aep-empty">Choose a strategy above to generate Gemini recipe suggestions from Overview.</p>
+          <p className="aep-empty">Choose a strategy to ask Gemini for outside-world dish ideas (never internal recipes).</p>
         ) : (
           <div className={`aep-ai-suggest aep-ai-suggest--${aiDensity}`} data-testid="event-ai-suggest-list">
             {suggestionLines.map((s) => {
-              const cacheKey = s.recipeId || s.id;
-              const ingredients = ingredientCache[cacheKey];
               const open = expandedSuggestId === s.id;
               return (
                 <article key={s.id} className={`aep-ai-suggest-row${open ? " is-open" : ""}`}>
@@ -345,50 +324,35 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
                       <strong>{s.dishName || "Suggestion"}</strong>
                       <div className="aep-ai-suggest-row__meta">
                         <span>{s.courseName || "Course"}</span>
-                        {s.recipeCode ? <code>{s.recipeCode}{s.recipeVersion != null ? ` v${s.recipeVersion}` : ""}</code> : null}
-                        <span>
-                          {s.portionSize != null ? `${s.portionSize} ${s.portionUom || "PORTION"}` : "—"}
-                          {s.estimatedLineCost != null ? ` · ${formatEventMoney(s.estimatedLineCost, currency)}` : ""}
-                        </span>
+                        <span className="aep-chip">External idea</span>
+                        {s.notes ? <span>{s.notes}</span> : null}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      className="sila-btn sila-btn--sm sila-btn--primary"
+                      onClick={onOpenAiRecipeBuilder}
+                      title="Build this idea in AI Recipe Builder"
+                    >
+                      Create Recipe
+                    </button>
                   </div>
-                  {open ? (
-                    <div className="aep-ai-suggest-row__ingredients" data-testid={`event-ai-suggest-ingredients-${s.id}`}>
-                      {!s.recipeId ? (
-                        <p className="aep-empty">No linked recipe — create a draft to capture ingredients.</p>
-                      ) : ingredients === "loading" ? (
-                        <p className="aep-empty">Loading ingredients…</p>
-                      ) : ingredients === "error" ? (
-                        <p className="aep-empty">Could not load ingredients for this recipe.</p>
-                      ) : !ingredients?.length ? (
-                        <p className="aep-empty">No ingredients on this recipe.</p>
-                      ) : (
-                        <ul>
-                          {ingredients.map((ing) => (
-                            <li key={ing.id || ing.ingredientCode}>
-                              <strong>{ing.itemName}</strong>
-                              <span>
-                                {ing.quantity} {ing.uom}
-                                {ing.cost != null ? ` · ${formatEventMoney(ing.cost, ing.currency || currency)}` : ""}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                  {open && s.notes ? (
+                    <div className="aep-ai-suggest-row__ingredients">
+                      <p>{s.notes}</p>
                     </div>
                   ) : null}
                   <button
                     type="button"
                     className="aep-ai-suggest-row__expand"
-                    title={open ? "Hide ingredients" : "Show ingredients"}
-                    aria-label={open ? "Hide ingredients" : "Show ingredients"}
+                    title={open ? "Hide detail" : "Show detail"}
+                    aria-label={open ? "Hide detail" : "Show detail"}
                     aria-expanded={open}
                     data-testid={`event-ai-suggest-expand-${s.id}`}
-                    onClick={() => toggleSuggestExpand(s)}
+                    onClick={() => setExpandedSuggestId(open ? null : s.id)}
                   >
                     {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    <span>{open ? "Hide ingredients" : "Ingredients"}</span>
+                    <span>{open ? "Hide" : "Detail"}</span>
                   </button>
                 </article>
               );
@@ -399,17 +363,140 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     </section>
   );
 
+  const selectedMenuPanel = (
+    <section className="aep-panel aep-selected-menu" data-testid="event-selected-menu">
+      <header className="aep-panel__head">
+        <div>
+          <h3>Selected Event Menu</h3>
+          <p className="aep-panel__hint">
+            Shown immediately under Option 1. Food cost, ingredients, margin, and P&amp;L refresh from these dishes ({currency}).
+          </p>
+        </div>
+        <span className="cs2-badge cs2-badge--indigo">{selectedLines.length} dishes</span>
+      </header>
+      {optResult ? (
+        <p className="aep-ai-result__explain" style={{ margin: "0 0 8px" }}>
+          Cost {optResult.beforeCost ?? "—"} → {optResult.afterCost ?? "—"}
+          {optResult.savings != null ? ` · Saved ${formatEventMoney(optResult.savings, currency)}` : ""}
+        </p>
+      ) : null}
+      <div className="aep-selected-menu__list">
+        {selectedByCourse.length === 0 ? (
+          <p className="aep-empty">No dishes yet — run Internal AI recommend or Select a published recipe above.</p>
+        ) : (
+          selectedByCourse.map((group) => {
+            const open = expandedSelectedCourse === group.course;
+            return (
+              <section
+                key={group.course}
+                className={`aep-selected-course${open ? " is-open" : " is-collapsed"}`}
+                data-testid={`event-selected-course-${group.course}`}
+              >
+                <button
+                  type="button"
+                  className="aep-selected-course__toggle"
+                  aria-expanded={open}
+                  onClick={() => setExpandedSelectedCourse(open ? null : group.course)}
+                >
+                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <strong>{group.course}</strong>
+                  <span>{group.lines.length}</span>
+                </button>
+                {open ? (
+                  <div className="aep-selected-course__body">
+                    {group.lines.map((line) => (
+                      <article key={line.id} className="aep-selected-row">
+                        <div className="aep-selected-row__main">
+                          <strong>{line.dishName}</strong>
+                          <div className="aep-selected-row__fields">
+                            <label>
+                              Course
+                              <select
+                                className="sila-input"
+                                value={normalizeCourseName(line.courseName)}
+                                onChange={(e) => void onPatchLine(line, { courseName: e.target.value })}
+                              >
+                                {EVENT_MENU_COURSES.map((c) => (
+                                  <option key={c} value={c}>{c}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              Participation %
+                              <input
+                                type="number"
+                                className="sila-input"
+                                defaultValue={line.uptakePercent}
+                                onBlur={(e) => void onPatchLine(line, { uptakePercent: Number(e.target.value) || 0 })}
+                              />
+                            </label>
+                            <label>
+                              Portion
+                              <input
+                                type="number"
+                                className="sila-input"
+                                defaultValue={line.portionSize}
+                                onBlur={(e) => void onPatchLine(line, { portionSize: Number(e.target.value) || 1 })}
+                              />
+                            </label>
+                            <label>
+                              UOM
+                              <select
+                                className="sila-input"
+                                value={line.portionUom || defaultPortionUom(line.courseName, line.isBeverage)}
+                                onChange={(e) => void onPatchLine(line, { portionUom: e.target.value })}
+                              >
+                                {[line.portionUom, ...PORTION_UOMS]
+                                  .filter((u, i, arr) => u && arr.indexOf(u) === i)
+                                  .map((u) => (
+                                    <option key={u} value={u}>{u}</option>
+                                  ))}
+                              </select>
+                            </label>
+                            <span className="aep-planned">Planned {line.plannedPortions}</span>
+                            {line.costVisible && line.estimatedLineCost != null ? (
+                              <span className="aep-cost-accent">{formatEventMoney(line.estimatedLineCost, currency)}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="aep-selected-row__actions">
+                          {!line.recipeId && !line.recipeDraftId && event.primaryMenuId ? (
+                            <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => void onCreateDraft(line)}>
+                              Create Draft
+                            </button>
+                          ) : null}
+                          {event.primaryMenuId ? (
+                            <button type="button" className="sila-btn sila-btn--sm sila-btn--danger" onClick={() => void onRemoveLine(line)}>
+                              Remove
+                            </button>
+                          ) : null}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+
   return (
     <div className="aep-menu-studio" data-testid="event-menu-studio-panel">
       {aiExpanded ? <div className="aep-ai-rec-backdrop" data-testid="event-ai-rec-fullscreen">{aiPanel}</div> : null}
 
       <div className="aep-menu-studio__options">
+        <div className="aep-menu-studio__internal" data-testid="event-menu-option1-column">
         <section className="aep-panel" data-testid="event-menu-option-published">
           <header className="aep-panel__head">
             <div>
-              <p className="aep-panel__eyebrow">Option 1</p>
-              <h3>Add Published Recipes to Event Menu</h3>
-              <p className="aep-panel__hint">Browse by welcome drink, starters, mains, and other courses.</p>
+              <p className="aep-panel__eyebrow">Option 1 · Internal AI</p>
+              <h3>Recommend from Available Recipes</h3>
+              <p className="aep-panel__hint">
+                Local AI engine picks from published Recipe Master only. Selected dishes appear below and drive food cost, ingredients, margin, and P&amp;L.
+              </p>
             </div>
             <div className="aep-density" role="group" aria-label="Recipe list density">
               {(["grid", "compact", "list"] as EventMenuDensity[]).map((mode) => (
@@ -424,6 +511,29 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
               ))}
             </div>
           </header>
+
+          <div className="aep-ai-rec__control-row" style={{ marginBottom: 10 }} data-testid="event-internal-ai-strategies">
+            <span className="aep-provider-pill">Internal AI · Recipe Master</span>
+            <div className="aep-ai-strategies aep-ai-strategies--compact" role="group" aria-label="Internal menu strategy">
+              {[
+                { id: "BALANCED", label: "Balanced" },
+                { id: "LOWEST_COST", label: "Cost" },
+                { id: "STOCK_AWARE", label: "Stock" },
+                { id: "PREMIUM", label: "Variety" },
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={aiStrategy === s.id && !externalAiBusy ? "is-active" : undefined}
+                  disabled={internalAiBusy}
+                  onClick={() => void onRunInternalAi(s.id)}
+                  title={`Recommend internal recipes · ${s.label}`}
+                >
+                  {internalAiBusy && aiStrategy === s.id ? "…" : s.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="aep-menu-studio__filters">
             <input
@@ -527,125 +637,18 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           </div>
         </section>
 
+        {selectedMenuPanel}
+        </div>
+
         {!aiExpanded ? aiPanel : (
           <section className="aep-panel aep-ai-rec-placeholder">
-            <p className="aep-empty">AI Culinary Recommendation is open in full screen.</p>
+            <p className="aep-empty">External Gemini ideas are open in full screen.</p>
             <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={() => setAiExpanded(true)}>
               Re-open full screen
             </button>
           </section>
         )}
       </div>
-
-      <section className="aep-panel aep-selected-menu" data-testid="event-selected-menu">
-        <header className="aep-panel__head">
-          <div>
-            <h3>Selected Event Menu</h3>
-            <p className="aep-panel__hint">Portion and UOM are editable. Planned portions and cost use {currency}.</p>
-          </div>
-          <span className="cs2-badge cs2-badge--indigo">{selectedLines.length} dishes</span>
-        </header>
-        <div className="aep-selected-menu__list">
-          {selectedByCourse.length === 0 ? (
-            <p className="aep-empty">No dishes yet — select published recipes or generate AI recommendations.</p>
-          ) : (
-            selectedByCourse.map((group) => {
-              const open = expandedSelectedCourse === group.course;
-              return (
-                <section
-                  key={group.course}
-                  className={`aep-selected-course${open ? " is-open" : " is-collapsed"}`}
-                  data-testid={`event-selected-course-${group.course}`}
-                >
-                  <button
-                    type="button"
-                    className="aep-selected-course__toggle"
-                    aria-expanded={open}
-                    onClick={() => setExpandedSelectedCourse(open ? null : group.course)}
-                  >
-                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <strong>{group.course}</strong>
-                    <span>{group.lines.length}</span>
-                  </button>
-                  {open ? (
-                    <div className="aep-selected-course__body">
-                      {group.lines.map((line) => (
-                        <article key={line.id} className="aep-selected-row">
-                          <div className="aep-selected-row__main">
-                            <strong>{line.dishName}</strong>
-                            <div className="aep-selected-row__fields">
-                              <label>
-                                Course
-                                <select
-                                  className="sila-input"
-                                  value={normalizeCourseName(line.courseName)}
-                                  onChange={(e) => void onPatchLine(line, { courseName: e.target.value })}
-                                >
-                                  {EVENT_MENU_COURSES.map((c) => (
-                                    <option key={c} value={c}>{c}</option>
-                                  ))}
-                                </select>
-                              </label>
-                              <label>
-                                Participation %
-                                <input
-                                  type="number"
-                                  className="sila-input"
-                                  defaultValue={line.uptakePercent}
-                                  onBlur={(e) => void onPatchLine(line, { uptakePercent: Number(e.target.value) || 0 })}
-                                />
-                              </label>
-                              <label>
-                                Portion
-                                <input
-                                  type="number"
-                                  className="sila-input"
-                                  defaultValue={line.portionSize}
-                                  onBlur={(e) => void onPatchLine(line, { portionSize: Number(e.target.value) || 1 })}
-                                />
-                              </label>
-                              <label>
-                                UOM
-                                <select
-                                  className="sila-input"
-                                  value={line.portionUom || defaultPortionUom(line.courseName, line.isBeverage)}
-                                  onChange={(e) => void onPatchLine(line, { portionUom: e.target.value })}
-                                >
-                                  {[line.portionUom, ...PORTION_UOMS]
-                                    .filter((u, i, arr) => u && arr.indexOf(u) === i)
-                                    .map((u) => (
-                                      <option key={u} value={u}>{u}</option>
-                                    ))}
-                                </select>
-                              </label>
-                              <span className="aep-planned">Planned {line.plannedPortions}</span>
-                              {line.costVisible && line.estimatedLineCost != null ? (
-                                <span className="aep-cost-accent">{formatEventMoney(line.estimatedLineCost, currency)}</span>
-                              ) : null}
-                            </div>
-                          </div>
-                          <div className="aep-selected-row__actions">
-                            {!line.recipeId && !line.recipeDraftId && event.primaryMenuId ? (
-                              <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => void onCreateDraft(line)}>
-                                Create Draft
-                              </button>
-                            ) : null}
-                            {event.primaryMenuId ? (
-                              <button type="button" className="sila-btn sila-btn--sm sila-btn--danger" onClick={() => void onRemoveLine(line)}>
-                                Remove
-                              </button>
-                            ) : null}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
-              );
-            })
-          )}
-        </div>
-      </section>
     </div>
   );
 };

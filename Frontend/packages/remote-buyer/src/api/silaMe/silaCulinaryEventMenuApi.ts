@@ -336,7 +336,12 @@ export interface SilaCulinaryAiMenuGenerateRequest {
   strategy: string;
   allowMissingRecipeSuggestions: boolean;
   applyToMenu: boolean;
-  /** LOCAL | GEMINI | CLAUDE — Event Studio Option 2 prefers GEMINI. */
+  /**
+   * Option 2: Gemini outside-world suggestions only — never recommend Recipe Master / internal recipes.
+   * Option 1 keeps this false so the local AI engine picks from available published recipes.
+   */
+  externalOnly?: boolean;
+  /** LOCAL | GEMINI | CLAUDE — Option 1 prefers LOCAL; Option 2 prefers GEMINI. */
   preferredProvider?: string | null;
 }
 

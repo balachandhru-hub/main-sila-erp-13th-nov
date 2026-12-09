@@ -1259,6 +1259,11 @@ namespace Buyer.Application.Features.Shared
                 organizationId, roleId: Common.BUYER_ADMIN_ROLE_ID, query: null, category: null, cuisine: null, dietary: null,
                 excludeAllergens: string.Join(",", request.ExcludedAllergens), maxCost: null, propertyId: ev.PropertyId, cancellationToken);
 
+            // Option 2 (ExternalOnly): never feed Recipe Master into the engine — outside-world suggestions only.
+            List<SilaCulinaryPublishedRecipeSearchItemDto> engineCatalog = request.ExternalOnly
+                ? new List<SilaCulinaryPublishedRecipeSearchItemDto>()
+                : catalog;
+
             List<Guid> lockedIds = new();
             if (ev.PrimaryMenuId.HasValue)
             {
@@ -1269,24 +1274,37 @@ namespace Buyer.Application.Features.Shared
             }
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_AI_MENU_REQ,
-                $"Requested AI menu generation for {ev.EventCode} ({ev.PlanningGuests} guests).", userId);
+                $"Requested AI menu generation for {ev.EventCode} ({ev.PlanningGuests} guests){(request.ExternalOnly ? " · external-only" : " · internal catalog")}.", userId);
 
-            SilaCulinaryAiMenuGenerateResultDto? result = await TryCallPythonMenuGenerateAsync(buyer.Id, ev, request, catalog, lockedIds, cancellationToken);
+            SilaCulinaryAiMenuGenerateResultDto? result = await TryCallPythonMenuGenerateAsync(buyer.Id, ev, request, engineCatalog, lockedIds, cancellationToken);
             if (result == null)
             {
-                result = DeterministicFallbackMenuGenerate(ev, request, catalog, lockedIds);
+                result = DeterministicFallbackMenuGenerate(ev, request, engineCatalog, lockedIds);
             }
 
-            // Always verify every returned RecipeId exists in authorized tenant catalog (zero hallucinated IDs)
+            // Always verify every returned RecipeId exists in authorized tenant catalog (zero hallucinated IDs).
+            // ExternalOnly: strip all catalog recipe links so Option 2 never surfaces internal recipes.
             Dictionary<Guid, SilaCulinaryPublishedRecipeSearchItemDto> validMap = catalog.ToDictionary(x => x.RecipeId);
             foreach (SilaCulinaryMenuLineDto line in result.ProposedLines)
             {
+                if (request.ExternalOnly)
+                {
+                    line.RecipeId = null;
+                    line.RecipeCode = null;
+                    line.RecipeVersion = null;
+                    line.LineStatus = "RECIPE_REQUIRED";
+                    continue;
+                }
                 if (line.RecipeId.HasValue && !validMap.ContainsKey(line.RecipeId.Value))
                 {
                     line.RecipeId = null;
                     line.RecipeCode = null;
                     line.LineStatus = "RECIPE_REQUIRED";
                 }
+            }
+            if (request.ExternalOnly)
+            {
+                result.MissingRecipeCount = result.ProposedLines.Count(l => l.LineStatus == "RECIPE_REQUIRED");
             }
 
             if (request.ApplyToMenu && ev.PrimaryMenuId.HasValue)
@@ -2713,8 +2731,11 @@ namespace Buyer.Application.Features.Shared
                     target_food_cost_percent = ev.TargetFoodCostPercent,
                     strategy = request.Strategy,
                     allow_missing_recipe_suggestions = request.AllowMissingRecipeSuggestions,
+                    external_only = request.ExternalOnly,
                     preferred_provider = string.IsNullOrWhiteSpace(preferred) ? null : preferred,
-                    locked_recipe_ids = lockedIds.Select(x => x.ToString()),
+                    locked_recipe_ids = request.ExternalOnly
+                        ? Array.Empty<string>()
+                        : lockedIds.Select(x => x.ToString()),
                     catalog = catalog.Select(c => new
                     {
                         recipe_id = c.RecipeId.ToString(),

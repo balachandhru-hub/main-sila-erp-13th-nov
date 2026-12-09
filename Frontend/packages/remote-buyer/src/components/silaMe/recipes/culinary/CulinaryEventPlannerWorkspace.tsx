@@ -306,7 +306,8 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [aiGenResult, setAiGenResult] = useState<SilaCulinaryAiMenuGenerateResult | null>(null);
   const [optMaxBudget, setOptMaxBudget] = useState("");
   const [optResult, setOptResult] = useState<SilaCulinaryMenuOptimizeResult | null>(null);
-  const [aiBusy, setAiBusy] = useState(false);
+  const [internalAiBusy, setInternalAiBusy] = useState(false);
+  const [externalAiBusy, setExternalAiBusy] = useState(false);
 
   // Allergen, Material Preview, Simulation, Customer Preview, Readiness, Revisions, Handover
   const [allergens, setAllergens] = useState<SilaCulinaryAllergenMatrixRow[]>([]);
@@ -518,7 +519,9 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           detail.serviceStyle,
           detail.startDateUtc?.slice(0, 10),
         ].filter(Boolean).join(" · ");
-        setAiBrief(`${brief}. Prefer Arabic hospitality balance with premium presentation. Return course-aligned published recipes.`);
+        setAiBrief(
+          `Invent an original outside-world culinary menu for ${brief}. Do not recommend or reuse our internal Recipe Master dishes — propose new dish concepts from the outside world for each course.`,
+        );
         setAiGenResult(null);
         setOptResult(null);
       }
@@ -563,6 +566,25 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     }
   };
 
+  /** After Option 1 menu changes — refresh food cost, ingredients, readiness (margin / P&L inputs). */
+  const refreshMenuImpact = async (eventId: string) => {
+    const detail = await getCulinaryEvent(eventId);
+    setSelectedEvent(detail);
+    syncFormFromEvent(detail);
+    const guests = detail.planningGuests || detail.expectedGuests || form.expectedGuests || 100;
+    const result = await recalculateEventDependencies({
+      event: detail,
+      guests,
+      productionBuffer: form.additionalAllowancePercent ?? detail.additionalAllowancePercent ?? 0,
+      netPricePerGuest: form.netPricePerGuest ?? detail.netPricePerGuest,
+    });
+    setSelectedEvent(result.event);
+    syncFormFromEvent(result.event);
+    setSimResult(result.simulation);
+    setMaterialPreview(result.materials);
+    setReadiness(result.readiness);
+  };
+
   const handleMenuLinePatch = async (
     line: NonNullable<SilaCulinaryEvent["primaryMenu"]>["lines"][number],
     patch: {
@@ -602,7 +624,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
         verifiedStationCapacityPerHour: line.verifiedStationCapacityPerHour ?? undefined,
         notes: line.notes ?? undefined,
       });
-      await openEvent(selectedEvent.id);
+      await refreshMenuImpact(selectedEvent.id);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Failed to update menu line.");
     }
@@ -948,6 +970,25 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               </button>
             ))}
           </div>
+
+          {topView === "workspace" && selectedEvent ? (
+            <div className="aep-topbar__event" data-testid="event-studio-header" aria-label="Event identity">
+              <strong className="aep-topbar__title" title={selectedEvent.name} data-testid="event-studio-event-name">
+                {selectedEvent.name}
+              </strong>
+              <span
+                className={`aep-topbar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
+                title={selectedEvent.status}
+              >
+                {selectedEvent.status.replace(/_/g, " ")}
+              </span>
+              <span className="aep-topbar__meta">
+                <code>{selectedEvent.eventCode}</code>
+                <span>{selectedEvent.eventType}</span>
+                <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
+              </span>
+            </div>
+          ) : null}
 
           <div className="aep-topbar__icons" role="toolbar" aria-label="Event Studio actions">
             <button
@@ -1432,61 +1473,74 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
             </div>
           ) : (
             <>
-            <div className="aep-event-bar" data-testid="event-studio-header" aria-label="Event identity">
-              <div className="aep-event-bar__main">
-                <strong className="aep-event-bar__title" title={selectedEvent.name} data-testid="event-studio-event-name">
-                  {selectedEvent.name}
-                </strong>
-                <span
-                  className={`aep-event-bar__status${selectedEvent.status === "APPROVED" ? " is-live" : ""}`}
-                  title={selectedEvent.status}
-                >
-                  {selectedEvent.status.replace(/_/g, " ")}
-                </span>
-                <span
-                  className="aep-event-bar__meta"
-                  title={[
-                    selectedEvent.eventCode,
-                    selectedEvent.eventType,
-                    selectedEvent.startDateUtc.slice(0, 10),
-                    selectedEvent.venueName || "Venue TBD",
-                    selectedEvent.responsibleChef || "",
-                  ].filter(Boolean).join(" · ")}
-                >
-                  <code>{selectedEvent.eventCode}</code>
-                  <span>{selectedEvent.eventType}</span>
-                  <span>{selectedEvent.startDateUtc.slice(0, 10)}</span>
-                  <span>{selectedEvent.venueName || "Venue TBD"}</span>
-                </span>
-              </div>
-              <div className="aep-event-bar__kpis rstudio-kpis" data-testid="event-studio-kpi-strip" aria-label="Event metrics">
-                <div className="rstudio-kpi rstudio-kpi--blue" title="Guests">
+            {(() => {
+              const guests = selectedEvent.planningGuests || selectedEvent.expectedGuests || 0;
+              const recipeCount = selectedEvent.primaryMenu?.lines.length ?? 0;
+              const actions = (readiness?.blockedCount ?? 0) + (readiness?.warningCount ?? 0);
+              const menuCost = selectedEvent.costVisible ? (simResult?.totalMenuCost ?? selectedEvent.totalEstimatedMenuCost) : null;
+              const ingredientCost = selectedEvent.costVisible
+                ? (simResult?.totalFoodCost ?? selectedEvent.totalEstimatedMenuCost)
+                : null;
+              const budget = selectedEvent.combinedMenuBudget ?? selectedEvent.approvedBudget ?? simResult?.menuBudget ?? null;
+              const guestVariance = (selectedEvent.expectedGuests || 0) - (selectedEvent.guaranteedGuests || 0);
+              const budgetVariance = budget != null && menuCost != null ? menuCost - budget : null;
+              const revenue = selectedEvent.totalEstimatedRevenue
+                ?? ((selectedEvent.netPricePerGuest ?? 0) > 0 ? (selectedEvent.netPricePerGuest ?? 0) * guests : null);
+              const profit = selectedEvent.costVisible && revenue != null && menuCost != null ? revenue - menuCost : null;
+              const marginPct = selectedEvent.costVisible && revenue != null && revenue > 0 && menuCost != null
+                ? ((revenue - menuCost) / revenue) * 100
+                : selectedEvent.menuCostPercent != null
+                  ? 100 - selectedEvent.menuCostPercent
+                  : null;
+              const money = (v: number | null | undefined) =>
+                v == null || !selectedEvent.costVisible ? "—" : formatEventMoney(v, selectedEvent.currency);
+              return (
+            <div className="aep-event-bar aep-event-bar--kpis" data-testid="event-studio-kpi-panel" aria-label="Event metrics">
+              <div className="aep-event-bar__kpis rstudio-kpis aep-event-bar__kpis--lg" data-testid="event-studio-kpi-strip">
+                <div className="rstudio-kpi rstudio-kpi--blue" title="Planning guests">
                   <span>Guests</span>
-                  <strong>{selectedEvent.planningGuests.toLocaleString()}</strong>
+                  <strong>{guests.toLocaleString()}</strong>
                 </div>
-                <div className="rstudio-kpi rstudio-kpi--lavender" title="Recipes">
-                  <span>Recipes</span>
-                  <strong>{selectedEvent.primaryMenu?.lines.length ?? 0}</strong>
-                </div>
-                <div
-                  className="rstudio-kpi rstudio-kpi--mint"
-                  title={selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                    ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                    : "Cost"}
-                >
-                  <span>Cost</span>
+                <div className="rstudio-kpi rstudio-kpi--amber" title="Guest variance (expected − guaranteed) and budget variance">
+                  <span>Variances</span>
                   <strong>
-                    {selectedEvent.costVisible && selectedEvent.totalEstimatedMenuCost != null
-                      ? formatEventMoney(selectedEvent.totalEstimatedMenuCost, selectedEvent.currency)
-                      : "—"}
+                    {guestVariance === 0 && budgetVariance == null
+                      ? "—"
+                      : `${guestVariance >= 0 ? "+" : ""}${guestVariance}${budgetVariance != null ? ` · ${money(budgetVariance)}` : ""}`}
                   </strong>
                 </div>
-                <div className="rstudio-kpi rstudio-kpi--rose" title="Readiness">
-                  <span>Ready</span>
-                  <strong>{readiness?.readyForApproval ? "Yes" : readiness ? `${readiness.blockedCount}` : "—"}</strong>
+                <div className="rstudio-kpi rstudio-kpi--lavender" title="Selected recipes">
+                  <span>Recipes</span>
+                  <strong>{recipeCount}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--rose" title="Open readiness actions">
+                  <span>Actions</span>
+                  <strong>{actions}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--mint" title="Estimated menu cost">
+                  <span>Menu Cost</span>
+                  <strong>{money(menuCost)}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--sky" title="Estimated ingredient / food cost">
+                  <span>Ingredient cost</span>
+                  <strong>{money(ingredientCost)}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--indigo" title="Contribution margin %">
+                  <span>Margin</span>
+                  <strong>{marginPct == null || !selectedEvent.costVisible ? "—" : `${marginPct.toFixed(1)}%`}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--blue" title="Combined menu budget">
+                  <span>Budget</span>
+                  <strong>{money(budget)}</strong>
+                </div>
+                <div className="rstudio-kpi rstudio-kpi--green" title="Estimated profit (revenue − menu cost)">
+                  <span>Profit</span>
+                  <strong>{money(profit)}</strong>
                 </div>
               </div>
             </div>
+              );
+            })()}
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
               <div className="rcs-tabs cs2-nav-tabs" role="tablist" data-testid="event-studio-tabs">
                 {EVENT_STUDIO_TAB_DEFS.map((tab) => (
@@ -1824,29 +1878,35 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       isBeverage: isBev,
                       servingsPerGuest: 1,
                     });
-                    await openEvent(selectedEvent.id);
+                    await refreshMenuImpact(selectedEvent.id);
+                    toastService.success(`Selected ${r.name} — food cost & ingredients refreshed.`);
                   }}
                   onPatchLine={handleMenuLinePatch}
                   onRemoveLine={async (line) => {
                     if (!selectedEvent.primaryMenuId) return;
                     await removeCulinaryMenuLine(selectedEvent.primaryMenuId, line.id);
-                    await openEvent(selectedEvent.id);
+                    await refreshMenuImpact(selectedEvent.id);
                   }}
                   onCreateDraft={async (line) => {
                     if (!selectedEvent.primaryMenuId) return;
                     await createMissingRecipeDraftFromMenuLine(selectedEvent.primaryMenuId, line.id);
-                    await openEvent(selectedEvent.id);
+                    await refreshMenuImpact(selectedEvent.id);
                     toastService.success("Recipe Draft created.");
                   }}
                   onOpenAiRecipeBuilder={() => onOpenWorkspace("ai-planner")}
                   aiBrief={aiBrief}
                   onAiBriefChange={setAiBrief}
                   aiStrategy={aiStrategy}
-                  aiBusy={aiBusy}
-                  onRunAiStrategy={async (strategy) => {
+                  internalAiBusy={internalAiBusy}
+                  externalAiBusy={externalAiBusy}
+                  onRunInternalAi={async (strategy) => {
                     setAiStrategy(strategy);
-                    setAiBusy(true);
+                    setInternalAiBusy(true);
                     try {
+                      const cuisine = (form.eventCategory || selectedEvent.eventCategory || "")
+                        .split(/[,/|;]/)
+                        .map((x) => x.trim())
+                        .filter(Boolean);
                       if (strategy === "LOWEST_COST") {
                         const res = await optimizeCulinaryEventMenu(selectedEvent.id, {
                           maxBudget: optMaxBudget ? Number(optMaxBudget) : selectedEvent.combinedMenuBudget ?? undefined,
@@ -1856,31 +1916,73 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                           applyChanges: true,
                         });
                         setOptResult(res);
-                        await openEvent(selectedEvent.id);
-                        toastService.success(res.feasible ? "Menu adjusted to reduce food cost." : "Cost target needs review.");
+                        await refreshMenuImpact(selectedEvent.id);
+                        toastService.success(res.feasible ? "Internal menu adjusted for food cost." : "Cost target needs review.");
                       } else {
-                        const cuisine = (form.eventCategory || selectedEvent.eventCategory || "")
-                          .split(/[,/]/)
-                          .map((x) => x.trim())
-                          .filter(Boolean);
                         const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                          naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
+                          naturalLanguageBrief:
+                            `Recommend a complete culinary menu for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests. Use only published Recipe Master / internal available recipes.`,
                           eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
                           cuisinePreferences: cuisine.length ? cuisine : ["Arabic"],
                           requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
                           requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
                           excludedAllergens: [],
                           strategy,
-                          allowMissingRecipeSuggestions: true,
+                          allowMissingRecipeSuggestions: false,
                           applyToMenu: true,
-                          preferredProvider: "GEMINI",
+                          externalOnly: false,
+                          preferredProvider: "LOCAL",
                         });
-                        setAiGenResult(res);
-                        await openEvent(selectedEvent.id);
-                        toastService.success(`Menu refreshed via ${res.providerUsed || "AI"}.`);
+                        setOptResult(null);
+                        await refreshMenuImpact(selectedEvent.id);
+                        toastService.success(`Internal menu via ${res.providerUsed || "LOCAL"} — cost & ingredients refreshed.`);
                       }
+                    } catch (err: unknown) {
+                      toastService.error(err instanceof Error ? err.message : "Internal AI recommend failed.");
                     } finally {
-                      setAiBusy(false);
+                      setInternalAiBusy(false);
+                    }
+                  }}
+                  onRunExternalAi={async (strategy) => {
+                    setAiStrategy(strategy);
+                    setExternalAiBusy(true);
+                    try {
+                      const cuisine = (form.eventCategory || selectedEvent.eventCategory || "")
+                        .split(/[,/|;]/)
+                        .map((x) => x.trim())
+                        .filter(Boolean);
+                      const res = await generateCulinaryAiMenu(selectedEvent.id, {
+                        naturalLanguageBrief: aiBrief || selectedEvent.description || selectedEvent.name,
+                        eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
+                        cuisinePreferences: cuisine.length ? cuisine : ["Arabic"],
+                        requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
+                        requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
+                        excludedAllergens: [],
+                        strategy,
+                        allowMissingRecipeSuggestions: true,
+                        applyToMenu: false,
+                        externalOnly: true,
+                        preferredProvider: "GEMINI",
+                      });
+                      // Hard guarantee: Option 2 never surfaces internal Recipe Master links.
+                      const externalized: SilaCulinaryAiMenuGenerateResult = {
+                        ...res,
+                        proposedLines: (res.proposedLines || []).map((line) => ({
+                          ...line,
+                          recipeId: null,
+                          recipeCode: null,
+                          recipeVersion: null,
+                          recipeDraftId: null,
+                          lineStatus: "RECIPE_REQUIRED",
+                        })),
+                        missingRecipeCount: (res.proposedLines || []).length,
+                      };
+                      setAiGenResult(externalized);
+                      toastService.success(`Gemini returned ${externalized.proposedLines.length} outside-world ideas (not internal recipes).`);
+                    } catch (err: unknown) {
+                      toastService.error(err instanceof Error ? err.message : "Gemini external recommend failed.");
+                    } finally {
+                      setExternalAiBusy(false);
                     }
                   }}
                   aiGenResult={aiGenResult}
