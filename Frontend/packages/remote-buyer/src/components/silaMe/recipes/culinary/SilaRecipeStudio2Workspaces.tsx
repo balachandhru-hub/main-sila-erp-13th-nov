@@ -255,12 +255,13 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
             <div className="cs2-focus-chrome__left">
               <button
                 type="button"
-                className="sila-studio-btn sila-studio-btn--secondary"
+                className="rcs-icon-btn"
                 onClick={handleFocusBack}
                 data-testid="culinary-focus-back"
+                title="Back"
+                aria-label="Back"
               >
-                <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>Back</span>
+                <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
               </button>
               <div className="cs2-focus-chrome__title">
                 <strong>{focusMeta.title}</strong>

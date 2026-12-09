@@ -105,6 +105,42 @@ body.sila-intelligence-focus .sila-content {
   padding-top: 0 !important;
 }
 
+.cs2-icon-btn,
+.rcs-icon-btn {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  border: 1px solid #d5e6f5;
+  background: #fff;
+  color: #35506b;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  flex: 0 0 auto;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cs2-icon-btn:hover,
+.rcs-icon-btn:hover {
+  border-color: #9ec4ea;
+  background: #f3f9ff;
+  color: #0b6bcb;
+}
+
+.cs2-icon-btn--danger:hover,
+.rcs-icon-btn--danger:hover {
+  border-color: #f0b4b0;
+  background: #fff5f4;
+  color: #be123c;
+}
+
+.cs2-icon-btn--primary {
+  border-color: #9ec4ea;
+  background: #e8f3ff;
+  color: #0b6bcb;
+}
+
 .cs2-focus-chrome {
   position: sticky;
   top: 0;

@@ -9,6 +9,21 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ClipboardCheck,
+  Copy,
+  FolderOpen,
+  LayoutDashboard,
+  List,
+  PanelsTopLeft,
+  Repeat,
+  Save,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toastService } from "@vosox/shared-ui";
 import {
   cancelCulinaryEvent,
@@ -224,7 +239,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   const [plannerLocations, setPlannerLocations] = useState<CulinaryEventLocationCandidate[]>([]);
   const [creatingFromNl, setCreatingFromNl] = useState(false);
   const [prepareStages, setPrepareStages] = useState<AutonomousPlanStage[]>(createInitialAutonomousStages());
-  const [assistantOpen, setAssistantOpen] = useState(true);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantPrompt, setAssistantPrompt] = useState("");
   const [assistantProposal, setAssistantProposal] = useState<{
     summary: string;
@@ -381,6 +396,30 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       setLoading(false);
     }
   }, [statusFilter, searchFilter, selectedEvent?.id]);
+
+  const handleDeleteEvent = useCallback(async (eventId: string, eventCode?: string) => {
+    const label = eventCode || "this event";
+    if (!window.confirm(`Delete ${label}? It will be cancelled and removed from the active list.`)) return;
+    try {
+      await cancelCulinaryEvent(eventId, "Deleted from Event Studio");
+      toastService.success(`${label} deleted.`);
+      if (selectedEvent?.id === eventId) {
+        setSelectedEvent(null);
+        goToView("management");
+      }
+      setLoading(true);
+      const [dash, evList] = await Promise.all([
+        getEventDashboard(),
+        listCulinaryEvents({ status: statusFilter || undefined, search: searchFilter || undefined }),
+      ]);
+      setDashboard(dash);
+      setEvents(evList);
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Failed to delete event.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedEvent?.id, goToView, statusFilter, searchFilter]);
 
   useEffect(() => {
     refreshAll();
@@ -892,25 +931,35 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           />
           {topView !== "workspace" ? (
             <div className="aep-page-chrome" data-testid="event-page-chrome">
-              <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
-                Back
+              <button
+                type="button"
+                className="rcs-icon-btn"
+                onClick={goBackView}
+                title="Back"
+                aria-label="Back"
+                data-testid="event-page-back"
+              >
+                <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
               </button>
               <div className="aep-page-chrome__actions" role="toolbar" aria-label="Event Studio pages">
-                {[
-                  { id: "dashboard" as const, label: "Overview" },
-                  { id: "management" as const, label: "All Events" },
-                  { id: "calendar" as const, label: "Calendar" },
-                  { id: "recurring" as const, label: "Recurring" },
-                  { id: "workspace" as const, label: "Workspace" },
-                  { id: "intelligence" as const, label: "Intelligence" },
-                ].map((item) => (
+                {([
+                  { id: "dashboard" as const, label: "Overview", Icon: LayoutDashboard },
+                  { id: "management" as const, label: "All Events", Icon: List },
+                  { id: "calendar" as const, label: "Calendar", Icon: CalendarDays },
+                  { id: "recurring" as const, label: "Recurring", Icon: Repeat },
+                  { id: "workspace" as const, label: "Workspace", Icon: PanelsTopLeft },
+                  { id: "intelligence" as const, label: "Intelligence", Icon: Sparkles },
+                ]).map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     className={`aep-page-chrome__btn${topView === item.id ? " is-active" : ""}`}
                     onClick={() => goToView(item.id)}
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-pressed={topView === item.id}
                   >
-                    {item.label}
+                    <item.Icon size={15} strokeWidth={1.9} aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -1062,7 +1111,25 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       <div className="aep-event-row__actions">
                         {ev.hasVenueConflict && <span className="cs2-badge cs2-badge--warn">Venue Conflict</span>}
                         <span className={`cs2-badge ${ev.status === "APPROVED" ? "cs2-badge--live" : "cs2-badge--indigo"}`}>{ev.status}</span>
-                        <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
+                        <button
+                          type="button"
+                          className="rcs-icon-btn cs2-icon-btn--primary"
+                          title="Open event"
+                          aria-label={`Open ${ev.eventCode}`}
+                          onClick={() => openEvent(ev.id)}
+                        >
+                          <FolderOpen size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="rcs-icon-btn rcs-icon-btn--danger"
+                          title="Delete event"
+                          aria-label={`Delete ${ev.eventCode}`}
+                          data-testid={`event-delete-${ev.eventCode}`}
+                          onClick={() => void handleDeleteEvent(ev.id, ev.eventCode)}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
                   ))
@@ -1246,7 +1313,24 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   </div>
                 </div>
                 <div className="aep-event-row__actions">
-                  <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => openEvent(ev.id)}>Open</button>
+                  <button
+                    type="button"
+                    className="rcs-icon-btn cs2-icon-btn--primary"
+                    title="Open event"
+                    aria-label={`Open ${ev.eventCode}`}
+                    onClick={() => openEvent(ev.id)}
+                  >
+                    <FolderOpen size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="rcs-icon-btn rcs-icon-btn--danger"
+                    title="Delete event"
+                    aria-label={`Delete ${ev.eventCode}`}
+                    onClick={() => void handleDeleteEvent(ev.id, ev.eventCode)}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -1265,11 +1349,20 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
           ) : (
             <div className={`rcs-shell rcs-shell--ai-draft aep-workspace-full${assistantOpen ? "" : " is-intel-collapsed"}`} data-testid="event-studio-creation-shell">
               <header className="rcs-header rstudio-hero rstudio-hero--compact aep-event-hero" data-testid="event-studio-header">
+                <div className="aep-event-hero__nav">
+                  <button
+                    type="button"
+                    className="rcs-icon-btn"
+                    onClick={goBackView}
+                    title="Back"
+                    aria-label="Back"
+                    data-testid="event-workspace-back"
+                  >
+                    <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
+                  </button>
+                </div>
                 <div className="rstudio-hero__copy">
                   <div className="aep-event-hero__top">
-                    <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
-                      Back
-                    </button>
                     <p className="rstudio-kicker">Event Studio</p>
                   </div>
                   <div className="rstudio-hero__title-row">
@@ -1281,12 +1374,42 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     {selectedEvent.responsibleChef ? ` · ${selectedEvent.responsibleChef}` : ""}
                   </div>
                 </div>
-                <div className="rcs-header__actions">
-                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={async () => {
-                    const dup = await duplicateCulinaryEvent(selectedEvent.id);
-                    toastService.success(`Duplicated as ${dup.eventCode}.`);
-                    await refreshAll(dup.id);
-                  }}>Duplicate</button>
+                <div className="rcs-header__actions" data-testid="event-header-actions">
+                  <button
+                    type="button"
+                    className="rcs-icon-btn"
+                    title="Duplicate event"
+                    aria-label="Duplicate event"
+                    data-testid="event-duplicate"
+                    onClick={async () => {
+                      const dup = await duplicateCulinaryEvent(selectedEvent.id);
+                      toastService.success(`Duplicated as ${dup.eventCode}.`);
+                      await refreshAll(dup.id);
+                    }}
+                  >
+                    <Copy size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`rcs-icon-btn${assistantOpen ? " is-active" : ""}`}
+                    title={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
+                    aria-label={assistantOpen ? "Hide Culinary Intelligence" : "Show Culinary Intelligence"}
+                    aria-pressed={assistantOpen}
+                    data-testid="event-culinary-intelligence-toggle"
+                    onClick={() => setAssistantOpen((v) => !v)}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="rcs-icon-btn rcs-icon-btn--danger"
+                    title="Delete event"
+                    aria-label="Delete event"
+                    data-testid="event-delete"
+                    onClick={() => void handleDeleteEvent(selectedEvent.id, selectedEvent.eventCode)}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
                 </div>
               </header>
 
@@ -2142,11 +2265,18 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
 
               </div>
 
+              {assistantOpen ? (
               <aside className="rcs-intel" data-testid="event-culinary-assistant">
                 <div className="rcs-intel__head">
                   <h3>Culinary Intelligence</h3>
-                  <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={() => setAssistantOpen((v) => !v)}>
-                    {assistantOpen ? "Hide" : "Show"}
+                  <button
+                    type="button"
+                    className="rcs-icon-btn"
+                    title="Hide Culinary Intelligence"
+                    aria-label="Hide Culinary Intelligence"
+                    onClick={() => setAssistantOpen(false)}
+                  >
+                    <X size={15} aria-hidden="true" />
                   </button>
                 </div>
                 <div className="rcs-intel__body">
@@ -2228,6 +2358,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   ) : null}
                 </div>
               </aside>
+              ) : null}
 
               <footer className="rcs-footer" data-testid="event-studio-sticky-footer">
                 <div className="rcs-footer__status">
@@ -2236,14 +2367,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <span>{readiness?.readyForApproval ? "Ready for approval" : readiness ? `${readiness.warningCount} warnings` : "Draft"}</span>
                 </div>
                 <div className="rcs-footer__actions">
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={goBackView}>
-                    Cancel
+                  <button type="button" className="rcs-icon-btn" title="Cancel" aria-label="Cancel" onClick={goBackView}>
+                    <X size={15} aria-hidden="true" />
                   </button>
-                  <button type="button" className="sila-studio-btn sila-studio-btn--secondary" onClick={() => void handleSaveEvent()} disabled={!selectedEvent}>
-                    Save Draft
+                  <button
+                    type="button"
+                    className="rcs-icon-btn"
+                    title="Save draft"
+                    aria-label="Save draft"
+                    onClick={() => void handleSaveEvent()}
+                    disabled={!selectedEvent}
+                  >
+                    <Save size={15} aria-hidden="true" />
                   </button>
-                  <button type="button" className="sila-studio-btn sila-studio-btn--primary" onClick={() => handleTabSelect("review")}>
-                    Review &amp; Approval
+                  <button
+                    type="button"
+                    className="rcs-icon-btn cs2-icon-btn--primary"
+                    title="Review & Approval"
+                    aria-label="Review and Approval"
+                    onClick={() => handleTabSelect("review")}
+                  >
+                    <ClipboardCheck size={15} aria-hidden="true" />
                   </button>
                 </div>
               </footer>
