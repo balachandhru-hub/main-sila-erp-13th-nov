@@ -1,6 +1,7 @@
 import axios from "axios";
 import axiosInstance from "../axiosInstance";
 import { readError } from "../readError";
+import { getMaterialLocations, type SilaMaterial, type SilaMaterialLocation } from "./silaInventoryApi";
 
 const BASE = "/api/v1/buyer/sila";
 
@@ -310,21 +311,122 @@ export interface SilaMaterialDetail {
   };
 }
 
-export const getMaterialDetail = async (materialId: string): Promise<SilaMaterialDetail> => {
-  const result = await call(
-    () => axiosInstance.get<SilaMaterialDetail>(`${BASE}/materials/${materialId}/detail`),
-    "Could not load the material detail.",
-  );
+const normalizeDetail = (result: SilaMaterialDetail): SilaMaterialDetail => ({
+  ...result,
+  conversions: list(result.conversions),
+  plants: list(result.plants),
+  storageLocations: list(result.storageLocations),
+  inventory: list(result.inventory),
+  valuation: result.valuation ?? {},
+  integration: {
+    ...(result.integration ?? { openExceptions: 0, exceptionMessages: [] }),
+    exceptionMessages: list(result.integration?.exceptionMessages),
+  },
+});
+
+/** Compose Material Master detail from the list row + assigned locations when /detail is unavailable. */
+export const buildMaterialDetailFallback = (
+  material: SilaMaterial,
+  locations: SilaMaterialLocation[],
+): SilaMaterialDetail => {
+  const assigned = locations.filter((row) => row.assigned);
+  const plantCodes = Array.from(new Set(assigned.map((row) => row.plantCode).filter(Boolean))).sort();
   return {
-    ...result,
-    conversions: list(result.conversions),
-    plants: list(result.plants),
-    storageLocations: list(result.storageLocations),
-    inventory: list(result.inventory),
-    valuation: result.valuation ?? {},
+    id: material.id,
+    materialCode: material.materialCode,
+    description: material.description,
+    materialType: material.productType ?? null,
+    materialGroup: material.materialGroup ?? null,
+    category: material.productCategory ?? null,
+    baseUom: material.baseUom,
+    barcode: material.barcode ?? null,
+    standardPrice: material.standardPrice ?? null,
+    movingAveragePrice: material.movingAveragePrice ?? null,
+    source: material.source ?? null,
+    companyCode: material.companyCode ?? null,
+    conversions: list(material.conversions).map((row) => ({
+      id: row.id,
+      fromUom: row.fromUom,
+      toUom: row.toUom,
+      factor: row.factor,
+    })),
+    plants: plantCodes.map((plantCode) => {
+      const sample = assigned.find((row) => row.plantCode === plantCode);
+      return {
+        id: `${material.id}:${plantCode}`,
+        plantCode,
+        propertyName: sample?.propertyName ?? null,
+        plantStatus: null,
+        purchasingGroup: null,
+        mrpType: null,
+        procurementType: null,
+        reorderPoint: null,
+        safetyStock: null,
+        lastSyncedOn: null,
+      };
+    }),
+    storageLocations: assigned.map((row) => ({
+      id: row.locationId,
+      plantCode: row.plantCode,
+      storageLocationCode: row.locationCode,
+      inventoryLocationId: row.locationId,
+      silaLocationName: row.locationName,
+      silaLocationType: row.locationType ?? null,
+      assignmentStatus: "ASSIGNED",
+      mapped: true,
+      lastSyncedOn: null,
+    })),
+    inventory: assigned.map((row) => ({
+      inventoryLocationId: row.locationId,
+      locationName: row.locationName,
+      plantCode: row.plantCode,
+      storageLocationCode: row.locationCode,
+      onHandQty: row.onHandQty,
+      inTransitQty: 0,
+      availableQty: row.onHandQty,
+      baseUom: material.baseUom,
+      unitCost: material.unitCost ?? null,
+      lastMovementOn: null,
+      erpSnapshotOn: null,
+      erpUnrestrictedQty: null,
+      stockFreshness: "LEDGER",
+    })),
+    valuation: {
+      valuationArea: null,
+      priceControl: null,
+      standardPrice: material.standardPrice ?? null,
+      movingAveragePrice: material.movingAveragePrice ?? null,
+      approvedUnitCost: material.unitCost ?? null,
+      currency: material.currency ?? null,
+      valuationClass: null,
+      lastValuationRefresh: null,
+    },
     integration: {
-      ...(result.integration ?? { openExceptions: 0, exceptionMessages: [] }),
-      exceptionMessages: list(result.integration?.exceptionMessages),
+      lastMaterialSync: null,
+      lastStockSync: null,
+      lastValuationSync: null,
+      sourceSystem: material.source ?? null,
+      openExceptions: 0,
+      exceptionMessages: [],
     },
   };
+};
+
+export const getMaterialDetail = async (
+  materialId: string,
+  seed?: SilaMaterial | null,
+): Promise<SilaMaterialDetail> => {
+  try {
+    const result = await call(
+      () => axiosInstance.get<SilaMaterialDetail>(`${BASE}/materials/${materialId}/detail`),
+      "Could not load the material detail.",
+    );
+    return normalizeDetail(result);
+  } catch (err) {
+    if (seed && seed.id === materialId) {
+      const locations = await getMaterialLocations(materialId);
+      return buildMaterialDetailFallback(seed, locations);
+    }
+    throw err;
+  }
 };

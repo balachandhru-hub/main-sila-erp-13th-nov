@@ -55,5 +55,26 @@ namespace Buyer.Domain.Dtos
 
         /// <summary>Property names for PlantCodes when mapped on BuyerProperty.</summary>
         public List<string> PlantPropertyNames { get; set; } = new();
+
+        /// <summary>Hospitality Product Category (ERP value or predicted from the name).</summary>
+        public string? ProductCategory { get; set; }
+
+        /// <summary>Description of the material group code.</summary>
+        public string? MaterialGroupDescription { get; set; }
+
+        /// <summary>Description of the product type code (ERP text or the standard SAP name).</summary>
+        public string? ProductTypeDescription { get; set; }
+
+        /// <summary>Description of the product category code.</summary>
+        public string? ProductCategoryDescription { get; set; }
+
+        /// <summary>Product Type (ERP value or predicted from the name); same as MaterialType.</summary>
+        public string? ProductType { get; set; }
+
+        /// <summary>Plant codes (distinct) of the storage locations the material is stocked at.</summary>
+        public List<string> Plants { get; set; } = new();
+
+        /// <summary>Storage locations the material is stocked at, active rows only.</summary>
+        public List<SilaMaterialLocationDto> StorageLocations { get; set; } = new();
     }
 }
