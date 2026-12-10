@@ -1,7 +1,7 @@
 # Unified Intelligent Recipe Creation Studio
 
 ## Audit summary
-- Manual Create Recipe: `/sila-recipes/new` → classic **`SilaRecipeWorkspaceShell`** / **`SilaRecipeStudioPresentation`** only (Material Catalog). Nutrition & allergens opens from a **Tag** icon on the recipe picture. No Culinary Intelligence / AI Intelligence on this route.
+- Manual Create Recipe: `/sila-recipes/new` → classic **`SilaRecipeWorkspaceShell`** / **`SilaRecipeStudioPresentation`** only (Material Catalog). **Tag** on the recipe picture opens edit mode + live print preview (`RecipeNutritionTagEditor`). No Culinary Intelligence / AI Intelligence on this route.
 - AI Recipe Builder: `/sila-recipes/ai-planner` → `CulinaryRecipePlannerWorkspace` → **`SilaRecipeCreationStudio`** with Culinary Intelligence aside (no separate AI Intelligence tab).
 - Existing Recipe Master edit: `SilaRecipeWorkspaceShell` / `SilaRecipeStudioPresentation` (versioned Recipe Master path preserved).
 - Costing: reuses `calculateDraftCosting` (lifecycle API). No LLM arithmetic.

@@ -101,10 +101,17 @@ const ingredientLines = (detail: SilaRecipeDetail): string[] =>
     return `${label}${qty ? ` — ${qty} ${uom}`.trim() : ""}`;
   });
 
+export type RecipeTagExtras = {
+  allergens?: string[];
+  dietaryTags?: string[];
+  crossContact?: string[];
+};
+
 export const buildRecipeTagHtml = (
   detail: SilaRecipeDetail,
   nutrition: NutritionEstimate,
   pictureDataUrl?: string | null,
+  extras?: RecipeTagExtras | null,
 ): string => {
   const name = escapeHtml(detail.name || "Recipe");
   const about = escapeHtml(
@@ -121,6 +128,9 @@ export const buildRecipeTagHtml = (
       (detail.sellingUom ? ` · sells as ${detail.sellingUom}` : ""),
   );
   const benefits = escapeHtml(nutrition.nutrition_benefits);
+  const allergens = (extras?.allergens || []).map(escapeHtml).filter(Boolean);
+  const dietary = (extras?.dietaryTags || []).map(escapeHtml).filter(Boolean);
+  const crossContact = (extras?.crossContact || []).map(escapeHtml).filter(Boolean);
   const ingredients = ingredientLines(detail)
     .map((line) => `<li>${escapeHtml(line)}</li>`)
     .join("");
@@ -131,6 +141,7 @@ export const buildRecipeTagHtml = (
   if ((detail.trimLossPercent || 0) > 0) qualityNotes.push(`Trim loss ${detail.trimLossPercent}%`);
   if ((detail.cookingLossPercent || 0) > 0) qualityNotes.push(`Cooking loss ${detail.cookingLossPercent}%`);
   const quality = escapeHtml(qualityNotes.join(" · ") || "Quality checks tracked in Recipe Studio");
+  const factorClass = `factor-${escapeHtml(nutrition.allergy_factor || "NONE")}`;
 
   return `<!doctype html><html><head><meta charset="utf-8" /><title>${name} — recipe tag</title>
 <style>
@@ -146,8 +157,16 @@ export const buildRecipeTagHtml = (
   .cals { font-size: 30px; font-weight: 700; margin: 4px 0; }
   .macros { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; margin-bottom: 12px; }
   .macros span { border: 1px solid #cfe3f7; padding: 5px 9px; border-radius: 999px; background: #f5faff; }
+  .factor { display: inline-flex; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; margin: 4px 0 10px; font-family: system-ui, sans-serif; }
+  .factor-NONE { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .factor-LOW { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .factor-MEDIUM { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+  .factor-HIGH { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
   .section { font-size: 13px; margin-top: 10px; line-height: 1.45; }
   .section strong { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: #5b6b7c; margin-bottom: 3px; font-family: system-ui, sans-serif; }
+  .allergen { color: #9f1239; font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .chips em { font-style: normal; border: 1px solid #d5e6f5; border-radius: 999px; padding: 2px 8px; font-size: 10px; font-family: system-ui, sans-serif; }
   ul { margin: 4px 0 0; padding-left: 18px; }
   li { margin: 2px 0; }
   .foot { margin-top: 14px; font-size: 9px; color: #8a9aab; border-top: 1px solid #e5eef7; padding-top: 8px; font-family: system-ui, sans-serif; }
@@ -168,7 +187,23 @@ export const buildRecipeTagHtml = (
       <span>Sugar ${nutrition.sugar_g}g</span>
       <span>Sodium ${nutrition.sodium_mg}mg</span>
     </div>
-    <div class="section"><strong>Allergy factor</strong>${escapeHtml(nutrition.allergy_factor_label)} — ${escapeHtml(nutrition.allergy_notes)}</div>
+    <div class="factor ${factorClass}">Allergy factor · ${escapeHtml(nutrition.allergy_factor_label)}</div>
+    <div class="section"><strong>Allergens</strong>${
+      allergens.length ? `<span class="allergen">${allergens.join(" · ")}</span>` : "None flagged — verify before service"
+    }</div>
+    <div class="section"><strong>Allergy factor &amp; service note</strong>${escapeHtml(nutrition.allergy_notes)}</div>
+    ${
+      crossContact.length
+        ? `<div class="section"><strong>Cross-contact</strong><span class="allergen">${crossContact.join(" · ")}</span></div>`
+        : ""
+    }
+    ${
+      dietary.length
+        ? `<div class="section"><strong>Dietary tags</strong><div class="chips">${dietary
+            .map((tag) => `<em>${tag}</em>`)
+            .join("")}</div></div>`
+        : ""
+    }
     <div class="section"><strong>About the recipe</strong>${about}</div>
     <div class="section"><strong>Health benefits</strong>${benefits}</div>
     <div class="section"><strong>Quality</strong>${quality}</div>
@@ -180,6 +215,71 @@ export const buildRecipeTagHtml = (
     )}</div>
   </div>
 </body></html>`;
+};
+
+export type StudioNutritionTagArgs = {
+  detail?: SilaRecipeDetail | null;
+  name: string;
+  description?: string | null;
+  productClass?: string | null;
+  categoryName?: string | null;
+  familyName?: string | null;
+  itemMode?: string | null;
+  servingQty?: number | null;
+  servingUom?: string | null;
+  sellingUom?: string | null;
+  preparationSteps?: string | null;
+  trimLossPercent?: number | null;
+  cookingLossPercent?: number | null;
+  ingredients?: Array<{ itemName?: string | null; itemCode?: string | null; quantity?: number | null; uom?: string | null }>;
+  pictureDataUrl?: string | null;
+  status?: string | null;
+};
+
+export const buildStudioTagDetail = (args: StudioNutritionTagArgs): SilaRecipeDetail => {
+  if (args.detail?.id) return args.detail;
+  return {
+    id: "studio-draft",
+    recipeCode: "DRAFT",
+    name: args.name || "New Recipe",
+    description: args.description || "",
+    productClass: args.productClass || "FOOD",
+    categoryName: args.categoryName || null,
+    category: args.categoryName || null,
+    familyName: args.familyName || null,
+    itemMode: (args.itemMode || "RECIPE") as SilaRecipeDetail["itemMode"],
+    servingQty: Number(args.servingQty) || 1,
+    servingUom: args.servingUom || "EA",
+    sellingUom: args.sellingUom || "EA",
+    preparationSteps: args.preparationSteps || "",
+    trimLossPercent: args.trimLossPercent ?? 0,
+    cookingLossPercent: args.cookingLossPercent ?? 0,
+    status: args.status || "DRAFT",
+    version: 1,
+    activeVersion: 0,
+    viewVersion: 1,
+    viewStatus: args.status || "DRAFT",
+    versions: [{ version: 1, status: args.status || "DRAFT" }],
+    readiness: { status: "NOT_READY", issues: [], costComplete: false, ready: false },
+    canDecide: false,
+    ingredients: (args.ingredients || []).map((line, index) => ({
+      id: `tmp-${index}`,
+      lineNo: index + 1,
+      materialId: null,
+      subRecipeId: null,
+      itemCode: line.itemCode || null,
+      itemName: line.itemName || "Ingredient",
+      quantity: Number(line.quantity) || 0,
+      uom: line.uom || "EA",
+      unitCost: null,
+      lineCost: null,
+      priceStatus: "MISSING",
+    })),
+    outletPrices: [],
+    approvalSteps: [],
+    history: [],
+    hasPicture: Boolean(args.pictureDataUrl),
+  } as unknown as SilaRecipeDetail;
 };
 
 export const openRecipeTagPrintWindow = (html: string, title: string): void => {
@@ -227,75 +327,24 @@ export const printRecipeTagForRow = async (row: SilaRecipeListItem): Promise<voi
 };
 
 /** Studio Create/Edit helper: print a rich nutrition tag from the in-progress form (or saved detail). */
-export const printStudioNutritionTag = async (args: {
-  detail?: SilaRecipeDetail | null;
-  name: string;
-  description?: string | null;
-  productClass?: string | null;
-  categoryName?: string | null;
-  familyName?: string | null;
-  itemMode?: string | null;
-  servingQty?: number | null;
-  servingUom?: string | null;
-  sellingUom?: string | null;
-  preparationSteps?: string | null;
-  trimLossPercent?: number | null;
-  cookingLossPercent?: number | null;
-  ingredients?: Array<{ itemName?: string | null; itemCode?: string | null; quantity?: number | null; uom?: string | null }>;
-  pictureDataUrl?: string | null;
-  status?: string | null;
-}): Promise<void> => {
-  if (args.detail?.id) {
-    await printRecipeTag(args.detail, { pictureDataUrl: args.pictureDataUrl });
-    return;
+export const printStudioNutritionTag = async (
+  args: StudioNutritionTagArgs,
+  nutritionOverride?: NutritionEstimate | null,
+  extras?: RecipeTagExtras | null,
+): Promise<void> => {
+  let pictureDataUrl = args.pictureDataUrl ?? null;
+  const detail = buildStudioTagDetail(args);
+  if (!pictureDataUrl && detail.id && detail.id !== "studio-draft" && detail.hasPicture !== false) {
+    try {
+      const blob = await getRecipePicture(detail.id, false);
+      pictureDataUrl = await blobToDataUrl(blob);
+    } catch {
+      pictureDataUrl = null;
+    }
   }
-
-  const synthetic = {
-    id: "studio-draft",
-    recipeCode: "DRAFT",
-    name: args.name || "New Recipe",
-    description: args.description || "",
-    productClass: args.productClass || "FOOD",
-    categoryName: args.categoryName || null,
-    category: args.categoryName || null,
-    familyName: args.familyName || null,
-    itemMode: (args.itemMode || "RECIPE") as SilaRecipeDetail["itemMode"],
-    servingQty: Number(args.servingQty) || 1,
-    servingUom: args.servingUom || "EA",
-    sellingUom: args.sellingUom || "EA",
-    preparationSteps: args.preparationSteps || "",
-    trimLossPercent: args.trimLossPercent ?? 0,
-    cookingLossPercent: args.cookingLossPercent ?? 0,
-    status: args.status || "DRAFT",
-    version: 1,
-    activeVersion: 0,
-    viewVersion: 1,
-    viewStatus: args.status || "DRAFT",
-    versions: [{ version: 1, status: args.status || "DRAFT" }],
-    readiness: { status: "NOT_READY", issues: [], costComplete: false, ready: false },
-    canDecide: false,
-    ingredients: (args.ingredients || []).map((line, index) => ({
-      id: `tmp-${index}`,
-      lineNo: index + 1,
-      materialId: null,
-      subRecipeId: null,
-      itemCode: line.itemCode || null,
-      itemName: line.itemName || "Ingredient",
-      quantity: Number(line.quantity) || 0,
-      uom: line.uom || "EA",
-      unitCost: null,
-      lineCost: null,
-      priceStatus: "MISSING",
-    })),
-    outletPrices: [],
-    approvalSteps: [],
-    history: [],
-    hasPicture: Boolean(args.pictureDataUrl),
-  } as unknown as SilaRecipeDetail;
-
-  const nutrition = estimateNutritionFromRecipeDetail(synthetic);
+  const nutrition = nutritionOverride || estimateNutritionFromRecipeDetail(detail);
   openRecipeTagPrintWindow(
-    buildRecipeTagHtml(synthetic, nutrition, args.pictureDataUrl),
-    synthetic.name || "Recipe",
+    buildRecipeTagHtml(detail, nutrition, pictureDataUrl, extras),
+    detail.name || "Recipe",
   );
 };

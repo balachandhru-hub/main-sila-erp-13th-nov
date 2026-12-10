@@ -76,7 +76,8 @@ import {
 import SilaRecipeCanvas from "./SilaRecipeCanvas";
 import SilaRecipeMaterialLibrary from "./SilaRecipeMaterialLibrary";
 import SilaRecipePicture from "./SilaRecipePicture";
-import { printStudioNutritionTag } from "./printRecipeTag";
+import RecipeNutritionTagEditor from "./RecipeNutritionTagEditor";
+import type { StudioNutritionTagArgs } from "./printRecipeTag";
 import { RECIPE_WORKSPACE_BACK_LABEL } from "./recipeWorkspaceShellCopy";
 import "./SilaRecipeStudioPresentation.css";
 
@@ -159,7 +160,8 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
   const [hasPicture, setHasPicture] = useState(false);
   const [pictureBusy, setPictureBusy] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
-  const [nutritionTagBusy, setNutritionTagBusy] = useState(false);
+  const [nutritionTagOpen, setNutritionTagOpen] = useState(false);
+  const [nutritionTagArgs, setNutritionTagArgs] = useState<StudioNutritionTagArgs | null>(null);
   const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   /** Full OUTLET catalog (not just authorized) used to resolve priced / newly selected outlets like FL10. */
@@ -611,38 +613,31 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
     }
   };
 
-  const handleNutritionTag = async () => {
-    if (nutritionTagBusy) return;
-    setNutritionTagBusy(true);
-    try {
-      await printStudioNutritionTag({
-        detail: loadedRecipe,
-        name: name || loadedRecipe?.name || "New Recipe",
-        description: loadedRecipe?.description || preparationSteps || "",
-        productClass,
-        categoryName: categoryName || loadedRecipe?.categoryName || null,
-        familyName: familyName || loadedRecipe?.familyName || null,
-        itemMode,
-        servingQty: toNumber(yieldQty) || loadedRecipe?.servingQty || 1,
-        servingUom: servingUom || loadedRecipe?.servingUom || "EA",
-        sellingUom: loadedRecipe?.sellingUom || "EA",
-        preparationSteps: preparationSteps || loadedRecipe?.preparationSteps || "",
-        trimLossPercent: toNumber(trimLoss) || loadedRecipe?.trimLossPercent || 0,
-        cookingLossPercent: toNumber(cookingLoss) || loadedRecipe?.cookingLossPercent || 0,
-        ingredients: lines.map((line) => ({
-          itemName: line.material?.description || line.subRecipe?.name || "Ingredient",
-          itemCode: line.material?.materialCode || line.subRecipe?.recipeCode || null,
-          quantity: line.quantity,
-          uom: line.uom,
-        })),
-        pictureDataUrl: localPreviewUrl,
-        status: status || "DRAFT",
-      });
-    } catch (err: unknown) {
-      toastService.error(err instanceof Error ? err.message : "Could not open the nutrition tag.");
-    } finally {
-      setNutritionTagBusy(false);
-    }
+  const handleNutritionTag = () => {
+    setNutritionTagArgs({
+      detail: loadedRecipe,
+      name: name || loadedRecipe?.name || "New Recipe",
+      description: loadedRecipe?.description || preparationSteps || "",
+      productClass,
+      categoryName: categoryName || loadedRecipe?.categoryName || null,
+      familyName: familyName || loadedRecipe?.familyName || null,
+      itemMode,
+      servingQty: toNumber(yieldQty) || loadedRecipe?.servingQty || 1,
+      servingUom: servingUom || loadedRecipe?.servingUom || "EA",
+      sellingUom: loadedRecipe?.sellingUom || "EA",
+      preparationSteps: preparationSteps || loadedRecipe?.preparationSteps || "",
+      trimLossPercent: toNumber(trimLoss) || loadedRecipe?.trimLossPercent || 0,
+      cookingLossPercent: toNumber(cookingLoss) || loadedRecipe?.cookingLossPercent || 0,
+      ingredients: lines.map((line) => ({
+        itemName: line.material?.description || line.subRecipe?.name || "Ingredient",
+        itemCode: line.material?.materialCode || line.subRecipe?.recipeCode || null,
+        quantity: line.quantity,
+        uom: line.uom,
+      })),
+      pictureDataUrl: localPreviewUrl,
+      status: status || "DRAFT",
+    });
+    setNutritionTagOpen(true);
   };
 
   const handleSaveDraft = async (options?: { skipNavigate?: boolean }): Promise<string | null> => {
@@ -1294,7 +1289,6 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                 onChooseFile={handleChoosePicture}
                 onRemove={handleRemovePicture}
                 onNutritionTag={handleNutritionTag}
-                nutritionTagBusy={nutritionTagBusy}
               />
             </div>
             {canEdit && classification && !classConfirmed && (
@@ -1732,6 +1726,14 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
           {loadedRecipe?.recipeCode || recipeCode || "—"}
         </p>
       </Modal>
+
+      {nutritionTagArgs ? (
+        <RecipeNutritionTagEditor
+          open={nutritionTagOpen}
+          onClose={() => setNutritionTagOpen(false)}
+          args={nutritionTagArgs}
+        />
+      ) : null}
     </div>
   );
 };

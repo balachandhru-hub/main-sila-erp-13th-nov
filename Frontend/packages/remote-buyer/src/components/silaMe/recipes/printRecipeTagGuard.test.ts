@@ -34,8 +34,16 @@ assert.match(detail, /recipe-detail-print-tag/);
 assert.match(detail, /printRecipeTag/);
 
 const presentation = read("SilaRecipeStudioPresentation.tsx");
-assert.match(presentation, /printStudioNutritionTag/);
+assert.match(presentation, /RecipeNutritionTagEditor/);
 assert.match(presentation, /onNutritionTag/);
+assert.match(presentation, /nutritionTagOpen/);
+
+const editor = read("RecipeNutritionTagEditor.tsx");
+assert.match(editor, /recipe-nutrition-tag-editor/);
+assert.match(editor, /nutrition-tag-live-preview/);
+assert.match(editor, /Edit mode/);
+assert.match(editor, /Live print preview/);
+assert.match(editor, /openRecipeTagPrintWindow/);
 
 const picture = read("SilaRecipePicture.tsx");
 assert.match(picture, /recipe-picture-nutrition-tag/);

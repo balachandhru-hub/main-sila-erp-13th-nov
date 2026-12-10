@@ -95,8 +95,9 @@ assert.doesNotMatch(recipes, /RecipeCreationStudioEntry/);
 assert.match(recipes, /silaRecipeCulinaryPath\("ai-planner"\)/);
 
 const presentation = read("../SilaRecipeStudioPresentation.tsx");
-assert.match(presentation, /printStudioNutritionTag/);
+assert.match(presentation, /RecipeNutritionTagEditor/);
 assert.match(presentation, /onNutritionTag/);
+assert.match(presentation, /nutritionTagOpen/);
 
 const picture = read("../SilaRecipePicture.tsx");
 assert.match(picture, /recipe-picture-nutrition-tag/);
