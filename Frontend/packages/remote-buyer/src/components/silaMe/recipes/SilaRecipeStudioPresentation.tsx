@@ -10,6 +10,7 @@ import {
   createRecipeRevision,
   deleteRecipeDraft,
   getRecipe,
+  getRecipes,
   removeRecipePicture,
   setRecipePicture,
   submitRecipe,
@@ -17,6 +18,7 @@ import {
   type SilaProductClass,
   type SilaRecipeDetail,
   type SilaRecipeFormat,
+  type SilaRecipeListItem,
   type SilaRecipeMode,
 } from "../../../api/silaMe/silaRecipeApi";
 import {
@@ -40,6 +42,8 @@ import {
   materialLine,
   rememberMaterial,
   replaceMaterialOnLine,
+  replaceWithSubRecipeOnLine,
+  subRecipeLine,
   costPerPortion as draftCostPerPortion,
 } from "./recipeBuilderState";
 import {
@@ -162,6 +166,8 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
   const [pictureError, setPictureError] = useState<string | null>(null);
   const [nutritionTagOpen, setNutritionTagOpen] = useState(false);
   const [nutritionTagArgs, setNutritionTagArgs] = useState<StudioNutritionTagArgs | null>(null);
+  const activeRecipesRef = useRef<SilaRecipeListItem[]>([]);
+  const [activeRecipes, setActiveRecipes] = useState<SilaRecipeListItem[]>([]);
   const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   /** Full OUTLET catalog (not just authorized) used to resolve priced / newly selected outlets like FL10. */
@@ -195,7 +201,7 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
   };
 
   const applyLoadedForm = (detail: SilaRecipeDetail) => {
-    const form = formFromRecipeDetail(detail, []);
+    const form = formFromRecipeDetail(detail, activeRecipesRef.current);
     setName(form.name);
     setRecipeCode(form.recipeCode);
     setFamilyId(form.familyId);
@@ -241,7 +247,7 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
     let active = true;
     const boot = async () => {
       try {
-        const [allLocations, myLocations, loadedFamilies, loadedCategories, browse] = await Promise.all([
+        const [allLocations, myLocations, loadedFamilies, loadedCategories, browse, recipePage] = await Promise.all([
           getLocations().catch(() => [] as SilaLocation[]),
           getMyLocations()
             .then((items) => ({ ok: true as const, items }))
@@ -254,8 +260,16 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
             index: 0,
             limit: 60,
           })),
+          getRecipes({ active: true, limit: 200 }).catch(() => ({
+            items: [] as SilaRecipeListItem[],
+            total: 0,
+            index: 0,
+            limit: 200,
+          })),
         ]);
         if (!active) return;
+        activeRecipesRef.current = recipePage.items || [];
+        setActiveRecipes(recipePage.items || []);
         const allOutlets = allLocations.filter((location) => location.locationType === "OUTLET");
         const scoped = (myLocations.ok ? myLocations.items : allLocations)
           .filter((location) => location.locationType === "OUTLET");
@@ -357,6 +371,10 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
   );
   const addedIds = useMemo(
     () => lines.map((line) => line.material?.id).filter((id): id is string => Boolean(id)),
+    [lines],
+  );
+  const addedSubRecipeIds = useMemo(
+    () => lines.map((line) => line.subRecipe?.id).filter((id): id is string => Boolean(id)),
     [lines],
   );
   const selectedOutlet = outlets.find((outlet) => outlet.id === outletLocationId) ?? null;
@@ -809,6 +827,34 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
     });
   };
 
+  const addSubRecipe = (recipe: SilaRecipeListItem) => {
+    if (!canEdit || itemMode === "DIRECT") return;
+    if (persistedEditId && recipe.id.toLowerCase() === persistedEditId.toLowerCase()) {
+      toastService.error("A recipe cannot include itself as a sub-recipe.");
+      return;
+    }
+    setFieldErrors((current) => ({ ...current, ingredients: undefined }));
+    commitLines((current) =>
+      current.some((line) => line.subRecipe?.id === recipe.id) ? current : [...current, subRecipeLine(recipe)],
+    );
+  };
+
+  const replaceLineWithSubRecipe = (key: string, recipe: SilaRecipeListItem) => {
+    if (!canEdit || itemMode === "DIRECT") return;
+    if (persistedEditId && recipe.id.toLowerCase() === persistedEditId.toLowerCase()) {
+      toastService.error("A recipe cannot include itself as a sub-recipe.");
+      return;
+    }
+    setReplaceKey(null);
+    commitLines((current) =>
+      current.map((line) =>
+        line.key === key
+          ? replaceWithSubRecipeOnLine(line, recipe, line.quantity, recipe.servingUom || line.uom)
+          : line,
+      ),
+    );
+  };
+
   const changeLine = (key: string, change: Partial<IngredientLine>) => {
     if (!canEdit) return;
     commitLines((current) =>
@@ -1058,6 +1104,9 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                       const mode = defaultItemModeForClass(next);
                       setItemMode(mode);
                       setRecipeFormat(defaultFormatForMode(mode));
+                      if (mode === "DIRECT") {
+                        commitLines((current) => current.filter((line) => line.material).slice(0, 1));
+                      }
                       setClassConfirmed(true);
                     }}
                   >
@@ -1077,7 +1126,12 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                       const found = RECIPE_FORMATS.find((item) => item.id === next);
                       lockClassification();
                       setHeader(setRecipeFormat, next);
-                      if (found) setItemMode(found.itemMode);
+                      if (found) {
+                        setItemMode(found.itemMode);
+                        if (found.itemMode === "DIRECT") {
+                          commitLines((current) => current.filter((line) => line.material).slice(0, 1));
+                        }
+                      }
                       setClassConfirmed(true);
                     }}
                   >
@@ -1366,6 +1420,8 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                   ),
                 );
               }}
+              onAddSubRecipe={addSubRecipe}
+              onReplaceSubRecipe={replaceLineWithSubRecipe}
               onMove={moveLine}
             />
           </div>
@@ -1604,6 +1660,11 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
               addedIds={addedIds}
               onAdd={addMaterial}
               onAddMany={addMaterials}
+              allowSubRecipes={itemMode !== "DIRECT"}
+              subRecipeOptions={activeRecipes}
+              addedSubRecipeIds={addedSubRecipeIds}
+              excludeRecipeId={persistedEditId || null}
+              onAddSubRecipe={addSubRecipe}
               replaceTargetKey={canEdit ? replaceKey : null}
               onReplacePick={(material) => {
                 if (!replaceKey || !canEdit) return;
@@ -1616,6 +1677,10 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                   ),
                 );
                 setReplaceKey(null);
+              }}
+              onReplaceSubRecipePick={(recipe) => {
+                if (!replaceKey || !canEdit) return;
+                replaceLineWithSubRecipe(replaceKey, recipe);
               }}
               recommended={materialRecs.items}
               recommendReason={materialRecs.reason}

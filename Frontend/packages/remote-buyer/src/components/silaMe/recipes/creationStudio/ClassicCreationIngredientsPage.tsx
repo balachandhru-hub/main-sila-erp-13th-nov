@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
-import type { CulinaryIngredientLine } from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import type { CulinaryIngredientLine, CulinarySubRecipe } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { SilaCulinaryMaterialMappingLine } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
+import type { SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
 import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import SilaRecipeMaterialLibrary from "../SilaRecipeMaterialLibrary";
 import { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
@@ -9,6 +10,7 @@ import "./RecipeCreationStudio.css";
 
 interface ClassicCreationIngredientsPageProps {
   ingredients: CulinaryIngredientLine[];
+  linkedSubRecipes?: CulinarySubRecipe[];
   lineByTempRef: Map<string, SilaCulinaryMaterialMappingLine>;
   currency: string;
   matchingMaterials?: boolean;
@@ -16,6 +18,8 @@ interface ClassicCreationIngredientsPageProps {
   onRemove: (index: number) => void;
   onDuplicate: (index: number) => void;
   onAddMaterials: (materials: SilaIngredientOption[]) => void;
+  onAddSubRecipe?: (recipe: SilaRecipeListItem) => void;
+  onRemoveSubRecipe?: (subRecipeRef: string) => void;
   onOpenDetails: (index: number) => void;
   onFindMaterial: (index: number) => void;
   onAiMatchAll?: () => void;
@@ -28,6 +32,7 @@ interface ClassicCreationIngredientsPageProps {
  */
 const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPageProps> = ({
   ingredients,
+  linkedSubRecipes = [],
   lineByTempRef,
   currency,
   matchingMaterials,
@@ -35,6 +40,8 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
   onRemove,
   onDuplicate,
   onAddMaterials,
+  onAddSubRecipe,
+  onRemoveSubRecipe,
   onOpenDetails,
   onFindMaterial,
   onAiMatchAll,
@@ -51,6 +58,13 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
         .filter(Boolean),
     [ingredients, lineByTempRef],
   );
+  const addedSubRecipeIds = useMemo(
+    () =>
+      linkedSubRecipes
+        .map((sub) => sub.existing_recipe_reference || "")
+        .filter(Boolean),
+    [linkedSubRecipes],
+  );
 
   return (
     <div
@@ -61,7 +75,7 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
         <div>
           <h2 className="rstudio-panel__title">My Recipe</h2>
           <p className="rstudio-panel__hint">
-            Start with ingredients from the Material Catalog. Pick materials on the right — quantity and UOM stay editable here.
+            Start with materials or include approved batch / sub-recipes from the catalog. Quantity and UOM stay editable here.
           </p>
         </div>
 
@@ -93,12 +107,41 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
             </div>
           </div>
 
-          {ingredients.length === 0 ? (
-            <div className="rstudio-canvas-empty" data-testid="classic-ingredients-empty">
-              <p>Drag ingredients here or browse the Material Catalog.</p>
-              <p className="rstudio-panel__hint">No ingredients yet. Search the library and add materials.</p>
+          {linkedSubRecipes.length > 0 ? (
+            <div className="rcs-classic-ingredients__subs" data-testid="classic-linked-sub-recipes">
+              <p className="rstudio-section__label">Linked batch / sub-recipes · {linkedSubRecipes.length}</p>
+              <ul className="rcs-classic-ingredients__list">
+                {linkedSubRecipes.map((sub) => (
+                  <li key={sub.sub_recipe_ref} className="rcs-classic-ingredients__row">
+                    <div className="rcs-classic-ingredients__main">
+                      <strong>{sub.sub_recipe_name}</strong>
+                      <span className="rcs-classic-ingredients__meta">
+                        Batch / sub-recipe
+                        {sub.existing_recipe_reference ? ` · linked ${sub.existing_recipe_reference.slice(0, 8)}…` : ""}
+                        {` · ${sub.required_qty_in_parent} ${sub.required_uom_in_parent}`}
+                      </span>
+                    </div>
+                    {onRemoveSubRecipe ? (
+                      <button
+                        type="button"
+                        className="sila-btn sila-btn--ghost sila-btn--sm"
+                        onClick={() => onRemoveSubRecipe(sub.sub_recipe_ref)}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </div>
-          ) : (
+          ) : null}
+
+          {ingredients.length === 0 && linkedSubRecipes.length === 0 ? (
+            <div className="rstudio-canvas-empty" data-testid="classic-ingredients-empty">
+              <p>Drag ingredients here or browse the Material Catalog / Batch &amp; Sub-recipes tab.</p>
+              <p className="rstudio-panel__hint">No ingredients yet. Search the library and add materials or approved batch recipes.</p>
+            </div>
+          ) : ingredients.length === 0 ? null : (
             <ul className="rcs-classic-ingredients__list">
               {ingredients.map((ing, index) => {
                 const mapping = lineByTempRef.get(ing.temp_ref);
@@ -168,9 +211,9 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
       >
         <div className="rstudio-panel__head">
           <div>
-            <h2 className="rstudio-panel__title">Material Catalog</h2>
+            <h2 className="rstudio-panel__title">Material &amp; Sub-recipe Catalog</h2>
             <p className="rstudio-panel__hint">
-              First step: pick ingredients. Expand for fullscreen browsing.
+              Pick materials or include approved batch / sub-recipes. Expand for fullscreen browsing.
             </p>
           </div>
           <button
@@ -185,8 +228,11 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
         <div className="rstudio-section rstudio-section--mint rstudio-section--catalog-live">
           <SilaRecipeMaterialLibrary
             addedIds={addedIds}
+            addedSubRecipeIds={addedSubRecipeIds}
+            allowSubRecipes
             onAdd={(material) => onAddMaterials([material])}
             onAddMany={onAddMaterials}
+            onAddSubRecipe={onAddSubRecipe}
           />
         </div>
       </aside>

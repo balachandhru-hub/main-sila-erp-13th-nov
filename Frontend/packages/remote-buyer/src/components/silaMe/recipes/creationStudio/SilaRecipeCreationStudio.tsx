@@ -20,6 +20,7 @@ import type {
   SilaCulinaryMaterialWorkspace,
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import { getProperties, type Property } from "../../../../api/propertyApi";
+import type { SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
 import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationCover from "./RecipeCreationCover";
@@ -124,6 +125,8 @@ interface SilaRecipeCreationStudioProps {
   /** When set (Create Recipe), Ingredients tab uses classic Material Catalog page. */
   classicIngredientsPage?: boolean;
   onAddCatalogMaterials?: (materials: SilaIngredientOption[]) => void;
+  onAddCatalogSubRecipe?: (recipe: SilaRecipeListItem) => void;
+  onRemoveCatalogSubRecipe?: (subRecipeRef: string) => void;
   onMenuPriceChange: (value: string) => void;
   onPosCodeChange: (value: string) => void;
   onTargetFoodCostPercentChange: (value: string) => void;
@@ -187,6 +190,8 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onAddIngredient,
   classicIngredientsPage = false,
   onAddCatalogMaterials,
+  onAddCatalogSubRecipe,
+  onRemoveCatalogSubRecipe,
   onMenuPriceChange,
   onPosCodeChange,
   onTargetFoodCostPercentChange,
@@ -794,6 +799,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
             <div className="rcs-panel rcs-panel--classic-ingredients">
               <ClassicCreationIngredientsPage
                 ingredients={payload.ingredients}
+                linkedSubRecipes={payload.sub_recipes || []}
                 lineByTempRef={lineByTempRef}
                 currency={currency}
                 matchingMaterials={matchingMaterials}
@@ -801,6 +807,8 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                 onRemove={onIngredientRemove}
                 onDuplicate={onIngredientDuplicate}
                 onAddMaterials={onAddCatalogMaterials}
+                onAddSubRecipe={onAddCatalogSubRecipe}
+                onRemoveSubRecipe={onRemoveCatalogSubRecipe}
                 onOpenDetails={setDrawerIndex}
                 onFindMaterial={setResolveIndex}
                 onAiMatchAll={onAiMatchAll}

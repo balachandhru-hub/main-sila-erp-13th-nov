@@ -1,3 +1,4 @@
+import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import type { SilaIngredientOption } from "../../../api/silaMe/silaRecipeToolsApi";
 import {
   lineCost,
@@ -57,6 +58,14 @@ export const materialLine = (option: SilaIngredientOption, quantity = "1"): Ingr
   return { key: nextKey(), material, quantity, uom: (material.baseUom || "EA").toUpperCase() };
 };
 
+/** Include an approved batch / sub-recipe as a parent ingredient line. */
+export const subRecipeLine = (recipe: SilaRecipeListItem, quantity = "1"): IngredientLine => ({
+  key: nextKey(),
+  subRecipe: recipe,
+  quantity,
+  uom: (recipe.servingUom || "EA").toUpperCase(),
+});
+
 export const duplicateLine = (line: IngredientLine): IngredientLine => ({
   ...cloneLines([line])[0],
   key: nextKey(),
@@ -74,6 +83,20 @@ export const replaceMaterialOnLine = (
   subRecipe: undefined,
   quantity,
   uom: uom.toUpperCase(),
+});
+
+/** Swap-time replace: material or prior sub-recipe line → batch/sub-recipe. */
+export const replaceWithSubRecipeOnLine = (
+  line: IngredientLine,
+  recipe: SilaRecipeListItem,
+  quantity: string,
+  uom: string,
+): IngredientLine => ({
+  ...line,
+  material: undefined,
+  subRecipe: recipe,
+  quantity,
+  uom: (uom || recipe.servingUom || "EA").toUpperCase(),
 });
 
 /** Scale ingredient quantities by newPortions / oldPortions (draft only). */

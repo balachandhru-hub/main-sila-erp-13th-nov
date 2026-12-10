@@ -32,8 +32,10 @@ import {
   type CulinaryRefineResponse,
   type CulinaryScaleV2Result,
   type CulinaryStructuredRecipePayload,
+  type CulinarySubRecipe,
   type CulinaryValidationWarning,
 } from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import type { SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
 import {
   calculateRecipeScaling,
   DEMO_SALMON_RECIPE,
@@ -71,6 +73,7 @@ import {
 import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import { rememberMaterial } from "../recipeBuilderState";
 import SilaRecipeCreationStudio from "../creationStudio/SilaRecipeCreationStudio";
+import LinkedSubRecipePicker from "../creationStudio/LinkedSubRecipePicker";
 import RecentRecipeDraftsAside from "./RecentRecipeDraftsAside";
 import "../SilaRecipeStudio.css";
 import "./CulinarySuite.css";
@@ -800,6 +803,36 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       ...prev,
       ingredients: [...prev.ingredients, createBlankIngredient(prev.ingredients.length + 1)],
     }));
+  };
+
+  const handleAddCatalogSubRecipe = (recipe: SilaRecipeListItem) => {
+    updatePayload((prev) => {
+      const existing = prev.sub_recipes || [];
+      if (existing.some((sub) => sub.existing_recipe_reference === recipe.id)) return prev;
+      const linked: CulinarySubRecipe = {
+        sub_recipe_ref: `linked-sub-${recipe.id}`,
+        sub_recipe_name: recipe.name || recipe.recipeCode,
+        description: `Linked approved ${recipe.itemMode === "BATCH" ? "batch" : "sub-recipe"} ${recipe.recipeCode}`,
+        batch_yield_qty: Number(recipe.servingQty) || 1,
+        batch_yield_uom: recipe.servingUom || "EA",
+        required_qty_in_parent: 1,
+        required_uom_in_parent: recipe.servingUom || "EA",
+        ingredients: [],
+        instructions: [],
+        existing_recipe_reference: recipe.id,
+      };
+      return { ...prev, sub_recipes: [...existing, linked] };
+    });
+    setDirty(true);
+    toastService.success(`Included ${recipe.recipeCode} as a batch / sub-recipe.`);
+  };
+
+  const handleRemoveCatalogSubRecipe = (subRecipeRef: string) => {
+    updatePayload((prev) => ({
+      ...prev,
+      sub_recipes: (prev.sub_recipes || []).filter((sub) => sub.sub_recipe_ref !== subRecipeRef),
+    }));
+    setDirty(true);
   };
 
   const handleAddCatalogMaterials = (materials: SilaIngredientOption[]) => {
@@ -2253,6 +2286,8 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onAddIngredient={handleAddIngredient}
               classicIngredientsPage={autoCreateManualDraft}
               onAddCatalogMaterials={autoCreateManualDraft ? handleAddCatalogMaterials : undefined}
+              onAddCatalogSubRecipe={handleAddCatalogSubRecipe}
+              onRemoveCatalogSubRecipe={handleRemoveCatalogSubRecipe}
               onMenuPriceChange={setMenuPrice}
               onPosCodeChange={setPosCode}
               onTargetFoodCostPercentChange={setTargetFoodCostPercent}
@@ -2327,15 +2362,11 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
                 </div>
               }
               subrecipesSlot={
-                <div className="rcs-panel">
-                  {(payload.sub_recipes ?? []).map((sub) => (
-                    <div key={sub.sub_recipe_ref} className="cs2-step-card" style={{ marginBottom: 8 }}>
-                      <strong>{sub.sub_recipe_name}</strong>
-                      <p style={{ margin: "6px 0 0", color: "#5b6b7c" }}>{sub.description}</p>
-                    </div>
-                  ))}
-                  {!payload.sub_recipes?.length ? <div className="rcs-empty">No sub-recipes identified yet.</div> : null}
-                </div>
+                <LinkedSubRecipePicker
+                  linked={payload.sub_recipes || []}
+                  onAdd={handleAddCatalogSubRecipe}
+                  onRemove={handleRemoveCatalogSubRecipe}
+                />
               }
             />
             </div>
