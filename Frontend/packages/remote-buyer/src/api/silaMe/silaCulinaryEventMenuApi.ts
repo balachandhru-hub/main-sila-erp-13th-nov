@@ -185,6 +185,7 @@ export interface SilaCulinaryEvent {
   targetBeverageCostPercent: number;
   combinedMenuBudget?: number | null;
   approvedBudget?: number | null;
+  venueRent?: number | null;
   totalEstimatedMenuCost?: number | null;
   menuCostPercent?: number | null;
   remainingMenuBudget?: number | null;
@@ -255,6 +256,7 @@ export interface SilaCulinaryUpsertEventRequest {
   targetBeverageCostPercent: number;
   combinedMenuBudget?: number | null;
   approvedBudget?: number | null;
+  venueRent?: number | null;
   serviceStyle: string;
   wizardStepCompleted: number;
   dietaryRequirements?: SilaCulinaryDietaryAllocation[] | null;

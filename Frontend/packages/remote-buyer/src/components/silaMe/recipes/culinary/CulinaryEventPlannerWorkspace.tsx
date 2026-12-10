@@ -373,6 +373,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
       targetBeverageCostPercent: ev.targetBeverageCostPercent,
       combinedMenuBudget: ev.combinedMenuBudget,
       approvedBudget: ev.approvedBudget,
+      venueRent: ev.venueRent,
       serviceStyle: ev.serviceStyle,
       wizardStepCompleted: ev.wizardStepCompleted,
       dietaryRequirements: ev.dietaryRequirements ?? [],
@@ -1183,6 +1184,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
               <input className="sila-input" value={form.venueName ?? ""} onChange={(e) => setForm({ ...form, venueName: e.target.value })} />
             </div>
             <div className="sila-field">
+              <label className="sila-label">Venue Rent (AED)</label>
+              <input
+                type="number"
+                className="sila-input"
+                min={0}
+                step="0.01"
+                value={form.venueRent ?? ""}
+                placeholder="Optional hire cost"
+                onChange={(e) => setForm({
+                  ...form,
+                  venueRent: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value) || 0),
+                })}
+              />
+            </div>
+            <div className="sila-field">
               <label className="sila-label">Service Style</label>
               <select className="sila-select" value={form.serviceStyle} onChange={(e) => setForm({ ...form, serviceStyle: e.target.value })}>
                 {SERVICE_STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -1502,13 +1518,16 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                 ? (simResult?.totalFoodCost ?? selectedEvent.totalEstimatedMenuCost)
                 : null;
               const budget = selectedEvent.combinedMenuBudget ?? selectedEvent.approvedBudget ?? simResult?.menuBudget ?? null;
+              const venueRent = selectedEvent.costVisible ? (selectedEvent.venueRent ?? 0) : 0;
               const guestVariance = (selectedEvent.expectedGuests || 0) - (selectedEvent.guaranteedGuests || 0);
               const budgetVariance = budget != null && menuCost != null ? menuCost - budget : null;
               const revenue = selectedEvent.totalEstimatedRevenue
                 ?? ((selectedEvent.netPricePerGuest ?? 0) > 0 ? (selectedEvent.netPricePerGuest ?? 0) * guests : null);
-              const profit = selectedEvent.costVisible && revenue != null && menuCost != null ? revenue - menuCost : null;
+              const profit = selectedEvent.costVisible && revenue != null && menuCost != null
+                ? revenue - menuCost - venueRent
+                : null;
               const marginPct = selectedEvent.costVisible && revenue != null && revenue > 0 && menuCost != null
-                ? ((revenue - menuCost) / revenue) * 100
+                ? ((revenue - menuCost - venueRent) / revenue) * 100
                 : selectedEvent.menuCostPercent != null
                   ? 100 - selectedEvent.menuCostPercent
                   : null;
@@ -1553,7 +1572,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <span>Budget</span>
                   <strong>{money(budget)}</strong>
                 </div>
-                <div className="rstudio-kpi rstudio-kpi--green" title="Estimated profit (revenue − menu cost)">
+                <div className="rstudio-kpi rstudio-kpi--green" title="Estimated profit (revenue − menu cost − venue rent)">
                   <span>Profit</span>
                   <strong>{money(profit)}</strong>
                 </div>
@@ -1623,6 +1642,21 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     <div className="sila-field">
                       <label className="sila-label">Venue</label>
                       <input className="sila-input" value={form.venueName ?? ""} onChange={(e) => setForm({ ...form, venueName: e.target.value })} />
+                    </div>
+                    <div className="sila-field">
+                      <label className="sila-label">Venue Rent ({form.currency})</label>
+                      <input
+                        type="number"
+                        className="sila-input"
+                        min={0}
+                        step="0.01"
+                        value={form.venueRent ?? ""}
+                        placeholder="Hire / rent cost"
+                        onChange={(e) => setForm({
+                          ...form,
+                          venueRent: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value) || 0),
+                        })}
+                      />
                     </div>
                     <div className="sila-field">
                       <label className="sila-label">Responsible Chef (User Master)</label>
@@ -1739,6 +1773,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                           `courses=${(selectedEvent.primaryMenu?.lines ?? []).map((l) => l.courseName).filter((v, i, a) => a.indexOf(v) === i).join("|")}`,
                           `dishes=${selectedEvent.primaryMenu?.lines.length ?? 0}`,
                           `budget=${form.combinedMenuBudget ?? ""}`,
+                          `venueRent=${form.venueRent ?? ""}`,
                         ].join("; ");
                         await saveCulinaryEventTemplate(
                           selectedEvent.id,

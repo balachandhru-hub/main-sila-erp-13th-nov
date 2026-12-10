@@ -187,6 +187,7 @@ namespace Buyer.Domain.Dtos
         public decimal TargetBeverageCostPercent { get; set; } = 22m;
         public decimal? CombinedMenuBudget { get; set; }
         public decimal? ApprovedBudget { get; set; }
+        public decimal? VenueRent { get; set; }
         public decimal? TotalEstimatedMenuCost { get; set; }
         public decimal? MenuCostPercent { get; set; }
         public decimal? RemainingMenuBudget { get; set; }
@@ -258,6 +259,7 @@ namespace Buyer.Domain.Dtos
         public decimal TargetBeverageCostPercent { get; set; } = 22m;
         public decimal? CombinedMenuBudget { get; set; }
         public decimal? ApprovedBudget { get; set; }
+        public decimal? VenueRent { get; set; }
         public string ServiceStyle { get; set; } = "BUFFET";
         public int WizardStepCompleted { get; set; } = 1;
         public List<SilaCulinaryDietaryAllocationDto>? DietaryRequirements { get; set; }

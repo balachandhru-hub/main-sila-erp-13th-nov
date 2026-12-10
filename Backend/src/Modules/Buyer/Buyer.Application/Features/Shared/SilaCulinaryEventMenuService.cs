@@ -332,6 +332,8 @@ namespace Buyer.Application.Features.Shared
                 }
             }
 
+            await SyncLinkedFinancialVenueRentAsync(buyer.Id, ev, cancellationToken);
+
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_EVENT_UPDATED,
                 $"Updated event {ev.EventCode} (Rev {ev.RevisionNumber}, Planning Guests: {ev.PlanningGuests}).", userId);
             await _repository.SaveAsync();
@@ -395,6 +397,8 @@ namespace Buyer.Application.Features.Shared
                 TargetFoodCostPercent = src.TargetFoodCostPercent,
                 TargetBeverageCostPercent = src.TargetBeverageCostPercent,
                 CombinedMenuBudget = src.CombinedMenuBudget,
+                ApprovedBudget = src.ApprovedBudget,
+                VenueRent = src.VenueRent,
                 ServiceStyle = src.ServiceStyle,
                 PrimaryMenuId = newMenuId,
                 DietaryRequirementsJson = src.DietaryRequirementsJson,
@@ -2234,6 +2238,86 @@ namespace Buyer.Application.Features.Shared
             return await q.FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundCustomException("Event not found.", "Culinary event not found.");
         }
 
+        /// <summary>
+        /// Upserts EXP-VENUE / VENUE_RENTAL expense lines on linked financial plans so Overview venue rent feeds P&amp;L.
+        /// Does not treat VENUE_RENTAL revenue categories as cost.
+        /// </summary>
+        private async Task SyncLinkedFinancialVenueRentAsync(Guid buyerId, SilaCulinaryEvent ev, CancellationToken cancellationToken)
+        {
+            List<SilaCulinaryEventFinancialPlan> plans = await _repository.SilaCulinaryEventFinancialPlan
+                .FindByConditionTracked(x => x.BuyerId == buyerId && x.EventId == ev.Id && x.IsActive)
+                .ToListAsync(cancellationToken);
+            if (plans.Count == 0) return;
+
+            decimal rent = ev.VenueRent ?? 0m;
+            string ccy = string.IsNullOrWhiteSpace(ev.Currency) ? "AED" : ev.Currency;
+            string venueLabel = string.IsNullOrWhiteSpace(ev.VenueName) ? "Venue" : ev.VenueName.Trim();
+
+            foreach (SilaCulinaryEventFinancialPlan plan in plans)
+            {
+                List<SilaCulinaryEventExpenseLine> venueLines = await _repository.SilaCulinaryEventExpenseLine
+                    .FindByConditionTracked(x =>
+                        x.BuyerId == buyerId
+                        && x.EventFinancialPlanId == plan.Id
+                        && x.IsActive
+                        && (x.ExpenseCode == "EXP-VENUE" || x.Category == "VENUE_RENTAL"))
+                    .ToListAsync(cancellationToken);
+                SilaCulinaryEventExpenseLine? line = venueLines
+                    .OrderByDescending(x => x.DateUpdated)
+                    .FirstOrDefault();
+
+                if (rent <= 0m)
+                {
+                    if (line != null)
+                    {
+                        line.IsActive = false;
+                        line.DateUpdated = DateTime.UtcNow;
+                    }
+                    continue;
+                }
+
+                if (line == null)
+                {
+                    _repository.SilaCulinaryEventExpenseLine.Create(new SilaCulinaryEventExpenseLine
+                    {
+                        Id = Guid.NewGuid(),
+                        BuyerId = buyerId,
+                        EventFinancialPlanId = plan.Id,
+                        ExpenseCode = "EXP-VENUE",
+                        Category = "VENUE_RENTAL",
+                        Description = $"{venueLabel} Rent / Hire",
+                        CostBehavior = "FIXED",
+                        Quantity = 1m,
+                        Uom = "LOT",
+                        UnitRate = rent,
+                        Currency = ccy,
+                        ExchangeRate = 1m,
+                        BudgetAmount = rent,
+                        EstimatedAmount = rent,
+                        Status = "ESTIMATED",
+                        ExpenseDateUtc = DateTime.UtcNow,
+                        DateCreated = DateTime.UtcNow,
+                        DateUpdated = DateTime.UtcNow,
+                        IsActive = true,
+                    });
+                }
+                else
+                {
+                    line.Category = "VENUE_RENTAL";
+                    line.ExpenseCode = "EXP-VENUE";
+                    line.Description = $"{venueLabel} Rent / Hire";
+                    line.CostBehavior = "FIXED";
+                    line.Quantity = 1m;
+                    line.Uom = "LOT";
+                    line.UnitRate = rent;
+                    line.Currency = ccy;
+                    line.BudgetAmount = rent;
+                    line.EstimatedAmount = rent;
+                    line.DateUpdated = DateTime.UtcNow;
+                }
+            }
+        }
+
         private static void ApplyEventFields(SilaCulinaryEvent ev, SilaCulinaryUpsertEventRequestDto req)
         {
             ev.Name = req.Name.Trim();
@@ -2280,6 +2364,7 @@ namespace Buyer.Application.Features.Shared
             ev.TargetBeverageCostPercent = req.TargetBeverageCostPercent > 0 ? req.TargetBeverageCostPercent : 22m;
             ev.CombinedMenuBudget = req.CombinedMenuBudget;
             ev.ApprovedBudget = req.ApprovedBudget;
+            ev.VenueRent = req.VenueRent.HasValue ? Math.Max(0m, Math.Round(req.VenueRent.Value, 2)) : null;
             ev.ServiceStyle = string.IsNullOrWhiteSpace(req.ServiceStyle) ? "BUFFET" : req.ServiceStyle.Trim().ToUpperInvariant();
             ev.WizardStepCompleted = Math.Clamp(req.WizardStepCompleted, 1, 10);
             if (req.DietaryRequirements != null)
@@ -2478,6 +2563,7 @@ namespace Buyer.Application.Features.Shared
                 TargetBeverageCostPercent = ev.TargetBeverageCostPercent,
                 CombinedMenuBudget = costVisible ? ev.CombinedMenuBudget : null,
                 ApprovedBudget = costVisible ? ev.ApprovedBudget : null,
+                VenueRent = costVisible ? ev.VenueRent : null,
                 TotalEstimatedMenuCost = costVisible ? totalMenuCost : null,
                 MenuCostPercent = costVisible ? pct : null,
                 RemainingMenuBudget = costVisible && budget.HasValue && totalMenuCost.HasValue ? budget.Value - totalMenuCost.Value : null,

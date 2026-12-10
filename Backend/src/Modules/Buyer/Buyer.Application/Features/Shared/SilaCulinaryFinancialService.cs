@@ -1030,12 +1030,23 @@ namespace Buyer.Application.Features.Shared
             CreateSeedExpense(buyer.Id, plan.Id, "EXP-FOOD", "FOOD", "Food Ingredients (Menu/MRP Cost)", "VARIABLE_PER_GUEST", guests, foodCostGuest, ccy, request.CostCenter);
             CreateSeedExpense(buyer.Id, plan.Id, "EXP-BEV", "BEVERAGE", "Beverage Ingredients (Package Cost)", "VARIABLE_PER_GUEST", guests, bevCostGuest, ccy, request.CostCenter);
 
+            decimal venueRent = evt?.VenueRent ?? 0m;
+            if (venueRent > 0m)
+            {
+                string venueLabel = string.IsNullOrWhiteSpace(evt?.VenueName) ? "Venue" : evt!.VenueName!.Trim();
+                CreateSeedExpense(buyer.Id, plan.Id, "EXP-VENUE", "VENUE_RENTAL", $"{venueLabel} Rent / Hire", "FIXED", 1, venueRent, ccy, request.CostCenter);
+            }
+
             if (request.IsDemo || evt == null)
             {
                 CreateSeedExpense(buyer.Id, plan.Id, "EXP-MP", "MANPOWER", "Service & Kitchen Staff", "FIXED", 1, 15000m, ccy, request.CostCenter, staffCount: 25, hours: 8, hourlyRate: 75m);
                 CreateSeedExpense(buyer.Id, plan.Id, "EXP-DEC", "DECORATION", "Stage & Floral Decoration", "FIXED", 1, 10000m, ccy, request.CostCenter);
                 CreateSeedExpense(buyer.Id, plan.Id, "EXP-EQP", "EQUIPMENT", "AV, Lighting & Tableware", "FIXED", 1, 5000m, ccy, request.CostCenter);
                 CreateSeedExpense(buyer.Id, plan.Id, "EXP-OTH", "OTHER", "Logistics & Permits", "FIXED", 1, 5000m, ccy, request.CostCenter);
+                if (venueRent <= 0m)
+                {
+                    CreateSeedExpense(buyer.Id, plan.Id, "EXP-VENUE", "VENUE_RENTAL", "Grand Ballroom Rent / Hire", "FIXED", 1, 8000m, ccy, request.CostCenter);
+                }
             }
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_FINANCIAL_PLAN, plan.Id, Common.SILA_AUDIT_CULINARY_FIN_PLAN_CREATED,
@@ -1086,8 +1097,61 @@ namespace Buyer.Application.Features.Shared
             BuyerBusinessProfile buyer = await ResolveBuyerAsync(organizationId, cancellationToken);
             SilaCulinaryFinancialConfig cfg = await GetOrCreateConfigEntityAsync(buyer.Id, cancellationToken);
             SilaCulinaryEventFinancialPlan plan = await LoadPlanOrThrowAsync(buyer.Id, planId, true, cancellationToken);
+            await SyncVenueRentExpenseFromLinkedEventAsync(buyer.Id, plan, cancellationToken);
             await RecomputeAndPersistPlanAsync(buyer.Id, cfg, plan, userId, cancellationToken);
             return await BuildDetailDtoAsync(buyer.Id, userId, roleId, plan, cancellationToken);
+        }
+
+        /// <summary>Pulls Event Overview venue rent into EXP-VENUE (expense). Revenue category VENUE_RENTAL is unrelated.</summary>
+        private async Task SyncVenueRentExpenseFromLinkedEventAsync(Guid buyerId, SilaCulinaryEventFinancialPlan plan, CancellationToken cancellationToken)
+        {
+            if (!plan.EventId.HasValue) return;
+            SilaCulinaryEvent? evt = await _repository.SilaCulinaryEvent
+                .FindByCondition(x => x.BuyerId == buyerId && x.Id == plan.EventId.Value && x.IsActive)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (evt == null || !evt.VenueRent.HasValue) return;
+
+            decimal rent = Math.Max(0m, evt.VenueRent.Value);
+            string ccy = string.IsNullOrWhiteSpace(plan.ReportingCurrency) ? (evt.Currency ?? "AED") : plan.ReportingCurrency;
+            string venueLabel = string.IsNullOrWhiteSpace(evt.VenueName) ? "Venue" : evt.VenueName.Trim();
+
+            List<SilaCulinaryEventExpenseLine> venueLines = await _repository.SilaCulinaryEventExpenseLine
+                .FindByConditionTracked(x =>
+                    x.BuyerId == buyerId
+                    && x.EventFinancialPlanId == plan.Id
+                    && x.IsActive
+                    && (x.ExpenseCode == "EXP-VENUE" || x.Category == "VENUE_RENTAL"))
+                .ToListAsync(cancellationToken);
+            SilaCulinaryEventExpenseLine? line = venueLines.OrderByDescending(x => x.DateUpdated).FirstOrDefault();
+
+            if (rent <= 0m)
+            {
+                if (line != null)
+                {
+                    line.IsActive = false;
+                    line.DateUpdated = DateTime.UtcNow;
+                }
+                return;
+            }
+
+            if (line == null)
+            {
+                CreateSeedExpense(buyerId, plan.Id, "EXP-VENUE", "VENUE_RENTAL", $"{venueLabel} Rent / Hire", "FIXED", 1, rent, ccy, plan.CostCenter);
+            }
+            else
+            {
+                line.Category = "VENUE_RENTAL";
+                line.ExpenseCode = "EXP-VENUE";
+                line.Description = $"{venueLabel} Rent / Hire";
+                line.CostBehavior = "FIXED";
+                line.Quantity = 1m;
+                line.Uom = "LOT";
+                line.UnitRate = rent;
+                line.Currency = ccy;
+                line.BudgetAmount = rent;
+                line.EstimatedAmount = rent;
+                line.DateUpdated = DateTime.UtcNow;
+            }
         }
 
         private async Task RecomputeAndPersistPlanAsync(
@@ -1147,6 +1211,9 @@ namespace Buyer.Application.Features.Shared
                     case "DECORATION": estDec += amt; break;
                     case "EXTERNAL_SERVICE": estExt += amt; break;
                     case "OVERHEAD": estOh += amt; break;
+                    // Venue hire from Event Overview — direct cost (not revenue VENUE_RENTAL).
+                    case "VENUE_RENTAL":
+                    case "OTHER":
                     default: estOther += amt; break;
                 }
 
@@ -2131,20 +2198,31 @@ namespace Buyer.Application.Features.Shared
             List<SilaCulinaryProcurementFinancialLineDto> proc = await LoadProcurementCommitmentsAsync(buyerId, plan, cancellationToken);
 
             List<SilaCulinaryPnlStatementRowDto> rows = BuildInteractivePnlRows(plan);
+            decimal venueRentAmt = exp
+                .Where(e => e.IsActive && (e.Category == "VENUE_RENTAL" || e.ExpenseCode == "EXP-VENUE"))
+                .Sum(e => e.EstimatedAmount * e.ExchangeRate);
+            decimal otherDirectExVenue = Math.Max(0m, plan.EstimatedOtherDirectCost - venueRentAmt);
             List<SilaCulinaryWaterfallStepDto> waterfall = new()
             {
                 new() { Label = "Net Event Revenue", Amount = plan.NetRevenue, Kind = "REVENUE" },
                 new() { Label = "Food Cost", Amount = -plan.EstimatedFoodCost, Kind = "COST" },
                 new() { Label = "Beverage Cost", Amount = -plan.EstimatedBeverageCost, Kind = "COST" },
                 new() { Label = "Manpower", Amount = -plan.EstimatedManpowerCost, Kind = "COST" },
+            };
+            if (venueRentAmt > 0m)
+            {
+                waterfall.Add(new() { Label = "Venue Rent", Amount = -venueRentAmt, Kind = "COST" });
+            }
+            waterfall.AddRange(new SilaCulinaryWaterfallStepDto[]
+            {
                 new() { Label = "Decoration", Amount = -plan.EstimatedDecorationCost, Kind = "COST" },
                 new() { Label = "Equipment", Amount = -plan.EstimatedEquipmentCost, Kind = "COST" },
                 new() { Label = "External Services", Amount = -plan.EstimatedExternalServiceCost, Kind = "COST" },
-                new() { Label = "Other Direct", Amount = -plan.EstimatedOtherDirectCost, Kind = "COST" },
+                new() { Label = "Other Direct", Amount = -otherDirectExVenue, Kind = "COST" },
                 new() { Label = "Direct Contribution", Amount = plan.DirectContribution, Kind = "SUBTOTAL" },
                 new() { Label = "Allocated Overhead", Amount = -plan.EstimatedAllocatedOverhead, Kind = "OVERHEAD" },
                 new() { Label = "Event Contribution", Amount = plan.ContributionAfterOverhead, Kind = "CONTRIBUTION" },
-            };
+            });
 
             return new SilaCulinaryEventFinancialPlanDetailDto
             {
@@ -2213,7 +2291,7 @@ namespace Buyer.Application.Features.Shared
                 new() { Section = "DIRECT_COST", RowCode = "COST_DEC", Label = "Decoration", OriginalBudget = p.EstimatedDecorationCost, RevisedBudget = p.EstimatedDecorationCost, Estimated = p.EstimatedDecorationCost, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedDecorationCost, VarianceAmount = 0m, VerificationStatus = ver },
                 new() { Section = "DIRECT_COST", RowCode = "COST_EQP", Label = "Equipment", OriginalBudget = p.EstimatedEquipmentCost, RevisedBudget = p.EstimatedEquipmentCost, Estimated = p.EstimatedEquipmentCost, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedEquipmentCost, VarianceAmount = 0m, VerificationStatus = ver },
                 new() { Section = "DIRECT_COST", RowCode = "COST_EXT", Label = "External Services", OriginalBudget = p.EstimatedExternalServiceCost, RevisedBudget = p.EstimatedExternalServiceCost, Estimated = p.EstimatedExternalServiceCost, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedExternalServiceCost, VarianceAmount = 0m, VerificationStatus = ver },
-                new() { Section = "DIRECT_COST", RowCode = "COST_OTH", Label = "Other Direct Expenses", OriginalBudget = p.EstimatedOtherDirectCost, RevisedBudget = p.EstimatedOtherDirectCost, Estimated = p.EstimatedOtherDirectCost, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedOtherDirectCost, VarianceAmount = 0m, VerificationStatus = ver },
+                new() { Section = "DIRECT_COST", RowCode = "COST_OTH", Label = "Other Direct Expenses (incl. venue rent)", OriginalBudget = p.EstimatedOtherDirectCost, RevisedBudget = p.EstimatedOtherDirectCost, Estimated = p.EstimatedOtherDirectCost, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedOtherDirectCost, VarianceAmount = 0m, VerificationStatus = ver },
                 new() { Section = "RESULT", RowCode = "TOT_DIRECT", Label = "Total Direct Cost", OriginalBudget = direct, RevisedBudget = direct, Estimated = direct, AttributableCommitments = p.AttributableProcurementCommitment, ForecastAtCompletion = direct, VarianceAmount = 0m, VerificationStatus = ver },
                 new() { Section = "RESULT", RowCode = "CONTRIB_DIRECT", Label = "Direct Event Contribution", OriginalBudget = p.DirectContribution, RevisedBudget = p.DirectContribution, Estimated = p.DirectContribution, AttributableCommitments = p.NetRevenue - p.AttributableProcurementCommitment, ForecastAtCompletion = p.DirectContribution, VarianceAmount = 0m, VerificationStatus = ver },
                 new() { Section = "RESULT", RowCode = "ALLOC_OH", Label = "Allocated Overhead", OriginalBudget = p.EstimatedAllocatedOverhead, RevisedBudget = p.EstimatedAllocatedOverhead, Estimated = p.EstimatedAllocatedOverhead, AttributableCommitments = 0m, ForecastAtCompletion = p.EstimatedAllocatedOverhead, VarianceAmount = 0m, VerificationStatus = ver },

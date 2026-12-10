@@ -841,6 +841,7 @@ const CulinaryEventPnlStudioWorkspace: React.FC = () => {
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
                 <select className="cs2-input" value={expCat} onChange={(e) => setExpCat(e.target.value)}>
                   <option value="MANPOWER">Manpower</option>
+                  <option value="VENUE_RENTAL">Venue Rent</option>
                   <option value="DECORATION">Decoration</option>
                   <option value="EQUIPMENT">Equipment</option>
                   <option value="EXTERNAL_SERVICE">External Service</option>
