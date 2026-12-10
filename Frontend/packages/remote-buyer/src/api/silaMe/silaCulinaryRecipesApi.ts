@@ -389,6 +389,10 @@ export interface CulinaryRecipeDraftSummary {
   createdByName: string;
   createdOnUtc: string;
   updatedOnUtc: string;
+  /** Present when synced/promoted into Recipe Master. */
+  productionRecipeId?: string | null;
+  productionRecipeCode?: string | null;
+  lifecycleStatus?: string | null;
 }
 
 export interface CulinaryRecipeDraftDetail extends CulinaryRecipeDraftSummary {

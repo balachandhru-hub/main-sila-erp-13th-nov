@@ -88,6 +88,8 @@ export interface SilaRecipeListItem {
   dateUpdated?: string | null;
   /** Catalog/selling picture exists in managed file storage. */
   hasPicture?: boolean;
+  /** When set, this card is an AI Recipe Builder culinary draft (not a Recipe Master row yet). */
+  culinaryDraftId?: string | null;
 }
 
 export interface SilaRecipePage {

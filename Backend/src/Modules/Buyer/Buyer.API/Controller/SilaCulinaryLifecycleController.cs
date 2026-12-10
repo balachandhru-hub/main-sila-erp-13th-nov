@@ -334,6 +334,20 @@ namespace Buyer.API.Controllers
         }
 
         [HttpPost]
+        [Route("api/v1/buyer/sila/culinary-lifecycle/drafts/{draftId:guid}/ensure-master-draft")]
+        [ApiAuthorization(AnyOf = "MANAGE_SILA_RECIPE|APPROVE_SILA_RECIPE")]
+        [SwaggerOperation("EnsureRecipeMasterDraftFromAiBuilder")]
+        [SwaggerResponse(200, type: typeof(SilaCulinaryRecipeLifecycleSummaryDto))]
+        [SwaggerResponse(204)]
+        public async Task<IActionResult> EnsureMasterDraft(Guid draftId, CancellationToken cancellationToken)
+        {
+            SilaCulinaryRecipeLifecycleSummaryDto? res = await _service.EnsureRecipeMasterDraftAsync(
+                GetOrganizationId(), GetUserId(), GetRoleId(), GetActorName(), draftId, cancellationToken);
+            if (res == null) return NoContent();
+            return Ok(res);
+        }
+
+        [HttpPost]
         [Route("api/v1/buyer/sila/culinary-lifecycle/drafts/{draftId:guid}/create-production-id")]
         [ApiAuthorization(AnyOf = "APPROVE_SILA_RECIPE|MANAGE_SILA_RECIPE")]
         [SwaggerOperation("CreateProductionRecipeIdFromDraft")]

@@ -48,6 +48,7 @@ for (const fn of [
   "approveRecipeDraft",
   "rejectRecipeDraft",
   "createProductionRecipeId",
+  "ensureRecipeMasterDraft",
   "assignProductionRecipeImage",
   "publishProductionRecipe",
   "createNewProductionVersion",
@@ -58,6 +59,11 @@ for (const fn of [
 ]) {
   assert.ok(lcApiSrc.includes(fn), `Missing Phase 1C API helper: ${fn}`);
 }
+const plannerSrc = read("CulinaryRecipePlannerWorkspace.tsx");
+assert.ok(plannerSrc.includes("ensureRecipeMasterDraft"), "AI Builder save should sync Recipe Master drafts");
+const masterSrc = read("../SilaRecipes.tsx");
+assert.ok(masterSrc.includes("listCulinaryRecipeDrafts"), "Recipe Master should list AI culinary drafts");
+assert.ok(masterSrc.includes("culinaryDraftId"), "Recipe Master rows should carry culinaryDraftId");
 // No Phase 2A+ Event Master, PO creation, or stock reservation endpoints
 assert.doesNotMatch(lcApiSrc, /createEventMaster|postPurchaseOrder|reserveEventStock|createSapMaterialLive/i);
 

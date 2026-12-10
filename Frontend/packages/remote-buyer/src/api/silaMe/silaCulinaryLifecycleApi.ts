@@ -738,6 +738,21 @@ export const createProductionRecipeId = async (
   }
 };
 
+/** Sync AI Recipe Builder draft into Recipe Master as a DRAFT (no-op / 204 when no materials mapped yet). */
+export const ensureRecipeMasterDraft = async (
+  draftId: string
+): Promise<SilaCulinaryRecipeLifecycleSummary | null> => {
+  try {
+    const res = await axiosInstance.post<SilaCulinaryRecipeLifecycleSummary | "">(
+      `${BASE}/drafts/${draftId}/ensure-master-draft`,
+    );
+    if (res.status === 204 || !res.data) return null;
+    return res.data;
+  } catch (err) {
+    throw new Error(await readError(err, "Unable to sync draft to Recipe Master."));
+  }
+};
+
 export const assignProductionRecipeImage = async (
   draftId: string,
   file: File,

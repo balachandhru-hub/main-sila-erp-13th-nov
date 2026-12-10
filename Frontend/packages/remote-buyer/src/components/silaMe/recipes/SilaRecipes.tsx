@@ -9,6 +9,7 @@ import {
   getRecipes,
   type SilaRecipeListItem,
 } from "../../../api/silaMe/silaRecipeApi";
+import { deleteCulinaryRecipeDraft, listCulinaryRecipeDrafts } from "../../../api/silaMe/silaCulinaryRecipesApi";
 import {
   DELETE_DRAFT_BODY,
   DELETE_DRAFT_CONFIRM_LABEL,
@@ -220,9 +221,49 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         limit: hasLocationFilter ? 200 : pageSize,
       });
 
+      // AI Recipe Builder drafts belong on Recipe Master Drafts until they sync a Recipe row.
+      let aiDraftRows: SilaRecipeListItem[] = [];
+      if (status === "DRAFT" || !status) {
+        try {
+          const culinaryDrafts = await listCulinaryRecipeDrafts(undefined, appliedSearch || undefined);
+          aiDraftRows = culinaryDrafts
+            .filter((d) => !d.productionRecipeId)
+            .filter((d) => !/CANCELLED|REJECTED|PUBLISHED/i.test(d.status || ""))
+            .map((d) => ({
+              id: d.id,
+              culinaryDraftId: d.id,
+              recipeCode: d.draftReference || d.id.slice(0, 8),
+              name: d.recipeName || "AI recipe draft",
+              category: "AI Recipe Builder",
+              itemMode: "RECIPE" as const,
+              servingQty: d.baseServings || 1,
+              servingUom: "PORTION",
+              sellingUom: "EA",
+              status: "DRAFT",
+              version: d.revisionNumber || 1,
+              activeVersion: 0,
+              ready: false,
+              issueCount: 0,
+              costComplete: false,
+              totalCost: 0,
+              ingredientCount: d.ingredientCount || 0,
+              outletCount: 0,
+              dateUpdated: d.updatedOnUtc,
+              readinessStatus: `AI · ${d.status || "DRAFT"}`,
+            }));
+        } catch {
+          aiDraftRows = [];
+        }
+      }
+
       if (!hasLocationFilter || !selectedLocations) {
-        setRows(result.items);
-        setTotal(result.total);
+        const merged = status === "DRAFT"
+          ? [...aiDraftRows, ...result.items]
+          : !status
+            ? [...result.items, ...aiDraftRows]
+            : result.items;
+        setRows(merged);
+        setTotal(result.total + (status === "DRAFT" || !status ? aiDraftRows.length : 0));
         return;
       }
 
@@ -406,8 +447,18 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
   const recipeReturnState = () =>
     withSilaRecipeReturnTo(pathname, locationSearch, locationState);
 
-  const goDetail = (recipeId: string) =>
+  const openCulinaryDraft = (draftId: string) =>
+    navigate(silaRecipeCulinaryPath("ai-planner"), {
+      state: { ...recipeReturnState(), openCulinaryDraftId: draftId },
+    });
+
+  const goDetail = (recipeId: string, culinaryDraftId?: string | null) => {
+    if (culinaryDraftId) {
+      openCulinaryDraft(culinaryDraftId);
+      return;
+    }
     navigate(silaRecipeDetailPath(recipeId), { state: recipeReturnState() });
+  };
   const goNew = () => {
     if (!canManage) {
       toastService.error("You do not have permission to create or edit recipes.");
@@ -432,6 +483,14 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     navigate(silaRecipeEditPath(id), { state: recipeReturnState() });
   };
 
+  const goEditRow = (row: SilaRecipeListItem) => {
+    if (row.culinaryDraftId) {
+      openCulinaryDraft(row.culinaryDraftId);
+      return;
+    }
+    goEdit(row.id);
+  };
+
   const setMode = (mode: CatalogViewOption) => {
     setViewMode(mode);
     saveStudioViewMode(mode);
@@ -443,7 +502,10 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      if (canDeleteInactiveRecipe(deleteTarget.status)) {
+      if (deleteTarget.culinaryDraftId) {
+        await deleteCulinaryRecipeDraft(deleteTarget.culinaryDraftId);
+        toastService.success(DELETE_DRAFT_SUCCESS);
+      } else if (canDeleteInactiveRecipe(deleteTarget.status)) {
         await deleteInactiveRecipe(deleteTarget.id);
         toastService.success(DELETE_INACTIVE_SUCCESS);
       } else {
@@ -1050,8 +1112,14 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
                 canManage={canManage}
                 selectedIds={selectedIds}
                 onToggleSelect={toggleSelectRow}
-                onOpen={setQuickRow}
-                onEdit={(row) => goEdit(row.id)}
+                onOpen={(row) => {
+                  if (row.culinaryDraftId) {
+                    openCulinaryDraft(row.culinaryDraftId);
+                    return;
+                  }
+                  setQuickRow(row);
+                }}
+                onEdit={goEditRow}
                 onDelete={setDeleteTarget}
                 onSwap={canManage ? setSwapRecipe : undefined}
                 onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
@@ -1082,11 +1150,11 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
         onClose={closeQuickView}
         onOpenFull={(row) => {
           setQuickRow(null);
-          goDetail(row.id);
+          goDetail(row.id, row.culinaryDraftId);
         }}
         onEdit={(row) => {
           setQuickRow(null);
-          goEdit(row.id);
+          goEditRow(row);
         }}
         onReassignOutlet={canManage ? (row) => setReassignRecipes([row]) : undefined}
         onPriceChange={canManage ? (row) => setPriceChangeRecipes([row]) : undefined}

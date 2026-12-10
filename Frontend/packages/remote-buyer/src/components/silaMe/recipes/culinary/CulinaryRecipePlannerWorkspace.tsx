@@ -36,6 +36,7 @@ import {
   type CulinaryValidationWarning,
 } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import type { SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
+import { useLocation } from "react-router-dom";
 import {
   calculateRecipeScaling,
   DEMO_SALMON_RECIPE,
@@ -68,6 +69,7 @@ import {
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import {
   calculateDraftCosting,
+  ensureRecipeMasterDraft,
   type SilaCulinaryCostingResult,
 } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
 import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
@@ -150,6 +152,8 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
   onManualDraftExit,
 }) => {
   // Switch between Live AI Recipe Builder and Scaling Simulator (preview / AI Setup adjacent)
+  const location = useLocation();
+  const openedFromMasterRef = useRef(false);
   const [workspaceMode, setWorkspaceMode] = useState<"PHASE1A" | "PHASE0_DEMO">("PHASE1A");
   const [showAdvancedBrief, setShowAdvancedBrief] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -1177,7 +1181,16 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       });
       hydrateDraft(saved);
       await refreshHistory();
-      toastService.success(`Saved draft ${saved.draftReference} (Rev ${saved.revisionNumber}).`);
+      let masterNote = "";
+      try {
+        const master = await ensureRecipeMasterDraft(saved.id);
+        if (master?.productionRecipeCode) {
+          masterNote = ` Synced to Recipe Master as ${master.productionRecipeCode} (DRAFT).`;
+        }
+      } catch {
+        // Culinary save already succeeded; Recipe Master sync is best-effort until materials are mapped.
+      }
+      toastService.success(`Saved draft ${saved.draftReference} (Rev ${saved.revisionNumber}).${masterNote}`);
     } catch (err: unknown) {
       toastService.error(err instanceof Error ? err.message : "Save failed.");
     } finally {
@@ -1206,6 +1219,15 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       toastService.error(err instanceof Error ? err.message : "Failed to load draft.");
     }
   };
+
+  useEffect(() => {
+    if (openedFromMasterRef.current || contextLoading) return;
+    const state = location.state as { openCulinaryDraftId?: string } | null;
+    const draftId = state?.openCulinaryDraftId;
+    if (!draftId) return;
+    openedFromMasterRef.current = true;
+    void handleOpenDraft(draftId);
+  }, [contextLoading, location.state]);
 
   const handleRestoreRevision = async (revNum: number) => {
     if (!activeDraft) return;

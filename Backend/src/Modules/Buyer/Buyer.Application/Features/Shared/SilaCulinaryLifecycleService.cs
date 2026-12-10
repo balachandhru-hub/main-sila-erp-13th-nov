@@ -98,6 +98,13 @@ namespace Buyer.Application.Features.Shared
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId,
             bool approve, SilaCulinaryRecipeApproveActionDto? input, CancellationToken cancellationToken);
 
+        /// <summary>
+        /// Syncs an AI Recipe Builder draft into Recipe Master as a DRAFT row (create or update)
+        /// so it appears on the Recipe Master screen without waiting for full culinary approval.
+        /// </summary>
+        Task<SilaCulinaryRecipeLifecycleSummaryDto?> EnsureRecipeMasterDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken);
+
         Task<SilaCulinaryRecipeLifecycleSummaryDto> CreateProductionRecipeAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId,
             SilaCulinaryRecipeApproveActionDto? input, CancellationToken cancellationToken);
@@ -1598,6 +1605,106 @@ namespace Buyer.Application.Features.Shared
             return MapLifecycleDto(lc, null);
         }
 
+        public async Task<SilaCulinaryRecipeLifecycleSummaryDto?> EnsureRecipeMasterDraftAsync(
+            Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId, CancellationToken cancellationToken)
+        {
+            BuyerBusinessProfile buyer = await SilaAccess.GetBuyerAsync(_repository, _logger, organizationId);
+            SilaCulinaryRecipeDraft draft = await LoadAuthorizedDraftAsync(buyer.Id, userId, roleId, draftId, cancellationToken);
+            CulinaryStructuredRecipePayloadDto payload = ParseDraftPayload(draft);
+            SilaCulinaryRecipeLifecycle lc = await GetOrCreateLifecycleAsync(buyer.Id, draft, cancellationToken);
+
+            (List<SilaRecipeIngredientWriteDto> recipeIngredients, List<Guid> linkedSubRecipeIds, string mappedFormat) =
+                await BuildRecipeMasterIngredientLinesAsync(buyer.Id, draft, payload, cancellationToken);
+
+            if (recipeIngredients.Count == 0)
+            {
+                // Nothing mappable yet — Recipe Master requires at least one material/sub-recipe line.
+                return lc.ProductionRecipeId.HasValue
+                    ? MapLifecycleDto(lc, await _repository.Recipe.FindFirstByConditionAsync(
+                        x => x.BuyerId == buyer.Id && x.Id == lc.ProductionRecipeId.Value && x.IsActive))
+                    : null;
+            }
+
+            string stepsText = string.Join("\n", (payload.Instructions ?? new()).OrderBy(s => s.StepNumber)
+                .Select(s => $"{s.StepNumber}. {s.StepTitle}: {s.Instruction}"));
+
+            SilaRecipeWriteDto writeDto = new()
+            {
+                Name = draft.RecipeName,
+                Description = payload.Header.Description,
+                Category = payload.Header.Category,
+                ItemMode = linkedSubRecipeIds.Count > 0 ? Common.SILA_RECIPE_BATCH : Common.SILA_RECIPE_RECIPE,
+                ProductClass = "FOOD",
+                RecipeFormat = mappedFormat,
+                ServingQty = draft.BaseServings > 0 ? draft.BaseServings : 1m,
+                ServingUom = string.IsNullOrWhiteSpace(payload.Header.ServingUom) ? "PORTION" : payload.Header.ServingUom,
+                SellingUom = "EA",
+                PosCode = payload.Header.PosCode,
+                Currency = buyer.Currency ?? "AED",
+                PrepTimeMinutes = payload.Header.PrepDurationMinutes,
+                CookTimeMinutes = payload.Header.CookDurationMinutes,
+                PreparationSteps = stepsText,
+                Ingredients = recipeIngredients,
+                OutletPrices = BuildOutletPricesFromPayload(payload),
+            };
+
+            Recipe? prod = null;
+            if (lc.ProductionRecipeId.HasValue)
+            {
+                prod = await SilaRecipeRules.GetTrackedAsync(_repository, _logger, buyer.Id, lc.ProductionRecipeId.Value);
+            }
+
+            if (prod == null)
+            {
+                string recipeCode = await DocumentNumber.NextAsync(_repository, buyer.Id, DocumentNumber.RECIPE, 8, cancellationToken);
+                prod = new Recipe
+                {
+                    Id = Guid.NewGuid(),
+                    BuyerId = buyer.Id,
+                    RecipeCode = recipeCode,
+                    Status = Common.SILA_RECIPE_DRAFT,
+                    Version = 1,
+                    ActiveVersion = 0,
+                    IsActive = true,
+                };
+                await SilaRecipeRules.ApplyAsync(_repository, _logger, buyer.Id, userId, roleId, prod, writeDto, cancellationToken);
+                _repository.Recipe.Create(prod);
+
+                lc.ProductionRecipeId = prod.Id;
+                lc.ProductionRecipeCode = prod.RecipeCode;
+                lc.ProductionRecipeVersion = prod.Version;
+                lc.SubRecipeDependenciesJson = JsonSerializer.Serialize(linkedSubRecipeIds, CamelJson);
+
+                AddWorkflowEvent(buyer.Id, Common.SILA_REF_RECIPE, prod.Id,
+                    SilaRecipeRules.EVENT_CREATED, $"Draft synced from AI Builder {draft.DraftReference}.", userId);
+                AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_RECIPE_LIFECYCLE, lc.Id,
+                    Common.SILA_AUDIT_CULINARY_RCP_ID_CREATED, $"Ensured Recipe Master draft {prod.RecipeCode} for {draft.DraftReference}.", userId);
+            }
+            else
+            {
+                if (prod.Status is Common.SILA_RECIPE_APPROVED or Common.SILA_RECIPE_REJECTED)
+                {
+                    InventoryLedger ledger = new(_repository, buyer.Id, userId);
+                    SilaRecipeRules.StartEditing(_logger, prod, ledger);
+                }
+                else if (prod.Status != Common.SILA_RECIPE_DRAFT && prod.Status != Common.SILA_RECIPE_PENDING_APPROVAL)
+                {
+                    return MapLifecycleDto(lc, prod);
+                }
+
+                await SilaRecipeRules.ApplyAsync(_repository, _logger, buyer.Id, userId, roleId, prod, writeDto, cancellationToken);
+                lc.ProductionRecipeCode = prod.RecipeCode;
+                lc.ProductionRecipeVersion = prod.Version;
+                lc.SubRecipeDependenciesJson = JsonSerializer.Serialize(linkedSubRecipeIds, CamelJson);
+
+                AddWorkflowEvent(buyer.Id, Common.SILA_REF_RECIPE, prod.Id,
+                    SilaRecipeRules.EVENT_UPDATED, $"Draft updated from AI Builder {draft.DraftReference} Rev {draft.RevisionNumber}.", userId);
+            }
+
+            await _repository.SaveAsync();
+            return MapLifecycleDto(lc, prod);
+        }
+
         public async Task<SilaCulinaryRecipeLifecycleSummaryDto> CreateProductionRecipeAsync(
             Guid organizationId, Guid userId, Guid roleId, string actorName, Guid draftId,
             SilaCulinaryRecipeApproveActionDto? input, CancellationToken cancellationToken)
@@ -1607,13 +1714,20 @@ namespace Buyer.Application.Features.Shared
             CulinaryStructuredRecipePayloadDto payload = ParseDraftPayload(draft);
             SilaCulinaryRecipeLifecycle lc = await GetOrCreateLifecycleAsync(buyer.Id, draft, cancellationToken);
 
-            // Idempotency (§44): if already created for this draft/key, return existing Recipe ID cleanly
+            // Idempotency (§44): if already created for this draft/key, refresh content then return
             if (lc.ProductionRecipeId.HasValue)
             {
                 Recipe? existingProd = await _repository.Recipe
                     .FindFirstByConditionAsync(x => x.BuyerId == buyer.Id && x.Id == lc.ProductionRecipeId.Value && x.IsActive);
                 if (existingProd != null)
                 {
+                    // Keep Recipe Master aligned with the approved culinary revision when ID already exists.
+                    if (lc.LifecycleStatus == "APPROVED")
+                    {
+                        await EnsureRecipeMasterDraftAsync(organizationId, userId, roleId, actorName, draftId, cancellationToken);
+                        existingProd = await _repository.Recipe
+                            .FindFirstByConditionAsync(x => x.BuyerId == buyer.Id && x.Id == lc.ProductionRecipeId.Value && x.IsActive);
+                    }
                     return MapLifecycleDto(lc, existingProd);
                 }
             }
@@ -3083,6 +3197,123 @@ namespace Buyer.Application.Features.Shared
                 }
             }
             return draft;
+        }
+
+        private async Task<(List<SilaRecipeIngredientWriteDto> Ingredients, List<Guid> LinkedSubRecipeIds, string MappedFormat)>
+            BuildRecipeMasterIngredientLinesAsync(
+                Guid buyerId,
+                SilaCulinaryRecipeDraft draft,
+                CulinaryStructuredRecipePayloadDto payload,
+                CancellationToken cancellationToken)
+        {
+            List<SilaCulinaryMaterialMapping> mappings = await _repository.SilaCulinaryMaterialMapping
+                .FindByCondition(x => x.BuyerId == buyerId && x.DraftId == draft.Id && x.IsActive && x.MaterialId.HasValue
+                    && (x.MappingStatus == "CONFIRMED"
+                        || x.MappingStatus == "EXACT_MATCH"
+                        || x.MappingStatus == "VERIFIED_ALIAS_MATCH"
+                        || x.MappingStatus == "SUGGESTED_MATCH"))
+                .ToListAsync(cancellationToken);
+
+            Dictionary<string, SilaCulinaryMaterialMapping> byTempRef = mappings
+                .GroupBy(m => m.IngredientTempRef ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.MappingStatus == "CONFIRMED").ThenByDescending(x => x.DateUpdated).First(), StringComparer.OrdinalIgnoreCase);
+
+            List<SilaRecipeIngredientWriteDto> recipeIngredients = new();
+            HashSet<Guid> seenMaterials = new();
+            HashSet<Guid> seenSubs = new();
+
+            foreach (CulinaryIngredientLineDto ing in payload.Ingredients ?? new())
+            {
+                Guid? materialId = null;
+                SilaCulinaryMaterialMapping? mapped = null;
+                if (byTempRef.TryGetValue(ing.TempRef ?? string.Empty, out SilaCulinaryMaterialMapping? found)
+                    && found.MaterialId.HasValue)
+                {
+                    mapped = found;
+                    materialId = found.MaterialId;
+                }
+                else if (!string.IsNullOrWhiteSpace(ing.MaterialReference) && Guid.TryParse(ing.MaterialReference, out Guid fromRef))
+                {
+                    materialId = fromRef;
+                }
+
+                if (!materialId.HasValue || !seenMaterials.Add(materialId.Value)) continue;
+
+                decimal qty = ing.Quantity > 0
+                    ? ing.Quantity
+                    : (mapped?.RecipeQuantity > 0 ? mapped.RecipeQuantity : 1m);
+                string uom = !string.IsNullOrWhiteSpace(ing.RecipeUom)
+                    ? ing.RecipeUom
+                    : (!string.IsNullOrWhiteSpace(mapped?.RecipeUom) ? mapped!.RecipeUom! : "KG");
+
+                recipeIngredients.Add(new SilaRecipeIngredientWriteDto
+                {
+                    MaterialId = materialId,
+                    Quantity = qty,
+                    Uom = uom,
+                });
+            }
+
+            // Confirmed mappings whose temp_ref is no longer in the payload (keep them).
+            foreach (SilaCulinaryMaterialMapping m in mappings.Where(x => x.MappingStatus == "CONFIRMED" && x.MaterialId.HasValue))
+            {
+                if (!seenMaterials.Add(m.MaterialId!.Value)) continue;
+                recipeIngredients.Add(new SilaRecipeIngredientWriteDto
+                {
+                    MaterialId = m.MaterialId,
+                    Quantity = m.RecipeQuantity > 0 ? m.RecipeQuantity : 1m,
+                    Uom = string.IsNullOrWhiteSpace(m.RecipeUom) ? "KG" : m.RecipeUom,
+                });
+            }
+
+            List<Guid> linkedSubRecipeIds = new();
+            foreach (CulinarySubRecipeDto sub in payload.SubRecipes ?? new())
+            {
+                if (string.IsNullOrWhiteSpace(sub.ExistingRecipeReference) || !Guid.TryParse(sub.ExistingRecipeReference, out Guid subId))
+                    continue;
+                Recipe? subRec = await _repository.Recipe
+                    .FindFirstByConditionAsync(x => x.BuyerId == buyerId && x.Id == subId && x.IsActive);
+                if (subRec == null || !seenSubs.Add(subRec.Id)) continue;
+                linkedSubRecipeIds.Add(subRec.Id);
+                recipeIngredients.Add(new SilaRecipeIngredientWriteDto
+                {
+                    SubRecipeId = subRec.Id,
+                    Quantity = sub.RequiredQtyInParent > 0 ? sub.RequiredQtyInParent : 1m,
+                    Uom = string.IsNullOrWhiteSpace(sub.RequiredUomInParent) ? subRec.ServingUom : sub.RequiredUomInParent,
+                });
+            }
+
+            string rawFormat = string.IsNullOrWhiteSpace(payload.Header.RecipeType) ? "STANDARD_RECIPE" : payload.Header.RecipeType.Trim().ToUpperInvariant();
+            string mappedFormat = linkedSubRecipeIds.Count > 0
+                ? SilaHospitalityRules.FORMAT_BATCH
+                : rawFormat switch
+                {
+                    "SUB_RECIPE" or "SUB" => SilaHospitalityRules.FORMAT_SUB,
+                    "BATCH" or "BATCH_RECIPE" => SilaHospitalityRules.FORMAT_BATCH,
+                    "DIRECT" or "DIRECT_ITEM" => SilaHospitalityRules.FORMAT_DIRECT,
+                    "COMBO" => SilaHospitalityRules.FORMAT_COMBO,
+                    "VARIANT" or "VARIANT_RECIPE" => SilaHospitalityRules.FORMAT_VARIANT,
+                    _ => SilaHospitalityRules.FORMAT_STANDARD
+                };
+
+            return (recipeIngredients, linkedSubRecipeIds, mappedFormat);
+        }
+
+        private static List<SilaRecipeOutletPriceWriteDto> BuildOutletPricesFromPayload(CulinaryStructuredRecipePayloadDto payload)
+        {
+            List<SilaRecipeOutletPriceWriteDto> prices = new();
+            foreach (CulinaryOutletAssignmentDto row in payload.Header.OutletAssignments ?? new())
+            {
+                if (!Guid.TryParse(row.LocationId, out Guid locId) || locId == Guid.Empty) continue;
+                if (!row.MenuPrice.HasValue || row.MenuPrice.Value <= 0) continue;
+                prices.Add(new SilaRecipeOutletPriceWriteDto
+                {
+                    OutletLocationId = locId,
+                    MenuPrice = row.MenuPrice.Value,
+                    PosCode = string.IsNullOrWhiteSpace(row.PosCode) ? payload.Header.PosCode : row.PosCode,
+                });
+            }
+            return prices;
         }
 
         private async Task<SilaCulinaryRecipeLifecycle> GetOrCreateLifecycleAsync(

@@ -506,6 +506,10 @@ namespace Buyer.Domain.Dtos
         public string CreatedByName { get; set; } = string.Empty;
         public DateTime CreatedOnUtc { get; set; }
         public DateTime UpdatedOnUtc { get; set; }
+        /// <summary>Recipe Master id when this AI draft has been synced / promoted.</summary>
+        public Guid? ProductionRecipeId { get; set; }
+        public string? ProductionRecipeCode { get; set; }
+        public string? LifecycleStatus { get; set; }
     }
 
     public class CulinaryRecipeDraftDetailDto : CulinaryRecipeDraftSummaryDto
