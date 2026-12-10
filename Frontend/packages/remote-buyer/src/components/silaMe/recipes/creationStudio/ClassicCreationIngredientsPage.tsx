@@ -20,7 +20,6 @@ interface ClassicCreationIngredientsPageProps {
   onFindMaterial: (index: number) => void;
   onAiMatchAll?: () => void;
   onOpenNutrition?: () => void;
-  onOpenAi?: () => void;
 }
 
 /**
@@ -40,7 +39,6 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
   onFindMaterial,
   onAiMatchAll,
   onOpenNutrition,
-  onOpenAi,
 }) => {
   const [catalogExpanded, setCatalogExpanded] = useState(false);
   const addedIds = useMemo(
@@ -79,16 +77,6 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
                   data-testid="classic-open-nutrition"
                 >
                   Nutrition & Allergens
-                </button>
-              ) : null}
-              {onOpenAi ? (
-                <button
-                  type="button"
-                  className="sila-btn sila-btn--sm sila-btn--secondary"
-                  onClick={onOpenAi}
-                  data-testid="classic-open-ai"
-                >
-                  AI Intelligence
                 </button>
               ) : null}
               {onAiMatchAll ? (

@@ -1,6 +1,6 @@
 /**
- * Guard: Create Recipe and AI drafts share SilaRecipeCreationStudio.
- * Create Recipe Ingredients tab uses classic Material Catalog page.
+ * Guard: AI Recipe Builder uses SilaRecipeCreationStudio (Culinary Intelligence aside; no AI Intelligence tab).
+ * Create Recipe (/sila-recipes/new) uses classic Recipe Studio workspace only.
  * Run: npx --yes tsx src/components/silaMe/recipes/creationStudio/recipeCreationStudioGuard.test.ts
  */
 import assert from "node:assert/strict";
@@ -43,12 +43,9 @@ assert.doesNotMatch(studio, /Flagship Hotel/);
 assert.match(studio, /MaterialResolutionDrawer/);
 assert.doesNotMatch(studio, /Continue to Material Mapping/);
 assert.doesNotMatch(studio, /AI Mode:\s*GEMINI/);
-assert.match(studio, /classicIngredientsPage/);
-assert.match(studio, /ClassicCreationIngredientsPage/);
-assert.match(studio, /CREATE_RECIPE_TABS/);
-assert.match(studio, /classic-create-nutrition-ai/);
-assert.match(studio, /classic-inline-nutrition/);
-assert.match(studio, /classic-inline-ai/);
+assert.match(studio, /Nutrition & Allergens/);
+assert.doesNotMatch(studio, /label: "AI Intelligence"/);
+assert.match(studio, /recipe-creation-intelligence/);
 
 const grid = read("RecipeCreationIngredientGrid.tsx");
 assert.match(grid, /data-testid="recipe-creation-ingredient-grid"/);
@@ -91,22 +88,25 @@ assert.match(recentCss, /arb-with-drafts > \.rrd-aside/);
 assert.match(recentCss, /margin-top:\s*10\.5rem/);
 
 const recipes = read("../SilaRecipes.tsx");
-assert.match(recipes, /RecipeCreationStudioEntry/);
+assert.match(recipes, /SilaRecipeWorkspaceShell/);
+assert.match(recipes, /new-recipe-shell/);
+assert.match(recipes, /mode="new"/);
+assert.doesNotMatch(recipes, /RecipeCreationStudioEntry/);
+assert.match(recipes, /silaRecipeCulinaryPath\("ai-planner"\)/);
+
+const presentation = read("../SilaRecipeStudioPresentation.tsx");
+assert.match(presentation, /printStudioNutritionTag/);
+assert.match(presentation, /onNutritionTag/);
+
+const picture = read("../SilaRecipePicture.tsx");
+assert.match(picture, /recipe-picture-nutrition-tag/);
+assert.match(picture, /Nutrition & allergens tag/);
 
 const entry = read("RecipeCreationStudioEntry.tsx");
 assert.match(entry, /autoCreateManualDraft/);
 assert.match(entry, /Recipe Creation Studio/);
 assert.match(entry, /resolveSilaRecipeBackPath/);
 assert.doesNotMatch(entry, /window\.history/);
-
-const classicIngredients = read("ClassicCreationIngredientsPage.tsx");
-assert.match(classicIngredients, /classic-creation-ingredients/);
-assert.match(classicIngredients, /SilaRecipeMaterialLibrary/);
-assert.match(classicIngredients, /Material Catalog/);
-assert.match(classicIngredients, /classic-open-nutrition/);
-assert.match(classicIngredients, /classic-open-ai/);
-assert.match(classicIngredients, /Nutrition & Allergens/);
-assert.match(classicIngredients, /AI Intelligence/);
 
 const focusBack = read("../culinary/SilaRecipeStudio2Workspaces.tsx");
 assert.match(focusBack, /resolveSilaRecipeBackPath/);

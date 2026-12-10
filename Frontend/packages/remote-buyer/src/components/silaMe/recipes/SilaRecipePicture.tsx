@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Tags } from "lucide-react";
 import { getRecipePicture } from "../../../api/silaMe/silaRecipeApi";
 import { resolveStudioKind, StudioCover } from "./recipeStudioVisuals";
 import { RECIPE_PICTURE_ACCEPT, validateRecipePictureFile } from "./recipeStudioPicture";
@@ -21,6 +22,9 @@ interface SilaRecipePictureProps {
   variant?: "studio" | "catalog" | "detail";
   onChooseFile?: (file: File) => void | Promise<void>;
   onRemove?: () => void | Promise<void>;
+  /** Nutrition & allergens dish-tag action shown as an icon on the picture frame. */
+  onNutritionTag?: () => void | Promise<void>;
+  nutritionTagBusy?: boolean;
   busy?: boolean;
   error?: string | null;
 }
@@ -41,6 +45,8 @@ const SilaRecipePicture: React.FC<SilaRecipePictureProps> = ({
   variant = "studio",
   onChooseFile,
   onRemove,
+  onNutritionTag,
+  nutritionTagBusy = false,
   busy = false,
   error = null,
 }) => {
@@ -99,6 +105,20 @@ const SilaRecipePicture: React.FC<SilaRecipePictureProps> = ({
             subtitle={placeholderCategory || placeholderFamily || (loadFailed ? "No picture" : "Add a picture")}
           />
         )}
+        {onNutritionTag ? (
+          <button
+            type="button"
+            className="rstudio-picture__tag-btn"
+            onClick={() => { void onNutritionTag(); }}
+            disabled={busy || nutritionTagBusy}
+            data-testid="recipe-picture-nutrition-tag"
+            aria-label="Nutrition and allergens tag"
+            title="Nutrition & allergens tag"
+          >
+            <Tags size={15} strokeWidth={2.1} aria-hidden="true" />
+            <span>Tag</span>
+          </button>
+        ) : null}
       </div>
       {showControls && (
         <div className="rstudio-picture__actions">

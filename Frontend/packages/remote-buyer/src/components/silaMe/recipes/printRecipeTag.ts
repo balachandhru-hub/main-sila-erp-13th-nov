@@ -225,3 +225,77 @@ export const printRecipeTagForRow = async (row: SilaRecipeListItem): Promise<voi
   const detail = await getRecipe(row.id);
   await printRecipeTag(detail);
 };
+
+/** Studio Create/Edit helper: print a rich nutrition tag from the in-progress form (or saved detail). */
+export const printStudioNutritionTag = async (args: {
+  detail?: SilaRecipeDetail | null;
+  name: string;
+  description?: string | null;
+  productClass?: string | null;
+  categoryName?: string | null;
+  familyName?: string | null;
+  itemMode?: string | null;
+  servingQty?: number | null;
+  servingUom?: string | null;
+  sellingUom?: string | null;
+  preparationSteps?: string | null;
+  trimLossPercent?: number | null;
+  cookingLossPercent?: number | null;
+  ingredients?: Array<{ itemName?: string | null; itemCode?: string | null; quantity?: number | null; uom?: string | null }>;
+  pictureDataUrl?: string | null;
+  status?: string | null;
+}): Promise<void> => {
+  if (args.detail?.id) {
+    await printRecipeTag(args.detail, { pictureDataUrl: args.pictureDataUrl });
+    return;
+  }
+
+  const synthetic = {
+    id: "studio-draft",
+    recipeCode: "DRAFT",
+    name: args.name || "New Recipe",
+    description: args.description || "",
+    productClass: args.productClass || "FOOD",
+    categoryName: args.categoryName || null,
+    category: args.categoryName || null,
+    familyName: args.familyName || null,
+    itemMode: (args.itemMode || "RECIPE") as SilaRecipeDetail["itemMode"],
+    servingQty: Number(args.servingQty) || 1,
+    servingUom: args.servingUom || "EA",
+    sellingUom: args.sellingUom || "EA",
+    preparationSteps: args.preparationSteps || "",
+    trimLossPercent: args.trimLossPercent ?? 0,
+    cookingLossPercent: args.cookingLossPercent ?? 0,
+    status: args.status || "DRAFT",
+    version: 1,
+    activeVersion: 0,
+    viewVersion: 1,
+    viewStatus: args.status || "DRAFT",
+    versions: [{ version: 1, status: args.status || "DRAFT" }],
+    readiness: { status: "NOT_READY", issues: [], costComplete: false, ready: false },
+    canDecide: false,
+    ingredients: (args.ingredients || []).map((line, index) => ({
+      id: `tmp-${index}`,
+      lineNo: index + 1,
+      materialId: null,
+      subRecipeId: null,
+      itemCode: line.itemCode || null,
+      itemName: line.itemName || "Ingredient",
+      quantity: Number(line.quantity) || 0,
+      uom: line.uom || "EA",
+      unitCost: null,
+      lineCost: null,
+      priceStatus: "MISSING",
+    })),
+    outletPrices: [],
+    approvalSteps: [],
+    history: [],
+    hasPicture: Boolean(args.pictureDataUrl),
+  } as unknown as SilaRecipeDetail;
+
+  const nutrition = estimateNutritionFromRecipeDetail(synthetic);
+  openRecipeTagPrintWindow(
+    buildRecipeTagHtml(synthetic, nutrition, args.pictureDataUrl),
+    synthetic.name || "Recipe",
+  );
+};

@@ -197,10 +197,43 @@
   object-fit: cover;
 }
 
+.rstudio-picture__tag-btn {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-height: 1.85rem;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid rgba(15, 39, 68, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f2744;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 14px rgba(15, 39, 68, 0.12);
+  cursor: pointer;
+}
+
+.rstudio-picture__tag-btn:hover:not(:disabled) {
+  background: #fff;
+  border-color: rgba(11, 107, 203, 0.35);
+  color: #0b6bcb;
+}
+
+.rstudio-picture__tag-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .rstudio-picture__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+  align-items: center;
 }
 
 .rstudio-picture__error {

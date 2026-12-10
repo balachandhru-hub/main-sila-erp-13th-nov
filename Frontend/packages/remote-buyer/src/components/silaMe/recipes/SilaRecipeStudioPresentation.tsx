@@ -76,6 +76,7 @@ import {
 import SilaRecipeCanvas from "./SilaRecipeCanvas";
 import SilaRecipeMaterialLibrary from "./SilaRecipeMaterialLibrary";
 import SilaRecipePicture from "./SilaRecipePicture";
+import { printStudioNutritionTag } from "./printRecipeTag";
 import { RECIPE_WORKSPACE_BACK_LABEL } from "./recipeWorkspaceShellCopy";
 import "./SilaRecipeStudioPresentation.css";
 
@@ -158,6 +159,7 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
   const [hasPicture, setHasPicture] = useState(false);
   const [pictureBusy, setPictureBusy] = useState(false);
   const [pictureError, setPictureError] = useState<string | null>(null);
+  const [nutritionTagBusy, setNutritionTagBusy] = useState(false);
   const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   /** Full OUTLET catalog (not just authorized) used to resolve priced / newly selected outlets like FL10. */
@@ -606,6 +608,40 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
       toastService.error(message);
     } finally {
       setPictureBusy(false);
+    }
+  };
+
+  const handleNutritionTag = async () => {
+    if (nutritionTagBusy) return;
+    setNutritionTagBusy(true);
+    try {
+      await printStudioNutritionTag({
+        detail: loadedRecipe,
+        name: name || loadedRecipe?.name || "New Recipe",
+        description: loadedRecipe?.description || preparationSteps || "",
+        productClass,
+        categoryName: categoryName || loadedRecipe?.categoryName || null,
+        familyName: familyName || loadedRecipe?.familyName || null,
+        itemMode,
+        servingQty: toNumber(yieldQty) || loadedRecipe?.servingQty || 1,
+        servingUom: servingUom || loadedRecipe?.servingUom || "EA",
+        sellingUom: loadedRecipe?.sellingUom || "EA",
+        preparationSteps: preparationSteps || loadedRecipe?.preparationSteps || "",
+        trimLossPercent: toNumber(trimLoss) || loadedRecipe?.trimLossPercent || 0,
+        cookingLossPercent: toNumber(cookingLoss) || loadedRecipe?.cookingLossPercent || 0,
+        ingredients: lines.map((line) => ({
+          itemName: line.material?.description || line.subRecipe?.name || "Ingredient",
+          itemCode: line.material?.materialCode || line.subRecipe?.recipeCode || null,
+          quantity: line.quantity,
+          uom: line.uom,
+        })),
+        pictureDataUrl: localPreviewUrl,
+        status: status || "DRAFT",
+      });
+    } catch (err: unknown) {
+      toastService.error(err instanceof Error ? err.message : "Could not open the nutrition tag.");
+    } finally {
+      setNutritionTagBusy(false);
     }
   };
 
@@ -1257,6 +1293,8 @@ const SilaRecipeStudioPresentation: React.FC<SilaRecipeStudioPresentationProps> 
                 error={pictureError}
                 onChooseFile={handleChoosePicture}
                 onRemove={handleRemovePicture}
+                onNutritionTag={handleNutritionTag}
+                nutritionTagBusy={nutritionTagBusy}
               />
             </div>
             {canEdit && classification && !classConfirmed && (

@@ -17,6 +17,7 @@ assert.match(util, /Health benefits/);
 assert.match(util, /About the recipe/);
 assert.match(util, /Ingredients/);
 assert.match(util, /printRecipeTagForRow/);
+assert.match(util, /printStudioNutritionTag/);
 assert.match(util, /kcal/);
 
 const proto = read("SilaRecipeStudioProto.tsx");
@@ -31,5 +32,12 @@ assert.match(recipes, /onPrintTag/);
 const detail = read("SilaRecipeDetailView.tsx");
 assert.match(detail, /recipe-detail-print-tag/);
 assert.match(detail, /printRecipeTag/);
+
+const presentation = read("SilaRecipeStudioPresentation.tsx");
+assert.match(presentation, /printStudioNutritionTag/);
+assert.match(presentation, /onNutritionTag/);
+
+const picture = read("SilaRecipePicture.tsx");
+assert.match(picture, /recipe-picture-nutrition-tag/);
 
 console.log("printRecipeTagGuard.test.ts: ok");

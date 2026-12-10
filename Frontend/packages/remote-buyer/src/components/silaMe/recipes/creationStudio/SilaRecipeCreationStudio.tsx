@@ -40,25 +40,12 @@ export type RecipeCreationStudioTab =
   | "costing"
   | "outlet-pos"
   | "usage"
-  | "nutrition"
-  | "ai";
+  | "nutrition";
 
+/** AI Intelligence tab removed — Culinary Intelligence aside already covers Ask AI. */
 const TABS: Array<{ id: RecipeCreationStudioTab; label: string }> = [
   { id: "ingredients", label: "Ingredients" },
-  { id: "prep", label: "Preparation & Cooking" },
-  { id: "subrecipes", label: "Sub-recipes" },
-  { id: "costing", label: "Costing & Margin" },
-  { id: "outlet-pos", label: "Outlet & POS Assignment" },
-  { id: "usage", label: "Menu, Buffet & Event Usage" },
   { id: "nutrition", label: "Nutrition & Allergens" },
-  { id: "ai", label: "AI Intelligence" },
-];
-
-/** Create Recipe: surface Nutrition & AI immediately after Ingredients. */
-const CREATE_RECIPE_TABS: Array<{ id: RecipeCreationStudioTab; label: string }> = [
-  { id: "ingredients", label: "Ingredients" },
-  { id: "nutrition", label: "Nutrition & Allergens" },
-  { id: "ai", label: "AI Intelligence" },
   { id: "prep", label: "Preparation & Cooking" },
   { id: "subrecipes", label: "Sub-recipes" },
   { id: "costing", label: "Costing & Margin" },
@@ -237,7 +224,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
   const [resolveIndex, setResolveIndex] = useState<number | null>(null);
-  const studioTabs = classicIngredientsPage ? CREATE_RECIPE_TABS : TABS;
+  const studioTabs = TABS;
   const [resolveIssuesMode, setResolveIssuesMode] = useState(false);
   const [activeOutletLocationId, setActiveOutletLocationId] = useState<string>(
     selectedLocationIds[0] ?? "",
@@ -818,56 +805,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
                 onFindMaterial={setResolveIndex}
                 onAiMatchAll={onAiMatchAll}
                 onOpenNutrition={() => setTab("nutrition")}
-                onOpenAi={() => setTab("ai")}
               />
-              <section
-                className="rcs-classic-followon"
-                aria-label="Nutrition and AI Intelligence"
-                data-testid="classic-create-nutrition-ai"
-              >
-                <div className="rcs-classic-followon__card" data-testid="classic-inline-nutrition">
-                  <RecipeCreationNutritionPanel
-                    payload={payload}
-                    onHeaderChange={onPayloadHeaderChange}
-                    onSaveDraft={onSaveDraft}
-                  />
-                </div>
-                <div className="rcs-classic-followon__card" data-testid="classic-inline-ai">
-                  <div className="rcs-toolbar">
-                    <div>
-                      <strong>AI Intelligence</strong>
-                      <div className="rcs-header__meta">
-                        Ask Culinary Intelligence to refine cost, portions, stock, or POS suggestions for this draft.
-                      </div>
-                    </div>
-                  </div>
-                  {refineProposalCard}
-                  <div className="rcs-intel__prompt">
-                    <textarea
-                      value={refineInstruction}
-                      placeholder="Ask Culinary Intelligence…"
-                      onChange={(e) => onRefineInstructionChange(e.target.value)}
-                      data-testid="classic-inline-ai-prompt"
-                    />
-                    <button
-                      type="button"
-                      className="rcs-primary"
-                      disabled={refining}
-                      onClick={() => onRefine()}
-                      data-testid="classic-inline-ai-send"
-                    >
-                      {refining ? "Working…" : "Send"}
-                    </button>
-                    <div className="rcs-intel__chips">
-                      {QUICK_AI.map((prompt) => (
-                        <button key={prompt} type="button" onClick={() => onRefine(prompt)}>
-                          {prompt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </section>
             </div>
           ) : (
           <div className="rcs-panel">
@@ -1398,28 +1336,6 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
           </div>
         ) : null}
 
-        {tab === "ai" ? (
-          <div className="rcs-panel">
-            {refineProposalCard}
-            <div className="rcs-intel__prompt">
-              <textarea
-                value={refineInstruction}
-                placeholder="Ask Culinary Intelligence…"
-                onChange={(e) => onRefineInstructionChange(e.target.value)}
-              />
-              <button type="button" className="rcs-primary" disabled={refining} onClick={() => onRefine()}>
-                {refining ? "Working…" : "Send"}
-              </button>
-              <div className="rcs-intel__chips">
-                {QUICK_AI.map((prompt) => (
-                  <button key={prompt} type="button" onClick={() => onRefine(prompt)}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
       </main>
 
       {!intelCollapsed ? (
