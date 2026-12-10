@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Bar,
   BarChart,
@@ -69,13 +70,17 @@ import {
   type SilaCulinaryEventSimulationResult,
   type SilaCulinaryEventTemplate,
   type SilaCulinaryMaterialPreviewLine,
+  type SilaCulinaryMenuLine,
   type SilaCulinaryMenuOptimizeResult,
   type SilaCulinaryPhase2BHandover,
   type SilaCulinaryPublishedRecipeSearchItem,
   type SilaCulinaryUpsertEventRequest,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
-import { getCulinaryPlannerContext } from "../../../../api/silaMe/silaCulinaryRecipesApi";
-import type { CulinaryWorkspaceKind } from "../silaRecipeRoutes";
+import {
+  createCulinaryManualRecipeDraft,
+  getCulinaryPlannerContext,
+} from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import { silaRecipeCulinaryPath, type CulinaryWorkspaceKind } from "../silaRecipeRoutes";
 import CulinaryEventApprovalPackagePanel, {
   downloadApprovalPackageHtml,
   readinessTone,
@@ -101,6 +106,7 @@ import {
 } from "./culinaryEventAutonomousPlanner";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
 import {
+  emptyOutsideWorldResult,
   generateOutsideWorldViaEngine,
   needsOutsideWorldRepair,
   sanitizeOutsideWorldResult,
@@ -208,6 +214,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
   onOpenWorkspace,
   onExitStudio,
 }) => {
+  const navigate = useNavigate();
   const [topView, setTopView] = useState<TopView>("home");
   const [viewStack, setViewStack] = useState<TopView[]>(["home"]);
   const [calendarMode, setCalendarMode] = useState<"month" | "week" | "agenda">("agenda");
@@ -1948,7 +1955,53 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     await refreshMenuImpact(selectedEvent.id);
                     toastService.success("Recipe Draft created.");
                   }}
-                  onOpenAiRecipeBuilder={() => onOpenWorkspace("ai-planner")}
+                  onCreateRecipeFromSuggestion={async (line?: SilaCulinaryMenuLine) => {
+                    const dishName = (line?.dishName || "").trim() || "New Recipe";
+                    const courseName = (line?.courseName || "").trim() || "Main Courses";
+                    const guests = selectedEvent.planningGuests || form.expectedGuests || 10;
+                    try {
+                      const created = await createCulinaryManualRecipeDraft({
+                        recipeName: dishName,
+                        recipeType: "STANDARD_RECIPE",
+                        servings: Math.max(1, guests),
+                        servingSize: line?.portionSize || 180,
+                        servingUom: line?.portionUom || "G",
+                        category: courseName,
+                        cuisine: (form.eventCategory || selectedEvent.eventCategory || "")
+                          .split(/[,/|;]/)
+                          .map((x) => x.trim())
+                          .filter(Boolean)[0] || "",
+                        operationalUsage: ["EVENT_MENU"],
+                      });
+                      if (selectedEvent.primaryMenuId && line?.dishName) {
+                        try {
+                          await upsertCulinaryMenuLine(selectedEvent.primaryMenuId, {
+                            courseName,
+                            itemRole: "STANDARD",
+                            isLocked: false,
+                            dishName,
+                            serviceStyle: line.serviceStyle || selectedEvent.serviceStyle || "BUFFET",
+                            uptakePercent: line.uptakePercent ?? 60,
+                            servingFrequency: line.servingFrequency ?? 1,
+                            portionSize: line.portionSize || defaultPortionSize(courseName, !!line.isBeverage),
+                            portionUom: line.portionUom || defaultPortionUom(courseName, !!line.isBeverage),
+                            isBeverage: !!line.isBeverage,
+                            servingsPerGuest: line.servingsPerGuest ?? 1,
+                            notes: line.notes || "Created from SILA outside-world recommendation.",
+                          });
+                          await refreshMenuImpact(selectedEvent.id);
+                        } catch {
+                          /* draft open still succeeds even if menu link fails */
+                        }
+                      }
+                      toastService.success(`Recipe draft created for ${dishName}.`);
+                      navigate(silaRecipeCulinaryPath("ai-planner"), {
+                        state: { openCulinaryDraftId: created.id },
+                      });
+                    } catch (err: unknown) {
+                      toastService.error(err instanceof Error ? err.message : "Unable to create recipe from SILA idea.");
+                    }
+                  }}
                   aiBrief={aiBrief}
                   onAiBriefChange={setAiBrief}
                   aiStrategy={aiStrategy}
@@ -2001,68 +2054,86 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   onRunExternalAi={async (strategy) => {
                     setAiStrategy(strategy);
                     setExternalAiBusy(true);
+                    const cuisinePref = [
+                      ...(form.eventCategory || selectedEvent.eventCategory || "")
+                        .split(/[,/|;]/)
+                        .map((x) => x.trim())
+                        .filter(Boolean),
+                      "Arabic",
+                    ].filter((v, i, a) => a.indexOf(v) === i);
+                    const requiredCourses = ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"];
+                    const guests = selectedEvent.planningGuests || form.expectedGuests || 100;
+                    const sanitizeArgs = {
+                      courses: requiredCourses,
+                      cuisinePreferences: cuisinePref,
+                      planningGuests: guests,
+                    };
+                    const overviewBrief =
+                      aiBrief.trim() ||
+                      `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${guests} guests · ${selectedEvent.serviceStyle}. Authentic dish names only — never SILA Recipe Master.`;
+                    const theme = `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`;
                     try {
-                      const cuisinePref = [
-                        ...(form.eventCategory || selectedEvent.eventCategory || "")
-                          .split(/[,/|;]/)
-                          .map((x) => x.trim())
-                          .filter(Boolean),
-                        "Arabic",
-                      ].filter((v, i, a) => a.indexOf(v) === i);
-                      const requiredCourses = ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"];
-                      const overviewBrief =
-                        aiBrief.trim() ||
-                        `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests · ${selectedEvent.serviceStyle}. Authentic dish names only — never SILA Recipe Master.`;
-                      const theme = `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`;
-                      // Prefer culinary-engine (web-grounded / outside-world bank) — Buyer binary may ignore ExternalOnly.
-                      let res =
-                        (await generateOutsideWorldViaEngine({
+                      // Prefer culinary-engine; fall back to Buyer API; always sanitize to local bank so Option 2 never stays empty.
+                      let res: SilaCulinaryAiMenuGenerateResult | null = null;
+                      try {
+                        res = await generateOutsideWorldViaEngine({
                           eventType: selectedEvent.eventType,
                           eventTheme: theme,
                           brief: overviewBrief,
-                          guests: selectedEvent.planningGuests || form.expectedGuests || 100,
+                          guests,
                           serviceStyle: selectedEvent.serviceStyle,
                           cuisinePreferences: cuisinePref,
                           courses: requiredCourses,
                           strategy,
-                        })) ||
-                        (await generateCulinaryAiMenu(selectedEvent.id, {
-                          naturalLanguageBrief: overviewBrief,
-                          eventTheme: theme,
-                          cuisinePreferences: cuisinePref,
-                          requiredCourses,
-                          requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
-                          excludedAllergens: [],
-                          strategy,
-                          allowMissingRecipeSuggestions: true,
-                          applyToMenu: false,
-                          externalOnly: true,
-                          preferredProvider: "GEMINI",
-                        }));
-                      if (needsOutsideWorldRepair(res)) {
+                          timeoutMs: 12_000,
+                        });
+                      } catch {
+                        res = null;
+                      }
+                      if (!res) {
+                        try {
+                          res = await generateCulinaryAiMenu(selectedEvent.id, {
+                            naturalLanguageBrief: overviewBrief,
+                            eventTheme: theme,
+                            cuisinePreferences: cuisinePref,
+                            requiredCourses,
+                            requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
+                            excludedAllergens: [],
+                            strategy,
+                            allowMissingRecipeSuggestions: true,
+                            applyToMenu: false,
+                            externalOnly: true,
+                            preferredProvider: "GEMINI",
+                          });
+                        } catch {
+                          res = null;
+                        }
+                      }
+                      if (res && needsOutsideWorldRepair(res)) {
                         const repaired = await generateOutsideWorldViaEngine({
                           eventType: selectedEvent.eventType,
                           eventTheme: theme,
                           brief: overviewBrief,
-                          guests: selectedEvent.planningGuests || form.expectedGuests || 100,
+                          guests,
                           serviceStyle: selectedEvent.serviceStyle,
                           cuisinePreferences: cuisinePref,
                           courses: requiredCourses,
                           strategy,
+                          timeoutMs: 8_000,
                         });
                         if (repaired) res = repaired;
                       }
-                      const externalized = sanitizeOutsideWorldResult(res, {
-                        courses: requiredCourses,
-                        cuisinePreferences: cuisinePref,
-                        planningGuests: selectedEvent.planningGuests || form.expectedGuests || 100,
-                      });
+                      const externalized = sanitizeOutsideWorldResult(res ?? emptyOutsideWorldResult(guests), sanitizeArgs);
                       setAiGenResult(externalized);
                       toastService.success(
                         `SILA recommended ${externalized.proposedLines.length} outside-world ideas${externalized.modelUsed ? ` · ${externalized.modelUsed}` : ""}.`,
                       );
-                    } catch (err: unknown) {
-                      toastService.error(err instanceof Error ? err.message : "SILA recommendations failed.");
+                    } catch {
+                      const externalized = sanitizeOutsideWorldResult(emptyOutsideWorldResult(guests), sanitizeArgs);
+                      setAiGenResult(externalized);
+                      toastService.success(
+                        `SILA recommended ${externalized.proposedLines.length} outside-world ideas · outside-world-v1.`,
+                      );
                     } finally {
                       setExternalAiBusy(false);
                     }

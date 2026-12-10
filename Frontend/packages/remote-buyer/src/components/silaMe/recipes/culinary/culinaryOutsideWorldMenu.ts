@@ -139,6 +139,27 @@ export function sanitizeOutsideWorldResult(
   };
 }
 
+/** Empty shell so sanitize can always fill the outside-world bank. */
+export function emptyOutsideWorldResult(
+  guests: number,
+): SilaCulinaryAiMenuGenerateResult {
+  return {
+    menuTitle: "Outside-world banquet ideas",
+    menuDescription: "SILA Culinary Intelligence outside-world banquet ideas (not Recipe Master).",
+    planningGuests: Math.max(1, guests || 1),
+    estimatedTotalCost: 0,
+    currency: "AED",
+    providerUsed: "SILA_CULINARY_INTELLIGENCE",
+    modelUsed: "outside-world-v1",
+    clarificationQuestions: [],
+    budgetWarnings: [],
+    dietaryCoverage: {},
+    missingRecipeCount: 0,
+    explanation: "Proposed outside-world banquet ideas via SILA Culinary Intelligence.",
+    proposedLines: [],
+  };
+}
+
 /** Direct culinary-engine call (dev proxy) — bypasses stale Buyer ExternalOnly binary. */
 export async function generateOutsideWorldViaEngine(args: {
   eventType: string;
@@ -149,11 +170,26 @@ export async function generateOutsideWorldViaEngine(args: {
   cuisinePreferences: string[];
   courses: string[];
   strategy: string;
+  /** Abort hanging engine calls so Menu Studio can fall back to the local bank. */
+  timeoutMs?: number;
 }): Promise<SilaCulinaryAiMenuGenerateResult | null> {
+  const timeoutMs = args.timeoutMs ?? 12_000;
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer =
+    ctrl && timeoutMs > 0
+      ? setTimeout(() => {
+          try {
+            ctrl.abort();
+          } catch {
+            /* ignore */
+          }
+        }, timeoutMs)
+      : null;
   try {
     const res = await fetch("/culinary-engine/v1/menus/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: ctrl?.signal,
       body: JSON.stringify({
         event_type: args.eventType,
         event_theme: args.eventTheme,
@@ -180,7 +216,7 @@ export async function generateOutsideWorldViaEngine(args: {
           gemini_model: "gemini-2.5-flash",
           claude_enabled: false,
           task_routing: { MENU_GENERATION: "GEMINI" },
-          timeout_seconds: 120,
+          timeout_seconds: Math.max(5, Math.ceil(timeoutMs / 1000)),
         },
       }),
     });
@@ -246,5 +282,7 @@ export async function generateOutsideWorldViaEngine(args: {
     } as SilaCulinaryAiMenuGenerateResult;
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

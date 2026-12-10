@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, Expand, LayoutGrid, List, Minimize2, Rows3, Sparkles, X } from "lucide-react";
 import type {
   SilaCulinaryAiMenuGenerateResult,
@@ -54,7 +54,8 @@ interface CulinaryEventMenuStudioPanelProps {
   ) => Promise<void> | void;
   onRemoveLine: (line: SilaCulinaryMenuLine) => Promise<void> | void;
   onCreateDraft: (line: SilaCulinaryMenuLine) => Promise<void> | void;
-  onOpenAiRecipeBuilder: () => void;
+  /** Create Recipe from a SILA recommendation (or blank) and open Recipe Creation Studio. */
+  onCreateRecipeFromSuggestion: (line?: SilaCulinaryMenuLine) => Promise<void> | void;
   aiBrief: string;
   onAiBriefChange: (value: string) => void;
   aiStrategy: string;
@@ -101,7 +102,7 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   onPatchLine,
   onRemoveLine,
   onCreateDraft,
-  onOpenAiRecipeBuilder,
+  onCreateRecipeFromSuggestion,
   aiBrief,
   onAiBriefChange,
   aiStrategy,
@@ -119,6 +120,8 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
   const [expandedSuggestId, setExpandedSuggestId] = useState<string | null>(null);
   const [expandedPublishCourse, setExpandedPublishCourse] = useState<string | null>(null);
   const [expandedSelectedCourse, setExpandedSelectedCourse] = useState<string | null>(null);
+  const [creatingRecipeId, setCreatingRecipeId] = useState<string | null>(null);
+  const autoRecommendEventRef = useRef<string | null>(null);
   const currency = eventDisplayCurrency(event.currency);
 
   const externalBrief = useMemo(() => buildExternalBrief(event, overview), [event, overview]);
@@ -128,6 +131,19 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
     onAiBriefChange(externalBrief);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
+
+  useEffect(() => {
+    // Auto-load SILA outside-world recommendations once per event so Option 2 is never empty on open.
+    if (autoRecommendEventRef.current === event.id) return;
+    if (aiGenResult?.proposedLines?.length) {
+      autoRecommendEventRef.current = event.id;
+      return;
+    }
+    if (externalAiBusy) return;
+    autoRecommendEventRef.current = event.id;
+    void onRunExternalAi("BALANCED");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id, aiGenResult?.proposedLines?.length, externalAiBusy]);
 
   const groupedPublished = useMemo(() => {
     const groups = new Map<string, SilaCulinaryPublishedRecipeSearchItem[]>();
@@ -223,7 +239,17 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           >
             {aiExpanded ? <Minimize2 size={14} /> : <Expand size={14} />}
           </button>
-          <button type="button" className="rcs-icon-btn" onClick={onOpenAiRecipeBuilder} title="Create Recipe" aria-label="Create Recipe">
+          <button
+            type="button"
+            className="rcs-icon-btn"
+            disabled={creatingRecipeId === "__blank__"}
+            onClick={() => {
+              setCreatingRecipeId("__blank__");
+              void Promise.resolve(onCreateRecipeFromSuggestion()).finally(() => setCreatingRecipeId(null));
+            }}
+            title="Create Recipe"
+            aria-label="Create Recipe"
+          >
             <Sparkles size={14} />
           </button>
           {aiExpanded ? (
@@ -311,11 +337,13 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
           <p className="aep-empty">Choose a strategy to ask SILA Culinary Intelligence for outside-world banquet dishes (never internal Recipe Master).</p>
         ) : (
           <div className={`aep-ai-suggest aep-ai-suggest--${aiDensity} aep-ai-suggest--external`} data-testid="event-ai-suggest-list">
-            {suggestionLines.map((s) => {
-              const open = expandedSuggestId === s.id;
+            {suggestionLines.map((s, idx) => {
+              const suggestKey = s.id || `sila-${s.courseName}-${s.dishName}-${idx}`;
+              const open = expandedSuggestId === suggestKey;
               const initial = (s.dishName || "?").trim().slice(0, 1).toUpperCase();
+              const creating = creatingRecipeId === suggestKey;
               return (
-                <article key={s.id} className={`aep-ai-suggest-row aep-ai-suggest-row--external${open ? " is-open" : ""}`}>
+                <article key={suggestKey} className={`aep-ai-suggest-row aep-ai-suggest-row--external${open ? " is-open" : ""}`}>
                   <div className="aep-ai-suggest-row__main">
                     <div className="aep-ai-suggest-row__media" aria-hidden="true">{initial}</div>
                     <div className="aep-ai-suggest-row__body">
@@ -331,10 +359,15 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
                     <button
                       type="button"
                       className="sila-btn sila-btn--sm sila-btn--primary"
-                      onClick={onOpenAiRecipeBuilder}
+                      disabled={creating || !!creatingRecipeId}
+                      data-testid={`event-ai-create-recipe-${suggestKey}`}
+                      onClick={() => {
+                        setCreatingRecipeId(suggestKey);
+                        void Promise.resolve(onCreateRecipeFromSuggestion(s)).finally(() => setCreatingRecipeId(null));
+                      }}
                       title="Create Recipe from this SILA idea"
                     >
-                      Create Recipe
+                      {creating ? "Creating…" : "Create Recipe"}
                     </button>
                   </div>
                   {open && s.notes ? (
@@ -348,8 +381,8 @@ const CulinaryEventMenuStudioPanel: React.FC<CulinaryEventMenuStudioPanelProps> 
                     title={open ? "Hide detail" : "Show detail"}
                     aria-label={open ? "Hide detail" : "Show detail"}
                     aria-expanded={open}
-                    data-testid={`event-ai-suggest-expand-${s.id}`}
-                    onClick={() => setExpandedSuggestId(open ? null : s.id)}
+                    data-testid={`event-ai-suggest-expand-${suggestKey}`}
+                    onClick={() => setExpandedSuggestId(open ? null : suggestKey)}
                   >
                     {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     <span>{open ? "Hide" : "Detail"}</span>
