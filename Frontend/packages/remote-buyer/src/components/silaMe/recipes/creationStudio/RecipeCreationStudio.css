@@ -1650,3 +1650,30 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Create Recipe: Nutrition + AI blocks under classic ingredients */
+.rcs-classic-followon {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 0.85fr);
+  gap: 0.9rem;
+  margin-top: 0.95rem;
+}
+
+.rcs-classic-followon__card {
+  background: #fff;
+  border: 1px solid var(--rcs-line);
+  border-radius: 14px;
+  padding: 0.9rem 1rem 1.05rem;
+  min-width: 0;
+}
+
+.rcs-classic-followon__card .rcs-nutrition,
+.rcs-classic-followon__card .rcs-intel__prompt {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 1100px) {
+  .rcs-classic-followon {
+    grid-template-columns: 1fr;
+  }
+}

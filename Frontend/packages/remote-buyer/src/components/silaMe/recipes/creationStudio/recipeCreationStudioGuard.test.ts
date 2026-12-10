@@ -31,6 +31,10 @@ assert.doesNotMatch(studio, /Continue to Material Mapping/);
 assert.doesNotMatch(studio, /AI Mode:\s*GEMINI/);
 assert.match(studio, /classicIngredientsPage/);
 assert.match(studio, /ClassicCreationIngredientsPage/);
+assert.match(studio, /CREATE_RECIPE_TABS/);
+assert.match(studio, /classic-create-nutrition-ai/);
+assert.match(studio, /classic-inline-nutrition/);
+assert.match(studio, /classic-inline-ai/);
 
 const grid = read("RecipeCreationIngredientGrid.tsx");
 assert.match(grid, /data-testid="recipe-creation-ingredient-grid"/);
@@ -85,6 +89,10 @@ const classicIngredients = read("ClassicCreationIngredientsPage.tsx");
 assert.match(classicIngredients, /classic-creation-ingredients/);
 assert.match(classicIngredients, /SilaRecipeMaterialLibrary/);
 assert.match(classicIngredients, /Material Catalog/);
+assert.match(classicIngredients, /classic-open-nutrition/);
+assert.match(classicIngredients, /classic-open-ai/);
+assert.match(classicIngredients, /Nutrition & Allergens/);
+assert.match(classicIngredients, /AI Intelligence/);
 
 const focusBack = read("../culinary/SilaRecipeStudio2Workspaces.tsx");
 assert.match(focusBack, /resolveSilaRecipeBackPath/);

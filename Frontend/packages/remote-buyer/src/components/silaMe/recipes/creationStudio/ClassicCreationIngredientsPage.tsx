@@ -19,6 +19,8 @@ interface ClassicCreationIngredientsPageProps {
   onOpenDetails: (index: number) => void;
   onFindMaterial: (index: number) => void;
   onAiMatchAll?: () => void;
+  onOpenNutrition?: () => void;
+  onOpenAi?: () => void;
 }
 
 /**
@@ -37,6 +39,8 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
   onOpenDetails,
   onFindMaterial,
   onAiMatchAll,
+  onOpenNutrition,
+  onOpenAi,
 }) => {
   const [catalogExpanded, setCatalogExpanded] = useState(false);
   const addedIds = useMemo(
@@ -67,6 +71,26 @@ const ClassicCreationIngredientsPage: React.FC<ClassicCreationIngredientsPagePro
           <div className="rcs-classic-ingredients__toolbar">
             <p className="rstudio-section__label">Ingredient canvas · {ingredients.length} ingredient(s)</p>
             <div className="rcs-classic-ingredients__actions">
+              {onOpenNutrition ? (
+                <button
+                  type="button"
+                  className="sila-btn sila-btn--sm sila-btn--secondary"
+                  onClick={onOpenNutrition}
+                  data-testid="classic-open-nutrition"
+                >
+                  Nutrition & Allergens
+                </button>
+              ) : null}
+              {onOpenAi ? (
+                <button
+                  type="button"
+                  className="sila-btn sila-btn--sm sila-btn--secondary"
+                  onClick={onOpenAi}
+                  data-testid="classic-open-ai"
+                >
+                  AI Intelligence
+                </button>
+              ) : null}
               {onAiMatchAll ? (
                 <button
                   type="button"
