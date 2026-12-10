@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { SilaCulinaryEvent, SilaCulinaryMenuLine } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
 import {
   calcFoodCostPerGuest,
@@ -40,7 +40,34 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
   busy = false,
 }) => {
   const lines = event.primaryMenu?.lines ?? [];
+  const [localUptake, setLocalUptake] = useState<Record<string, number>>({});
   const [savingLineId, setSavingLineId] = useState<string | null>(null);
+  const patchTimers = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const next: Record<string, number> = {};
+    for (const line of lines) next[line.id] = line.uptakePercent;
+    setLocalUptake(next);
+  }, [lines]);
+
+  useEffect(() => () => {
+    Object.values(patchTimers.current).forEach((id) => window.clearTimeout(id));
+  }, []);
+
+  const queueLinePatch = (line: SilaCulinaryMenuLine, patch: PortionLinePatch) => {
+    const key = `${line.id}:${Object.keys(patch).join(",")}`;
+    if (patchTimers.current[key]) window.clearTimeout(patchTimers.current[key]);
+    patchTimers.current[key] = window.setTimeout(() => {
+      void (async () => {
+        setSavingLineId(line.id);
+        try {
+          await onPatchLine(line, patch);
+        } finally {
+          setSavingLineId((prev) => (prev === line.id ? null : prev));
+        }
+      })();
+    }, 280);
+  };
 
   const band = useMemo(
     () => calcGuestBand(expectedGuests, guestVarianceTolerancePercent),
@@ -53,7 +80,7 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
         line,
         calc: calcPortionLine({
           guestCount: expectedGuests,
-          participationPercent: line.uptakePercent,
+          participationPercent: localUptake[line.id] ?? line.uptakePercent,
           servingsPerParticipant: line.servingsPerGuest || 1,
           productionBufferPercent,
           portionSize: line.portionSize,
@@ -61,7 +88,7 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
           rounding: "CEIL",
         }),
       })),
-    [lines, expectedGuests, productionBufferPercent],
+    [lines, expectedGuests, productionBufferPercent, localUptake],
   );
 
   const totalPlannedServings = lineCalcs.reduce((sum, row) => sum + row.calc.plannedServings, 0);
@@ -211,92 +238,89 @@ const CulinaryEventStudioPortionPanel: React.FC<CulinaryEventStudioPortionPanelP
               </tr>
             </thead>
             <tbody>
-              {lineCalcs.map(({ line, calc }) => (
-                <tr key={line.id}>
-                  <td className="aes-portion__cell--recipe">
-                    <strong>{line.dishName}</strong>
-                    <div className="aes-portion__meta">
-                      {line.courseName}
-                      {line.recipeCode ? ` · ${line.recipeCode} v${line.recipeVersion}` : " · Draft / unmapped"}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="aes-portion__control">
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={line.uptakePercent}
-                        disabled={busy || line.isLocked || savingLineId === line.id}
-                        aria-label={`${line.dishName} participation percent`}
-                        onChange={(e) => {
-                          const value = Number(e.target.value) || 0;
-                          void (async () => {
-                            setSavingLineId(line.id);
-                            try {
-                              await onPatchLine(line, { uptakePercent: value });
-                            } finally {
-                              setSavingLineId(null);
-                            }
-                          })();
-                        }}
-                      />
-                      <span className="aes-portion__pct">{line.uptakePercent}%</span>
-                    </div>
-                  </td>
-                  <td className="aes-portion__cell--num">
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      className="aes-portion__num"
-                      defaultValue={line.servingsPerGuest}
-                      disabled={busy || line.isLocked}
-                      aria-label={`${line.dishName} servings per guest`}
-                      onBlur={(e) => {
-                        const value = Number(e.target.value) || 0;
-                        if (value === line.servingsPerGuest) return;
-                        void onPatchLine(line, { servingsPerGuest: value });
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <div className="aes-portion__portion">
+              {lineCalcs.map(({ line, calc }) => {
+                const uptake = localUptake[line.id] ?? line.uptakePercent;
+                return (
+                  <tr key={line.id}>
+                    <td className="aes-portion__cell--recipe">
+                      <strong>{line.dishName}</strong>
+                      <div className="aes-portion__meta">
+                        {line.courseName}
+                        {line.recipeCode ? ` · ${line.recipeCode} v${line.recipeVersion}` : " · Draft / unmapped"}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="aes-portion__control">
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={uptake}
+                          disabled={busy || line.isLocked || savingLineId === line.id}
+                          aria-label={`${line.dishName} participation percent`}
+                          onChange={(e) => {
+                            const value = Number(e.target.value) || 0;
+                            setLocalUptake((prev) => ({ ...prev, [line.id]: value }));
+                            queueLinePatch(line, { uptakePercent: value });
+                          }}
+                        />
+                        <span className="aes-portion__pct">{uptake}%</span>
+                      </div>
+                    </td>
+                    <td className="aes-portion__cell--num">
                       <input
                         type="number"
-                        min={1}
+                        min={0}
+                        step={0.1}
                         className="aes-portion__num"
-                        defaultValue={line.portionSize}
+                        defaultValue={line.servingsPerGuest}
                         disabled={busy || line.isLocked}
-                        aria-label={`${line.dishName} portion size`}
+                        aria-label={`${line.dishName} servings per guest`}
                         onBlur={(e) => {
-                          const value = Number(e.target.value) || 1;
-                          if (value === line.portionSize) return;
-                          void onPatchLine(line, { portionSize: value });
+                          const value = Number(e.target.value) || 0;
+                          if (value === line.servingsPerGuest) return;
+                          void onPatchLine(line, { servingsPerGuest: value });
                         }}
                       />
-                      <span className="aes-portion__uom">{line.portionUom}</span>
-                    </div>
-                  </td>
-                  <td className="aes-portion__cell--num">
-                    {calc.expectedServings.toLocaleString(undefined, { maximumFractionDigits: 1 })}
-                  </td>
-                  <td className="aes-portion__cell--num">
-                    <strong>{calc.plannedServings.toLocaleString()}</strong>
-                    <div className="aes-portion__meta">server: {line.plannedPortions}</div>
-                  </td>
-                  <td className="aes-portion__cell--num">
-                    {calc.requiredUsableOutputDisplay.toLocaleString(undefined, { maximumFractionDigits: 3 })}{" "}
-                    {calc.requiredUsableOutputUom}
-                    <div className="aes-portion__meta">CALCULATED</div>
-                  </td>
-                  <td className="aes-portion__cell--num">
-                    {line.costVisible && line.estimatedLineCost != null
-                      ? `${event.currency} ${line.estimatedLineCost.toFixed(2)}`
-                      : "Unavailable"}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>
+                      <div className="aes-portion__portion">
+                        <input
+                          type="number"
+                          min={1}
+                          className="aes-portion__num"
+                          defaultValue={line.portionSize}
+                          disabled={busy || line.isLocked}
+                          aria-label={`${line.dishName} portion size`}
+                          onBlur={(e) => {
+                            const value = Number(e.target.value) || 1;
+                            if (value === line.portionSize) return;
+                            void onPatchLine(line, { portionSize: value });
+                          }}
+                        />
+                        <span className="aes-portion__uom">{line.portionUom}</span>
+                      </div>
+                    </td>
+                    <td className="aes-portion__cell--num">
+                      {calc.expectedServings.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                    </td>
+                    <td className="aes-portion__cell--num">
+                      <strong>{calc.plannedServings.toLocaleString()}</strong>
+                      <div className="aes-portion__meta">server: {line.plannedPortions}</div>
+                    </td>
+                    <td className="aes-portion__cell--num">
+                      {calc.requiredUsableOutputDisplay.toLocaleString(undefined, { maximumFractionDigits: 3 })}{" "}
+                      {calc.requiredUsableOutputUom}
+                      <div className="aes-portion__meta">CALCULATED</div>
+                    </td>
+                    <td className="aes-portion__cell--num">
+                      {line.costVisible && line.estimatedLineCost != null
+                        ? `${event.currency} ${line.estimatedLineCost.toFixed(2)}`
+                        : "Unavailable"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -2796,33 +2796,49 @@ namespace Buyer.Application.Features.Shared
                     foreach (JsonElement el in linesEl.EnumerateArray())
                     {
                         Guid? rid = el.TryGetProperty("recipe_id", out JsonElement rEl) && rEl.ValueKind == JsonValueKind.String && Guid.TryParse(rEl.GetString(), out Guid parsed) ? parsed : null;
+                        decimal uptake = 60m;
+                        if (el.TryGetProperty("uptake_percent", out JsonElement upEl) && upEl.ValueKind == JsonValueKind.Number)
+                        {
+                            uptake = upEl.GetDecimal();
+                        }
+                        int planned = Math.Max(1, ev.PlanningGuests);
+                        if (el.TryGetProperty("planned_portions", out JsonElement ppEl) && ppEl.TryGetInt32(out int pp))
+                        {
+                            planned = pp;
+                        }
                         proposed.Add(new SilaCulinaryMenuLineDto
                         {
-                            CourseName = el.GetProperty("course_name").GetString() ?? "Main Courses",
-                            DishName = el.GetProperty("dish_name").GetString() ?? "",
+                            CourseName = el.TryGetProperty("course_name", out JsonElement cnEl) ? (cnEl.GetString() ?? "Main Courses") : "Main Courses",
+                            DishName = el.TryGetProperty("dish_name", out JsonElement dnEl) ? (dnEl.GetString() ?? "") : "",
                             RecipeId = rid,
-                            RecipeCode = el.TryGetProperty("recipe_code", out JsonElement rcEl) ? rcEl.GetString() : null,
+                            RecipeCode = el.TryGetProperty("recipe_code", out JsonElement rcEl) && rcEl.ValueKind == JsonValueKind.String ? rcEl.GetString() : null,
                             RecipeVersion = el.TryGetProperty("recipe_version", out JsonElement rvEl) && rvEl.TryGetInt32(out int rv) ? rv : null,
-                            LineStatus = el.GetProperty("line_status").GetString() ?? "PUBLISHED",
-                            UptakePercent = el.GetProperty("uptake_percent").GetDecimal(),
-                            PlannedPortions = el.GetProperty("planned_portions").GetInt32(),
+                            LineStatus = el.TryGetProperty("line_status", out JsonElement lsEl) ? (lsEl.GetString() ?? "PUBLISHED") : "PUBLISHED",
+                            UptakePercent = uptake,
+                            PlannedPortions = planned,
                             UnitCostPerPortion = el.TryGetProperty("unit_cost_per_portion", out JsonElement ucEl) && ucEl.ValueKind == JsonValueKind.Number ? ucEl.GetDecimal() : null,
                             EstimatedLineCost = el.TryGetProperty("estimated_line_cost", out JsonElement lcEl) && lcEl.ValueKind == JsonValueKind.Number ? lcEl.GetDecimal() : null,
-                            Notes = el.TryGetProperty("rationale", out JsonElement raEl) ? raEl.GetString() : null
+                            Notes = el.TryGetProperty("rationale", out JsonElement raEl) && raEl.ValueKind == JsonValueKind.String ? raEl.GetString() : null
                         });
                     }
                 }
+                decimal estimatedTotal = 0m;
+                if (root.TryGetProperty("estimated_total_cost", out JsonElement estEl) && estEl.ValueKind == JsonValueKind.Number)
+                {
+                    estimatedTotal = estEl.GetDecimal();
+                }
+
                 return new SilaCulinaryAiMenuGenerateResultDto
                 {
-                    MenuTitle = root.GetProperty("menu_title").GetString() ?? ev.Name,
-                    MenuDescription = root.GetProperty("menu_description").GetString() ?? "",
-                    PlanningGuests = root.GetProperty("planning_guests").GetInt32(),
-                    EstimatedTotalCost = root.GetProperty("estimated_total_cost").GetDecimal(),
+                    MenuTitle = root.TryGetProperty("menu_title", out JsonElement titleEl) ? (titleEl.GetString() ?? ev.Name) : ev.Name,
+                    MenuDescription = root.TryGetProperty("menu_description", out JsonElement descEl) ? (descEl.GetString() ?? "") : "",
+                    PlanningGuests = root.TryGetProperty("planning_guests", out JsonElement pgEl) && pgEl.TryGetInt32(out int pg) ? pg : Math.Max(1, ev.PlanningGuests),
+                    EstimatedTotalCost = estimatedTotal,
                     Currency = ev.Currency,
-                    ProviderUsed = root.GetProperty("provider_used").GetString() ?? "LOCAL",
-                    ModelUsed = root.GetProperty("model_used").GetString() ?? "sila-menu-planner-v1",
-                    MissingRecipeCount = root.GetProperty("missing_recipe_count").GetInt32(),
-                    Explanation = root.GetProperty("explanation").GetString() ?? "",
+                    ProviderUsed = root.TryGetProperty("provider_used", out JsonElement puEl) ? (puEl.GetString() ?? "LOCAL") : "LOCAL",
+                    ModelUsed = root.TryGetProperty("model_used", out JsonElement muEl) ? (muEl.GetString() ?? "sila-menu-planner-v1") : "sila-menu-planner-v1",
+                    MissingRecipeCount = root.TryGetProperty("missing_recipe_count", out JsonElement missEl) && missEl.TryGetInt32(out int miss) ? miss : proposed.Count(l => l.LineStatus == "RECIPE_REQUIRED"),
+                    Explanation = root.TryGetProperty("explanation", out JsonElement exEl) ? (exEl.GetString() ?? "") : "",
                     ProposedLines = proposed
                 };
             }

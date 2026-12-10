@@ -11,6 +11,7 @@ import { formatEventMoney } from "./culinaryEventMenuHelpers";
 import MaterialThumb from "../../shared/MaterialThumb";
 import SilaRecipePicture from "../SilaRecipePicture";
 import silaLogoUrl from "../../../../../../shared-ui/src/assets/sila-logo.png";
+import fiveLogoUrl from "../../../../../../shared-ui/src/assets/five-wordmark.svg";
 import "./CulinaryEventStudioPanels.css";
 
 export type ApprovalStatusTone = "passed" | "warning" | "blocked" | "neutral";
@@ -49,9 +50,14 @@ function statusColor(tone: ApprovalStatusTone): { bg: string; fg: string; label:
   return { bg: "#eef2ff", fg: "#4338ca", label: "INFO" };
 }
 
-const FIVE_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="36" viewBox="0 0 120 36" role="img" aria-label="FIVE">
-  <rect width="120" height="36" rx="6" fill="#0b1f33"/>
-  <text x="60" y="24" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" font-weight="700" letter-spacing="0.22em" fill="#f5f7fa">FIVE</text>
+const FIVE_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="48" viewBox="0 0 160 48" role="img" aria-label="FIVE">
+  <rect width="160" height="48" rx="2" fill="#000000"/>
+  <g fill="#FFFFFF">
+    <path d="M18 12h22v4.2H22.6v5.1H38v4.1H22.6V36H18V12z"/>
+    <path d="M46 12h4.6l7.2 16.4L65 12h4.6L57.8 36h-4.4L46 12z"/>
+    <path d="M76 12h17.5v4.2H80.6v5.2h11.8v4H80.6v6.4H94V36H76V12z"/>
+    <path d="M102 12h22v4.2h-8.7V36h-4.6V16.2H102V12z"/>
+  </g>
 </svg>`;
 
 function moneyOrDash(
@@ -126,13 +132,13 @@ export function buildApprovalPackageHtml(args: {
         })
         .join("");
       return `
-        <details class="course">
-          <summary>${escapeHtml(group.course)} <em>${group.items.length}</em></summary>
+        <section class="course">
+          <h3>${escapeHtml(group.course)} <em>${group.items.length}</em></h3>
           <table class="menu">
             <thead><tr><th></th><th>Recipe</th><th>Portion</th><th>Planned</th><th>Line cost</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
-        </details>`;
+        </section>`;
     })
     .join("");
 
@@ -218,9 +224,9 @@ export function buildApprovalPackageHtml(args: {
     .checks li, .tasks li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
     .pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 800; letter-spacing: 0.03em; }
     .empty { color: #64748b; font-size: 13px; }
-    details.course { border: 1px solid #e2eef8; border-radius: 10px; margin-bottom: 8px; background: #fcfdff; }
-    details.course summary { cursor: pointer; list-style: none; padding: 10px 12px; font-weight: 700; color: #12355b; display: flex; justify-content: space-between; }
-    details.course summary em { font-style: normal; font-size: 11px; background: #eef4ff; border-radius: 999px; padding: 2px 8px; color: #35506b; }
+    section.course { border: 1px solid #e2eef8; border-radius: 10px; margin-bottom: 10px; background: #fcfdff; overflow: hidden; }
+    section.course h3 { margin: 0; padding: 10px 12px; font-size: 14px; font-weight: 700; color: #12355b; display: flex; justify-content: space-between; background: #f7fbff; border-bottom: 1px solid #e2eef8; }
+    section.course h3 em { font-style: normal; font-size: 11px; background: #eef4ff; border-radius: 999px; padding: 2px 8px; color: #35506b; }
     .footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; }
     @media print { body { background: #fff; } .mail { box-shadow: none; border: 0; margin: 0; max-width: none; } }
   </style>
@@ -334,6 +340,11 @@ const CulinaryEventApprovalPackagePanel: React.FC<CulinaryEventApprovalPackagePa
   const lines = event.primaryMenu?.lines ?? [];
   const courses = useMemo(() => groupMenuByCourse(lines), [lines]);
   const [openCourses, setOpenCourses] = useState<Record<string, boolean>>({});
+  const expandAllCourses = () => {
+    const next: Record<string, boolean> = {};
+    for (const group of courses) next[group.course] = true;
+    setOpenCourses(next);
+  };
   const shortfalls = useMemo(
     () =>
       materials.filter((m) => m.onHandStock != null && Number(m.requiredQty) > Number(m.onHandStock)),
@@ -349,7 +360,7 @@ const CulinaryEventApprovalPackagePanel: React.FC<CulinaryEventApprovalPackagePa
     <section className="aep-print-package aep-approval-mail" data-testid="event-approval-package" id="event-approval-print">
       <header className="aep-approval-mail__brand">
         <div className="aep-approval-mail__brand-left">
-          <div className="aep-five-mark" aria-label="FIVE">FIVE</div>
+          <img src={fiveLogoUrl} alt="FIVE" className="aep-five-logo" />
           <img src={silaLogoUrl} alt="SILA" className="aep-approval-mail__logo" />
           <div>
             <h3>Event Approval Package</h3>
@@ -357,7 +368,14 @@ const CulinaryEventApprovalPackagePanel: React.FC<CulinaryEventApprovalPackagePa
           </div>
         </div>
         <div className="aep-panel__actions aep-print-package__actions">
-          <button type="button" className="sila-btn sila-btn--sm sila-btn--secondary" onClick={onPrint}>
+          <button
+            type="button"
+            className="sila-btn sila-btn--sm sila-btn--secondary"
+            onClick={() => {
+              expandAllCourses();
+              window.setTimeout(() => onPrint(), 50);
+            }}
+          >
             Print / PDF
           </button>
           <button type="button" className="sila-btn sila-btn--sm sila-btn--primary" onClick={onDownload}>

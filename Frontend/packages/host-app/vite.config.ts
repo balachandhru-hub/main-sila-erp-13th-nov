@@ -110,6 +110,13 @@ export default defineConfig(({ command, mode }) => {
       proxy: command === 'serve' ? {
         '/api/v1/buyer': proxyTo(buyerApi),
         ...(identityApi ? { '/api/v1/identity': proxyTo(identityApi) } : {}),
+        // Dev-only: Option 2 outside-world menu research against local culinary engine.
+        '/culinary-engine': {
+          target: 'http://127.0.0.1:8013',
+          changeOrigin: true,
+          secure: false,
+          rewrite: (p: string) => p.replace(/^\/culinary-engine/, ''),
+        },
         '/api': proxyTo(otherApi),
         '/buyermessageHub': { ...proxyTo(otherApi), ws: true },
         '/suppliermessageHub': { ...proxyTo(otherApi), ws: true },

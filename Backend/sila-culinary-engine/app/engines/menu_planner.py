@@ -535,6 +535,8 @@ async def generate_ai_menu(req: MenuGenerateRequest) -> MenuGenerateResponse:
         "do not recommend sila",
         "don't recommend sila",
         "never sila recipe master",
+        "never recipe master",
+        "sila culinary intelligence",
         "google / gemini",
         "using google",
         "external_only",
@@ -899,13 +901,13 @@ async def generate_ai_menu(req: MenuGenerateRequest) -> MenuGenerateResponse:
         budget_warnings.append(f"Estimated menu cost {tot_f:.2f} exceeds menu budget {req.menu_budget:.2f}.")
 
     if req.external_only:
-        title = f"{req.event_type} — Outside-world banquet ideas"
+        title = f"{req.event_type} - Outside-world banquet ideas"
         description = (
-            f"Google / Gemini culinary ideas for {planning} guests "
-            f"({req.event_theme or req.event_type}). Not from SILA Recipe Master."
+            f"SILA Culinary Intelligence outside-world ideas for {planning} guests "
+            f"({req.event_theme or req.event_type}). Not from Recipe Master."
         )
         explanation = (
-            f"Proposed {len(selected_lines)} outside-world dish idea(s) via {provider_used} "
+            f"Proposed {len(selected_lines)} outside-world dish idea(s) via SILA Culinary Intelligence "
             f"({model_used}); create recipes in Recipe Builder to bring them into SILA."
         )
     else:

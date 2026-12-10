@@ -101,6 +101,11 @@ import {
 } from "./culinaryEventAutonomousPlanner";
 import type { CulinaryEventLocationCandidate } from "./culinaryEventBriefInference";
 import {
+  generateOutsideWorldViaEngine,
+  needsOutsideWorldRepair,
+  sanitizeOutsideWorldResult,
+} from "./culinaryOutsideWorldMenu";
+import {
   defaultPortionSize,
   defaultPortionUom,
   eventDisplayCurrency,
@@ -723,8 +728,10 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     }
   };
 
+  const guestRecalcTimer = React.useRef<number | null>(null);
+
   const handleGuestRecalc = async (guests: number, productionBuffer?: number) => {
-    if (!selectedEvent || recalcBusy) return;
+    if (!selectedEvent) return;
     setRecalcBusy(true);
     try {
       const result = await recalculateEventDependencies({
@@ -743,6 +750,13 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
     } finally {
       setRecalcBusy(false);
     }
+  };
+
+  const queueGuestRecalc = (guests: number, productionBuffer?: number) => {
+    if (guestRecalcTimer.current) window.clearTimeout(guestRecalcTimer.current);
+    guestRecalcTimer.current = window.setTimeout(() => {
+      void handleGuestRecalc(guests, productionBuffer);
+    }, 350);
   };
 
   const handleAssistantApply = async () => {
@@ -1960,35 +1974,54 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                           .filter(Boolean),
                         "Arabic",
                       ].filter((v, i, a) => a.indexOf(v) === i);
+                      const requiredCourses = ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"];
                       const overviewBrief =
                         aiBrief.trim() ||
                         `Using SILA Culinary Intelligence, invent a professional outside-world banquet menu for ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · Arabic · ${selectedEvent.venueName || ""} · ${selectedEvent.planningGuests} guests · ${selectedEvent.serviceStyle}. Authentic dish names only — never SILA Recipe Master.`;
-                      const res = await generateCulinaryAiMenu(selectedEvent.id, {
-                        naturalLanguageBrief: overviewBrief,
-                        eventTheme: `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`,
+                      const theme = `${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} · ${selectedEvent.venueName || ""}`;
+                      // Prefer culinary-engine (web-grounded / outside-world bank) — Buyer binary may ignore ExternalOnly.
+                      let res =
+                        (await generateOutsideWorldViaEngine({
+                          eventType: selectedEvent.eventType,
+                          eventTheme: theme,
+                          brief: overviewBrief,
+                          guests: selectedEvent.planningGuests || form.expectedGuests || 100,
+                          serviceStyle: selectedEvent.serviceStyle,
+                          cuisinePreferences: cuisinePref,
+                          courses: requiredCourses,
+                          strategy,
+                        })) ||
+                        (await generateCulinaryAiMenu(selectedEvent.id, {
+                          naturalLanguageBrief: overviewBrief,
+                          eventTheme: theme,
+                          cuisinePreferences: cuisinePref,
+                          requiredCourses,
+                          requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
+                          excludedAllergens: [],
+                          strategy,
+                          allowMissingRecipeSuggestions: true,
+                          applyToMenu: false,
+                          externalOnly: true,
+                          preferredProvider: "GEMINI",
+                        }));
+                      if (needsOutsideWorldRepair(res)) {
+                        const repaired = await generateOutsideWorldViaEngine({
+                          eventType: selectedEvent.eventType,
+                          eventTheme: theme,
+                          brief: overviewBrief,
+                          guests: selectedEvent.planningGuests || form.expectedGuests || 100,
+                          serviceStyle: selectedEvent.serviceStyle,
+                          cuisinePreferences: cuisinePref,
+                          courses: requiredCourses,
+                          strategy,
+                        });
+                        if (repaired) res = repaired;
+                      }
+                      const externalized = sanitizeOutsideWorldResult(res, {
+                        courses: requiredCourses,
                         cuisinePreferences: cuisinePref,
-                        requiredCourses: ["Welcome Drinks", "Starters", "Main Courses", "Desserts", "Beverages"],
-                        requiredDietaryTags: (form.dietaryRequirements || []).map((d) => d.requirementType).filter(Boolean),
-                        excludedAllergens: [],
-                        strategy,
-                        allowMissingRecipeSuggestions: true,
-                        applyToMenu: false,
-                        externalOnly: true,
-                        preferredProvider: "GEMINI",
+                        planningGuests: selectedEvent.planningGuests || form.expectedGuests || 100,
                       });
-                      // Hard guarantee: Option 2 never surfaces internal Recipe Master links.
-                      const externalized = {
-                        ...res,
-                        proposedLines: (res.proposedLines || []).map((line) => ({
-                          ...line,
-                          recipeId: null,
-                          recipeCode: null,
-                          recipeVersion: null,
-                          recipeDraftId: null,
-                          lineStatus: "RECIPE_REQUIRED" as const,
-                        })),
-                        missingRecipeCount: (res.proposedLines || []).length,
-                      };
                       setAiGenResult(externalized);
                       toastService.success(
                         `SILA recommended ${externalized.proposedLines.length} outside-world ideas${externalized.modelUsed ? ` · ${externalized.modelUsed}` : ""}.`,
@@ -2019,11 +2052,11 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                         guaranteedGuests: value,
                         adultsCount: value,
                       });
-                      void handleGuestRecalc(value);
+                      queueGuestRecalc(value);
                     }}
                     onProductionBufferChange={(value) => {
                       setForm({ ...form, additionalAllowancePercent: value });
-                      void handleGuestRecalc(form.expectedGuests || form.guaranteedGuests || 0, value);
+                      queueGuestRecalc(form.expectedGuests || form.guaranteedGuests || 0, value);
                     }}
                     onGuestVarianceToleranceChange={setGuestVarianceTolerance}
                     onSaveGuestPlan={() => void handleGuestRecalc(form.expectedGuests || form.guaranteedGuests || 0)}
@@ -2103,6 +2136,7 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                   <header className="aep-panel__head">
                     <div>
                       <h3>Mandatory Readiness Checks</h3>
+                      <p className="aep-panel__hint">Bulletin-style status for each gate before approval.</p>
                     </div>
                     {readiness && (
                       <span className={`cs2-badge ${readiness.readyForApproval ? "cs2-badge--live" : "cs2-badge--warn"}`}>
@@ -2110,12 +2144,27 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                       </span>
                     )}
                   </header>
-                  {(readiness?.checks ?? []).map((chk) => (
-                    <div key={chk.checkCode} style={{ padding: 6, borderBottom: "1px solid #f1f5f9", fontSize: 13 }}>
-                      <strong>[{chk.status}] {chk.label}:</strong> {chk.detail}
-                      {chk.recommendedAction ? ` — ${chk.recommendedAction}` : ""}
-                    </div>
-                  ))}
+                  {(readiness?.checks ?? []).length === 0 ? (
+                    <p className="aep-empty">No readiness checks yet.</p>
+                  ) : (
+                    <ul className="aep-readiness-bullets">
+                      {(readiness?.checks ?? []).map((chk) => {
+                        const tone = readinessTone(chk.status);
+                        return (
+                          <li key={chk.checkCode} className={`aep-readiness-bullet aep-readiness-bullet--${tone}`}>
+                            <span className={`aep-status-pill aep-status-pill--${tone}`}>
+                              {tone === "passed" ? "PASSED" : chk.status}
+                            </span>
+                            <div>
+                              <strong>{chk.label}</strong>
+                              {chk.detail ? <p>{chk.detail}</p> : null}
+                              {chk.recommendedAction ? <em>{chk.recommendedAction}</em> : null}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                   {handover && (
                     <div style={{ marginTop: 10, fontSize: 13 }}>
                       Phase 2B handover: {handover.mrpReady ? "MRP Ready" : "Review warnings"} · open Event MRP / Procurement for PR drafts.

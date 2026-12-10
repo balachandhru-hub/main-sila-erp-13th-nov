@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="48" viewBox="0 0 160 48" role="img" aria-label="FIVE">
+  <rect width="160" height="48" rx="2" fill="#000000"/>
+  <g fill="#FFFFFF">
+    <path d="M18 12h22v4.2H22.6v5.1H38v4.1H22.6V36H18V12z"/>
+    <path d="M46 12h4.6l7.2 16.4L65 12h4.6L57.8 36h-4.4L46 12z"/>
+    <path d="M76 12h17.5v4.2H80.6v5.2h11.8v4H80.6v6.4H94V36H76V12z"/>
+    <path d="M102 12h22v4.2h-8.7V36h-4.6V16.2H102V12z"/>
+  </g>
+</svg>

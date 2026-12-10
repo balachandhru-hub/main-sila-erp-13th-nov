@@ -1546,14 +1546,22 @@
   min-width: 4.5rem;
   height: 2.1rem;
   padding: 0 0.7rem;
-  border-radius: 6px;
-  background: #071523;
+  border-radius: 2px;
+  background: #000;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: "Arial Narrow", Arial, sans-serif;
   font-size: 0.95rem;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  color: #f5f7fa;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #fff;
+}
+
+.aep-five-logo {
+  height: 40px;
+  width: auto;
+  display: block;
+  border-radius: 2px;
+  background: #000;
 }
 
 .aep-approval-mail__logo {
@@ -1899,8 +1907,64 @@
 }
 
 .aep-status-pill--passed {
-  background: #edf5ec;
-  color: #3f7a38;
+  background: #e7f6e9;
+  color: #1f7a32;
+  border: 1px solid #b7e0bf;
+}
+
+.aep-readiness-bullets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.aep-readiness-bullet {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid #e6eef6;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.aep-readiness-bullet--passed {
+  border-color: #c9e8cf;
+  background: #f4fbf5;
+}
+
+.aep-readiness-bullet--warning {
+  border-color: #f0dfb8;
+  background: #fffaf0;
+}
+
+.aep-readiness-bullet--blocked {
+  border-color: #f0c9c4;
+  background: #fff6f5;
+}
+
+.aep-readiness-bullet strong {
+  display: block;
+  color: #12355b;
+  font-size: 0.86rem;
+}
+
+.aep-readiness-bullet p {
+  margin: 3px 0 0;
+  color: #475569;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.aep-readiness-bullet em {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  color: #64748b;
+  font-size: 0.72rem;
 }
 
 .aep-status-pill--warning {
@@ -1998,6 +2062,15 @@
   .aep-status-pill--blocked {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .aep-approval-course.is-collapsed .aep-approval-list,
+  .aep-approval-course .aep-approval-list {
+    display: block !important;
+  }
+
+  .aep-approval-course__toggle {
+    display: none;
   }
 }
 
