@@ -1,5 +1,6 @@
 /**
- * Guard: Create Recipe and AI drafts share SilaRecipeCreationStudio.
+ * Guard: AI Recipe Builder drafts use SilaRecipeCreationStudio; Create Recipe (/sila-recipes/new)
+ * stays on the classic Recipe Studio workspace shell.
  * Run: npx --yes tsx src/components/silaMe/recipes/creationStudio/recipeCreationStudioGuard.test.ts
  */
 import assert from "node:assert/strict";
@@ -70,7 +71,11 @@ assert.match(recentCss, /arb-with-drafts > \.rrd-aside/);
 assert.match(recentCss, /margin-top:\s*10\.5rem/);
 
 const recipes = read("../SilaRecipes.tsx");
-assert.match(recipes, /RecipeCreationStudioEntry/);
+assert.match(recipes, /SilaRecipeWorkspaceShell/);
+assert.match(recipes, /new-recipe-shell/);
+assert.match(recipes, /mode="new"/);
+assert.doesNotMatch(recipes, /RecipeCreationStudioEntry/);
+assert.match(recipes, /silaRecipeCulinaryPath\("ai-planner"\)/);
 
 const entry = read("RecipeCreationStudioEntry.tsx");
 assert.match(entry, /autoCreateManualDraft/);
