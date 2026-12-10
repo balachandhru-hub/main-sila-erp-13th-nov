@@ -1406,7 +1406,11 @@
 }
 
 .rcs-dish-tag {
-  max-width: 22rem;
+  max-width: 26rem;
+}
+
+.rcs-dish-tag--rich {
+  max-width: 28rem;
 }
 
 .rcs-dish-tag .tag {
@@ -1418,6 +1422,15 @@
     radial-gradient(circle at 100% 0%, rgba(13, 148, 136, 0.08), transparent 45%);
 }
 
+.rcs-dish-tag .brand {
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rcs-blue);
+  font-weight: 700;
+  margin-bottom: 0.45rem;
+}
+
 .rcs-dish-tag h1 {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 1.25rem;
@@ -1425,12 +1438,13 @@
   color: var(--rcs-ink);
 }
 
-.rcs-dish-tag .meta {
+.rcs-dish-tag .meta,
+.rcs-dish-tag .serving {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--rcs-muted);
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.35rem;
 }
 
 .rcs-dish-tag .cover {
@@ -1460,6 +1474,42 @@
   padding: 0.2rem 0.45rem;
   font-size: 0.75rem;
   background: #fff;
+  border-radius: 999px;
+}
+
+.rcs-dish-tag .factor {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin: 0.15rem 0 0.55rem;
+}
+
+.rcs-dish-tag .factor-NONE {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.rcs-dish-tag .factor-LOW {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.rcs-dish-tag .factor-MEDIUM {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.rcs-dish-tag .factor-HIGH {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
 }
 
 .rcs-dish-tag .section {
@@ -1482,12 +1532,38 @@
   font-weight: 700;
 }
 
+.rcs-dish-tag .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.rcs-dish-tag .chips em {
+  font-style: normal;
+  border: 1px solid var(--rcs-line);
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.68rem;
+  background: #fff;
+}
+
 .rcs-dish-tag .foot {
   margin-top: 0.75rem;
   padding-top: 0.45rem;
   border-top: 1px solid var(--rcs-line);
   font-size: 0.65rem;
   color: #8a9aab;
+}
+
+.rcs-nutrition select {
+  width: 100%;
+  border: 1px solid var(--rcs-line);
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.55rem;
+  background: #fff;
+  color: var(--rcs-ink);
+  font: inherit;
 }
 
 .rcs-ci-proposal {

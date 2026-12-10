@@ -1,5 +1,8 @@
 import { getRecipe, getRecipePicture, type SilaRecipeDetail, type SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
-import type { NutritionEstimate } from "./creationStudio/recipeNutritionEstimate";
+import {
+  scoreAllergyFactor,
+  type NutritionEstimate,
+} from "./creationStudio/recipeNutritionEstimate";
 
 const escapeHtml = (value: string): string =>
   value
@@ -69,12 +72,22 @@ export const estimateNutritionFromRecipeDetail = (detail: SilaRecipeDetail): Nut
     benefits.push("Balanced hospitality portion designed for hotel and restaurant service; verify macros with culinary QA.");
   }
 
+  const sugar = Math.max(1, Math.round(serving * (0.02 + carbHeavy * 0.01) + (kcalPer100 >= 250 ? 8 : 0)));
+  const sodium = Math.max(40, Math.round(serving * (0.35 + fatHeavy * 0.2)));
+  const allergy = scoreAllergyFactor(
+    [],
+    ingredients.map((i) => `${i.itemName || ""} ${i.itemCode || ""}`).join(" "),
+  );
+
   return {
     calories_kcal: calories,
     protein_g: protein,
     carbs_g: carbs,
     fat_g: fat,
     fiber_g: fiber,
+    sugar_g: sugar,
+    sodium_mg: sodium,
+    ...allergy,
     nutrition_benefits: benefits.join(" "),
     nutrition_status: "AI_ESTIMATED",
   };
@@ -146,13 +159,16 @@ export const buildRecipeTagHtml = (
     <h1>${name}</h1>
     <div class="meta">${meta}</div>
     <div class="serving">${serving}</div>
-    <div class="cals">${Math.round(nutrition.calories_kcal)} kcal</div>
+    <div class="cals">${Math.round(nutrition.calories_kcal)} kcal / portion</div>
     <div class="macros">
       <span>Protein ${nutrition.protein_g}g</span>
       <span>Carbs ${nutrition.carbs_g}g</span>
       <span>Fat ${nutrition.fat_g}g</span>
       <span>Fiber ${nutrition.fiber_g}g</span>
+      <span>Sugar ${nutrition.sugar_g}g</span>
+      <span>Sodium ${nutrition.sodium_mg}mg</span>
     </div>
+    <div class="section"><strong>Allergy factor</strong>${escapeHtml(nutrition.allergy_factor_label)} — ${escapeHtml(nutrition.allergy_notes)}</div>
     <div class="section"><strong>About the recipe</strong>${about}</div>
     <div class="section"><strong>Health benefits</strong>${benefits}</div>
     <div class="section"><strong>Quality</strong>${quality}</div>

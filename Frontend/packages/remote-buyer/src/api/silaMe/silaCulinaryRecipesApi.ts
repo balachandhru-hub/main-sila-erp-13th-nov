@@ -107,6 +107,11 @@ export interface CulinaryRecipeHeader {
   carbs_g?: number | null;
   fat_g?: number | null;
   fiber_g?: number | null;
+  sugar_g?: number | null;
+  sodium_mg?: number | null;
+  /** NONE | LOW | MEDIUM | HIGH — chef-overridable allergy risk for dish tags. */
+  allergy_factor?: string | null;
+  allergy_notes?: string | null;
   nutrition_benefits?: string | null;
   /** Optional menu / POS commercial fields persisted on the draft payload. */
   menu_price?: number | null;

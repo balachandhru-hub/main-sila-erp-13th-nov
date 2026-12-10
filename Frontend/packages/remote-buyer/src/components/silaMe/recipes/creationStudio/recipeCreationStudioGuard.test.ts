@@ -11,6 +11,20 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(join(__dirname, rel), "utf8");
 
+const nutritionPanel = read("RecipeCreationNutritionPanel.tsx");
+assert.match(nutritionPanel, /recipe-dish-tag-preview/);
+assert.match(nutritionPanel, /Allergy factor/);
+assert.match(nutritionPanel, /Health benefits/);
+assert.match(nutritionPanel, /Potential allergens/);
+assert.match(nutritionPanel, /nutrition-allergy-factor/);
+assert.match(nutritionPanel, /Sodium/);
+assert.match(nutritionPanel, /Sugar/);
+
+const nutritionEstimate = read("recipeNutritionEstimate.ts");
+assert.match(nutritionEstimate, /scoreAllergyFactor/);
+assert.match(nutritionEstimate, /allergy_factor/);
+assert.match(nutritionEstimate, /sodium_mg/);
+
 const studio = read("SilaRecipeCreationStudio.tsx");
 assert.match(studio, /data-testid="recipe-creation-studio"/);
 assert.match(studio, /RecipeCreationIngredientGrid/);
