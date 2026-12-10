@@ -1529,3 +1529,124 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+/* Classic Material Catalog ingredients page (Create Recipe first tab) */
+.rcs-classic-ingredients {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(18rem, 0.95fr);
+  gap: 0.9rem;
+  align-items: start;
+  min-height: 28rem;
+}
+
+.rcs-classic-ingredients.is-catalog-expanded {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+}
+
+.rcs-classic-ingredients .rstudio-panel {
+  background: #fff;
+  border: 1px solid var(--rcs-line);
+  border-radius: 14px;
+  padding: 0.85rem 0.95rem 1rem;
+  min-height: 24rem;
+}
+
+.rcs-classic-ingredients__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.55rem;
+}
+
+.rcs-classic-ingredients__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.rcs-classic-ingredients__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.rcs-classic-ingredients__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 5.5rem 5.5rem auto;
+  gap: 0.45rem;
+  align-items: end;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--rcs-line);
+  border-radius: 10px;
+  background: var(--rcs-soft);
+}
+
+.rcs-classic-ingredients__main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.rcs-classic-ingredients__main strong {
+  font-size: 0.88rem;
+  color: var(--rcs-ink);
+}
+
+.rcs-classic-ingredients__meta {
+  font-size: 0.72rem;
+  color: var(--rcs-muted);
+}
+
+.rcs-classic-ingredients__field {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.68rem;
+  color: var(--rcs-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rcs-classic-ingredients__field input {
+  width: 100%;
+  border: 1px solid var(--rcs-line);
+  border-radius: 8px;
+  padding: 0.35rem 0.45rem;
+  font-size: 0.84rem;
+  color: var(--rcs-ink);
+  background: #fff;
+}
+
+.rcs-classic-ingredients__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  justify-content: flex-end;
+}
+
+.rstudio-canvas-empty {
+  border: 1.5px dashed #9db8d0;
+  border-radius: 12px;
+  padding: 1.4rem 1rem;
+  text-align: center;
+  color: var(--rcs-muted);
+  background: #fbfdff;
+}
+
+@media (max-width: 1100px) {
+  .rcs-classic-ingredients,
+  .rcs-classic-ingredients.is-catalog-expanded {
+    grid-template-columns: 1fr;
+  }
+
+  .rcs-classic-ingredients__row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .rcs-classic-ingredients__main,
+  .rcs-classic-ingredients__row-actions {
+    grid-column: 1 / -1;
+  }
+}

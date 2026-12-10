@@ -20,8 +20,10 @@ import type {
   SilaCulinaryMaterialWorkspace,
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import { getProperties, type Property } from "../../../../api/propertyApi";
+import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationCover from "./RecipeCreationCover";
+import ClassicCreationIngredientsPage from "./ClassicCreationIngredientsPage";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
 import RecipeCreationNutritionPanel from "./RecipeCreationNutritionPanel";
 import {
@@ -120,6 +122,9 @@ interface SilaRecipeCreationStudioProps {
   onIngredientRemove: (index: number) => void;
   onIngredientDuplicate: (index: number) => void;
   onAddIngredient: () => void;
+  /** When set (Create Recipe), Ingredients tab uses classic Material Catalog page. */
+  classicIngredientsPage?: boolean;
+  onAddCatalogMaterials?: (materials: SilaIngredientOption[]) => void;
   onMenuPriceChange: (value: string) => void;
   onPosCodeChange: (value: string) => void;
   onTargetFoodCostPercentChange: (value: string) => void;
@@ -181,6 +186,8 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onIngredientRemove,
   onIngredientDuplicate,
   onAddIngredient,
+  classicIngredientsPage = false,
+  onAddCatalogMaterials,
   onMenuPriceChange,
   onPosCodeChange,
   onTargetFoodCostPercentChange,
@@ -782,6 +789,23 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
 
       <main className="rcs-main">
         {tab === "ingredients" ? (
+          classicIngredientsPage && onAddCatalogMaterials ? (
+            <div className="rcs-panel rcs-panel--classic-ingredients">
+              <ClassicCreationIngredientsPage
+                ingredients={payload.ingredients}
+                lineByTempRef={lineByTempRef}
+                currency={currency}
+                matchingMaterials={matchingMaterials}
+                onChange={onIngredientChange}
+                onRemove={onIngredientRemove}
+                onDuplicate={onIngredientDuplicate}
+                onAddMaterials={onAddCatalogMaterials}
+                onOpenDetails={setDrawerIndex}
+                onFindMaterial={setResolveIndex}
+                onAiMatchAll={onAiMatchAll}
+              />
+            </div>
+          ) : (
           <div className="rcs-panel">
             <div className="rcs-readiness" data-testid="recipe-readiness-summary">
               <div className="rcs-readiness__metrics">
@@ -878,6 +902,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
               }
             />
           </div>
+          )
         ) : null}
 
         {tab === "prep" ? <div className="rcs-panel">{prepSlot}</div> : null}

@@ -41,7 +41,8 @@ const presentationUrl =
 
 const recipesBody = curlText(recipesUrl);
 assert.match(recipesBody, /SilaRecipeWorkspaceShell/);
-assert.match(recipesBody, /new-recipe-shell/);
+assert.match(recipesBody, /RecipeCreationStudioEntry/);
+assert.match(recipesBody, /new-recipe-studio/);
 assert.doesNotMatch(recipesBody, /import SilaRecipeEditor/);
 
 const shellBody = curlText(shellUrl);

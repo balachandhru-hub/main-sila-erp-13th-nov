@@ -72,6 +72,7 @@ import type { SilaMePermissions } from "../silaMePermissions";
 import SilaRecipeStudio2Workspaces, {
   isCulinaryWorkspaceRoute,
 } from "./culinary/SilaRecipeStudio2Workspaces";
+import RecipeCreationStudioEntry from "./creationStudio/RecipeCreationStudioEntry";
 import { isIntelligenceFocusKind } from "./culinary/culinaryIntelligenceFocus";
 import {
   loadStudioViewMode,
@@ -509,7 +510,7 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
     );
   }
 
-  // --- New Recipe: classic Recipe Studio workspace (not Culinary Intelligence / AI Recipe Builder) ---
+  // --- New Recipe: Creation Studio with classic Material Catalog on Ingredients tab only ---
   if (effectiveRoute.kind === "new") {
     if (!canManage) {
       return withPrototypeSkin(
@@ -528,12 +529,16 @@ const SilaRecipes: React.FC<SilaRecipesProps> = ({
       );
     }
     return withPrototypeSkin(
-      <SilaRecipeWorkspaceShell
-        key={`new-recipe-shell-${locationKey}-${newShellEpoch}`}
-        mode="new"
-        onBackToCatalog={() => goRecipeBack(silaRecipeCatalogPath())}
-        onDraftSaved={goDetail}
-      />
+      <StudioShell
+        className="sila-me srec-page rstudio-page rsp-page rsp-stack rsp-page--intelligence-focus"
+        data-testid="recipe-creation-studio-entry"
+      >
+        <RecipeCreationStudioEntry
+          shellKey={`new-recipe-studio-${locationKey}-${newShellEpoch}`}
+          onOpenWorkspace={selectCulinaryRoute}
+          onExit={goCatalog}
+        />
+      </StudioShell>
     );
   }
 

@@ -68,6 +68,8 @@ import {
   calculateDraftCosting,
   type SilaCulinaryCostingResult,
 } from "../../../../api/silaMe/silaCulinaryLifecycleApi";
+import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
+import { rememberMaterial } from "../recipeBuilderState";
 import SilaRecipeCreationStudio from "../creationStudio/SilaRecipeCreationStudio";
 import RecentRecipeDraftsAside from "./RecentRecipeDraftsAside";
 import "../SilaRecipeStudio.css";
@@ -798,6 +800,61 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
       ...prev,
       ingredients: [...prev.ingredients, createBlankIngredient(prev.ingredients.length + 1)],
     }));
+  };
+
+  const handleAddCatalogMaterials = (materials: SilaIngredientOption[]) => {
+    if (!materials.length) return;
+    const created: Array<{ tempRef: string; material: SilaIngredientOption }> = [];
+    updatePayload((prev) => {
+      const next = [...prev.ingredients];
+      for (const material of materials) {
+        const already = next.some((ing) => {
+          const mapped = materialOps.lineByTempRef.get(ing.temp_ref);
+          const mappedId = mapped?.confirmedMaterialId || mapped?.suggestedMaterialId || ing.material_reference;
+          return mappedId === material.id || ing.description.toLowerCase() === (material.description || "").toLowerCase();
+        });
+        if (already) continue;
+        rememberMaterial(material.id);
+        const blank = createBlankIngredient(next.length + 1);
+        const uom = (material.baseUom || blank.recipe_uom || "KG").toUpperCase();
+        const line: CulinaryIngredientLine = {
+          ...blank,
+          description: material.description || material.materialCode || blank.description,
+          normalized_description: (material.description || material.materialCode || "").toLowerCase(),
+          recipe_uom: uom,
+          normalized_uom: uom.toLowerCase(),
+          material_mapping_status: "MAPPED",
+          material_reference: material.id,
+          provenance: "CHEF_EDITED",
+        };
+        next.push(line);
+        created.push({ tempRef: line.temp_ref, material });
+      }
+      return { ...prev, ingredients: next };
+    });
+    if (!activeDraft?.id || !created.length) return;
+    void (async () => {
+      for (const row of created) {
+        try {
+          const mapping = materialOps.lineByTempRef.get(row.tempRef);
+          await confirmMaterialMapping(activeDraft.id, row.tempRef, {
+            expectedMappingRevision: mapping?.mappingRevision,
+            materialId: row.material.id,
+            materialCode: row.material.materialCode,
+            reason: `Catalog pick ${row.material.description} → ${row.material.materialCode}`,
+            suggestAlias: true,
+          });
+        } catch {
+          // Keep chef-picked material on the line even if mapping sync lags.
+        }
+      }
+      try {
+        await materialOps.refresh();
+        await handleRecalculateStudioCosting();
+      } catch {
+        // Ignore refresh failures after catalog add.
+      }
+    })();
   };
 
   const handleRemoveIngredient = (idx: number) => {
@@ -2194,6 +2251,8 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
               onIngredientRemove={handleRemoveIngredient}
               onIngredientDuplicate={handleDuplicateIngredient}
               onAddIngredient={handleAddIngredient}
+              classicIngredientsPage={autoCreateManualDraft}
+              onAddCatalogMaterials={autoCreateManualDraft ? handleAddCatalogMaterials : undefined}
               onMenuPriceChange={setMenuPrice}
               onPosCodeChange={setPosCode}
               onTargetFoodCostPercentChange={setTargetFoodCostPercent}

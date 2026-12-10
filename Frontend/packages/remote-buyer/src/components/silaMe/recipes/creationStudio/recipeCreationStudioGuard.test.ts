@@ -1,6 +1,6 @@
 /**
- * Guard: AI Recipe Builder drafts use SilaRecipeCreationStudio; Create Recipe (/sila-recipes/new)
- * stays on the classic Recipe Studio workspace shell.
+ * Guard: Create Recipe and AI drafts share SilaRecipeCreationStudio.
+ * Create Recipe Ingredients tab uses classic Material Catalog page.
  * Run: npx --yes tsx src/components/silaMe/recipes/creationStudio/recipeCreationStudioGuard.test.ts
  */
 import assert from "node:assert/strict";
@@ -29,6 +29,8 @@ assert.doesNotMatch(studio, /Flagship Hotel/);
 assert.match(studio, /MaterialResolutionDrawer/);
 assert.doesNotMatch(studio, /Continue to Material Mapping/);
 assert.doesNotMatch(studio, /AI Mode:\s*GEMINI/);
+assert.match(studio, /classicIngredientsPage/);
+assert.match(studio, /ClassicCreationIngredientsPage/);
 
 const grid = read("RecipeCreationIngredientGrid.tsx");
 assert.match(grid, /data-testid="recipe-creation-ingredient-grid"/);
@@ -71,17 +73,18 @@ assert.match(recentCss, /arb-with-drafts > \.rrd-aside/);
 assert.match(recentCss, /margin-top:\s*10\.5rem/);
 
 const recipes = read("../SilaRecipes.tsx");
-assert.match(recipes, /SilaRecipeWorkspaceShell/);
-assert.match(recipes, /new-recipe-shell/);
-assert.match(recipes, /mode="new"/);
-assert.doesNotMatch(recipes, /RecipeCreationStudioEntry/);
-assert.match(recipes, /silaRecipeCulinaryPath\("ai-planner"\)/);
+assert.match(recipes, /RecipeCreationStudioEntry/);
 
 const entry = read("RecipeCreationStudioEntry.tsx");
 assert.match(entry, /autoCreateManualDraft/);
 assert.match(entry, /Recipe Creation Studio/);
 assert.match(entry, /resolveSilaRecipeBackPath/);
 assert.doesNotMatch(entry, /window\.history/);
+
+const classicIngredients = read("ClassicCreationIngredientsPage.tsx");
+assert.match(classicIngredients, /classic-creation-ingredients/);
+assert.match(classicIngredients, /SilaRecipeMaterialLibrary/);
+assert.match(classicIngredients, /Material Catalog/);
 
 const focusBack = read("../culinary/SilaRecipeStudio2Workspaces.tsx");
 assert.match(focusBack, /resolveSilaRecipeBackPath/);
