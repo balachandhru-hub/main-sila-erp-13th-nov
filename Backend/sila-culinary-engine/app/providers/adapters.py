@@ -201,20 +201,61 @@ class GeminiSdkAdapter(AiProviderAdapter):
                 )
             )
 
-        config = genai_types.GenerateContentConfig(
-            system_instruction=request.system_prompt,
-            temperature=request.temperature,
-            max_output_tokens=request.max_output_tokens,
-            response_mime_type="application/json",
-        )
-        if request.output_json_schema:
-            config.response_json_schema = request.output_json_schema
+        use_grounding = bool(getattr(request, "enable_web_grounding", False))
+        config_kwargs: dict = {
+            "system_instruction": request.system_prompt,
+            "temperature": request.temperature,
+            "max_output_tokens": request.max_output_tokens,
+        }
+        # Google Search grounding cannot be combined with forced JSON schema MIME mode.
+        grounding_tools = None
+        if use_grounding:
+            try:
+                grounding_tools = [genai_types.Tool(google_search=genai_types.GoogleSearch())]
+            except Exception:
+                try:
+                    grounding_tools = [{"google_search": {}}]
+                except Exception:
+                    use_grounding = False
+                    grounding_tools = None
+        if use_grounding and grounding_tools is not None:
+            config_kwargs["tools"] = grounding_tools
+            contents.append(
+                "Return ONLY valid JSON matching "
+                "{title, description, items:[{course_name, recipe_id, dish_name, uptake_percent, rationale}]}. "
+                "No markdown fences."
+            )
+        else:
+            use_grounding = False
+            config_kwargs["response_mime_type"] = "application/json"
+            if request.output_json_schema:
+                config_kwargs["response_json_schema"] = request.output_json_schema
 
-        resp = await client.aio.models.generate_content(
-            model=model_name,
-            contents=contents,
-            config=config,
-        )
+        try:
+            config = genai_types.GenerateContentConfig(**config_kwargs)
+            resp = await client.aio.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+        except Exception:
+            # Retry without grounding / tools if the advanced path is unsupported for this model/key.
+            if not use_grounding:
+                raise
+            fallback_kwargs = {
+                "system_instruction": request.system_prompt,
+                "temperature": request.temperature,
+                "max_output_tokens": request.max_output_tokens,
+                "response_mime_type": "application/json",
+            }
+            if request.output_json_schema:
+                fallback_kwargs["response_json_schema"] = request.output_json_schema
+            config = genai_types.GenerateContentConfig(**fallback_kwargs)
+            resp = await client.aio.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
         parsed = _extract_json_object(resp.text or "")
         um = getattr(resp, "usage_metadata", None)
         in_tok = int(getattr(um, "prompt_token_count", 0) or 0)

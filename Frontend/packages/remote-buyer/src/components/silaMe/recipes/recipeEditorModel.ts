@@ -118,10 +118,32 @@ export const linesFrom = (recipe: SilaRecipeDetail | null | undefined, activeRec
           ingredientCode: ingredient.ingredientCode,
         }];
       }
+      if (!ingredient.subRecipeId) return [];
       const sub = activeRecipes.find((x) => x.id.toLowerCase() === ingredient.subRecipeId?.toLowerCase());
-      return sub
-        ? [{ key: nextKey(), subRecipe: sub, quantity: String(ingredient.quantity), uom: sub.servingUom, ingredientCode: ingredient.ingredientCode }]
-        : [];
+      const fallback: SilaRecipeListItem = {
+        id: ingredient.subRecipeId,
+        recipeCode: ingredient.itemCode || "SUB",
+        name: ingredient.itemName || "Sub-recipe",
+        itemMode: "BATCH",
+        servingQty: 1,
+        servingUom: ingredient.uom || "EA",
+        sellingUom: ingredient.uom || "EA",
+        status: "APPROVED",
+        version: 1,
+        activeVersion: 1,
+        ready: true,
+        issueCount: 0,
+        costComplete: false,
+        totalCost: 0,
+      };
+      const resolved = sub || fallback;
+      return [{
+        key: nextKey(),
+        subRecipe: resolved,
+        quantity: String(ingredient.quantity),
+        uom: resolved.servingUom || ingredient.uom || "EA",
+        ingredientCode: ingredient.ingredientCode,
+      }];
     });
 
 /** The unit cost (per base unit) of a material at an outlet: its outlet price, else the default price; null when neither is set. */

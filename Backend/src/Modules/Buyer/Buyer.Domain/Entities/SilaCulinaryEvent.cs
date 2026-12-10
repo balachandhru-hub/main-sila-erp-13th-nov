@@ -162,6 +162,10 @@ namespace Buyer.Domain.Entities
         [Precision(18, 4)]
         public decimal? ApprovedBudget { get; set; }
 
+        /// <summary>Venue hire / rent cost for the event (direct expense; feeds Event P&amp;L).</summary>
+        [Precision(18, 4)]
+        public decimal? VenueRent { get; set; }
+
         [MaxLength(40)]
         public string ServiceStyle { get; set; } = "BUFFET";
 

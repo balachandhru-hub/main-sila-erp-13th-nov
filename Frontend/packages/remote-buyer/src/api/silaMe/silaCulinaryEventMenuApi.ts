@@ -185,6 +185,7 @@ export interface SilaCulinaryEvent {
   targetBeverageCostPercent: number;
   combinedMenuBudget?: number | null;
   approvedBudget?: number | null;
+  venueRent?: number | null;
   totalEstimatedMenuCost?: number | null;
   menuCostPercent?: number | null;
   remainingMenuBudget?: number | null;
@@ -255,6 +256,7 @@ export interface SilaCulinaryUpsertEventRequest {
   targetBeverageCostPercent: number;
   combinedMenuBudget?: number | null;
   approvedBudget?: number | null;
+  venueRent?: number | null;
   serviceStyle: string;
   wizardStepCompleted: number;
   dietaryRequirements?: SilaCulinaryDietaryAllocation[] | null;
@@ -336,6 +338,13 @@ export interface SilaCulinaryAiMenuGenerateRequest {
   strategy: string;
   allowMissingRecipeSuggestions: boolean;
   applyToMenu: boolean;
+  /**
+   * Option 2: Gemini outside-world suggestions only — never recommend Recipe Master / internal recipes.
+   * Option 1 keeps this false so the local AI engine picks from available published recipes.
+   */
+  externalOnly?: boolean;
+  /** LOCAL | GEMINI | CLAUDE — Option 1 prefers LOCAL; Option 2 prefers GEMINI. */
+  preferredProvider?: string | null;
 }
 
 export interface SilaCulinaryAiMenuGenerateResult {

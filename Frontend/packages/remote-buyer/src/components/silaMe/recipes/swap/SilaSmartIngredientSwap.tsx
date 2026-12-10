@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Sparkles, X } from "lucide-react";
 import { Loader, toastService } from "@vosox/shared-ui";
+import { getRecipes, type SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
 import { searchIngredients, type SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import {
   applyIngredientSwap,
@@ -13,7 +14,8 @@ import {
   type SilaSwapRecommendation,
   type SilaSwapScope,
 } from "../../../../api/silaMe/silaIngredientSwapApi";
-import { formatCost } from "../recipeFormat";
+import { formatCost, formatQty } from "../recipeFormat";
+import { applySubRecipeSwap } from "./applySubRecipeSwap";
 import "./SilaSmartIngredientSwap.css";
 
 const MODES: Array<{ id: SilaSwapMode; label: string }> = [
@@ -37,7 +39,7 @@ export interface SilaSmartIngredientSwapProps {
 }
 
 type Step = "ingredient" | "replacement" | "review";
-type PickMode = "ai" | "search";
+type PickMode = "ai" | "search" | "subrecipe";
 
 /** Premium three-step Quick Swap drawer: select ingredient → replacement → review impact & confirm. */
 const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
@@ -66,6 +68,8 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
   const [preview, setPreview] = useState<SilaSwapPreview | null>(null);
   const [search, setSearch] = useState("");
   const [searchHits, setSearchHits] = useState<SilaIngredientOption[]>([]);
+  const [subHits, setSubHits] = useState<SilaRecipeListItem[]>([]);
+  const [selectedSub, setSelectedSub] = useState<SilaRecipeListItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +136,27 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
     return () => window.clearTimeout(handle);
   }, [search, pickMode, locationId]);
 
+  useEffect(() => {
+    if (pickMode !== "subrecipe") {
+      setSubHits([]);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      getRecipes({ active: true, limit: 40, search: search.trim() || undefined })
+        .then((page) =>
+          setSubHits(
+            (page.items || []).filter((recipe) => {
+              if (recipe.id === recipeId) return false;
+              const mode = (recipe.itemMode || "").toUpperCase();
+              return mode === "BATCH" || mode === "RECIPE";
+            }),
+          ),
+        )
+        .catch(() => setSubHits([]));
+    }, 200);
+    return () => window.clearTimeout(handle);
+  }, [search, pickMode, recipeId]);
+
   const refreshPreview = useCallback(async (replacement: SilaSwapRecommendation, quantity: string, unit: string) => {
     if (!current?.materialId) return;
     setBusy(true);
@@ -164,6 +189,7 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
   }, [current, recipeId, locationId, scope, submitForApproval, reason, mode, pickMode, effectiveFrom, effectiveTo]);
 
   const chooseReplacement = async (replacement: SilaSwapRecommendation) => {
+    setSelectedSub(null);
     setSelected(replacement);
     setQty(String(replacement.suggestedQuantity));
     setUom(replacement.suggestedUom);
@@ -172,6 +198,7 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
   };
 
   const chooseSearchHit = async (hit: SilaIngredientOption) => {
+    setSelectedSub(null);
     const asRec: SilaSwapRecommendation = {
       materialId: hit.id,
       materialCode: hit.materialCode,
@@ -193,8 +220,40 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
     await chooseReplacement(asRec);
   };
 
+  const chooseSubRecipeHit = (recipe: SilaRecipeListItem) => {
+    setSelected(null);
+    setPreview(null);
+    setSelectedSub(recipe);
+    setQty(String(current?.quantity ?? 1));
+    setUom(recipe.servingUom || current?.uom || "EA");
+    setStep("review");
+  };
+
   const confirm = async () => {
-    if (!canManage || !current?.materialId || !selected) return;
+    if (!canManage || !current?.materialId) return;
+    if (selectedSub) {
+      setBusy(true);
+      try {
+        const result = await applySubRecipeSwap({
+          recipeId,
+          originalMaterialId: current.materialId,
+          replacement: selectedSub,
+          quantity: Number(qty) || 1,
+          uom: uom || selectedSub.servingUom || "EA",
+        });
+        toastService.getSuccessToast(
+          `Replaced with sub-recipe ${selectedSub.recipeCode} on version ${result.version} (${result.status}).`,
+        );
+        onApplied?.();
+        onClose();
+      } catch (err: unknown) {
+        toastService.getErrorToast(err instanceof Error ? err.message : "Could not apply sub-recipe swap.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!selected) return;
     if (preview?.blockingIssues?.length) {
       toastService.getErrorToast(preview.blockingIssues.join(" "));
       return;
@@ -303,8 +362,16 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
                 <section className="sis-section">
                   <h3>B. Replacement ingredient</h3>
                   <div className="sis-tabs" role="tablist" aria-label="Replacement mode">
-                    <button type="button" className={pickMode === "ai" ? "is-on" : ""} onClick={() => setPickMode("ai")}><Sparkles size={14} aria-hidden /> AI recommendations</button>
-                    <button type="button" className={pickMode === "search" ? "is-on" : ""} onClick={() => setPickMode("search")}>Material Master</button>
+                    <button type="button" className={pickMode === "ai" ? "is-on" : ""} onClick={() => { setPickMode("ai"); setSelectedSub(null); }}><Sparkles size={14} aria-hidden /> AI recommendations</button>
+                    <button type="button" className={pickMode === "search" ? "is-on" : ""} onClick={() => { setPickMode("search"); setSelectedSub(null); }}>Material Master</button>
+                    <button
+                      type="button"
+                      className={pickMode === "subrecipe" ? "is-on" : ""}
+                      data-testid="swap-pick-subrecipe"
+                      onClick={() => { setPickMode("subrecipe"); setSelected(null); setPreview(null); }}
+                    >
+                      Batch / Sub-recipe
+                    </button>
                   </div>
                   {pickMode === "ai" ? (
                     <>
@@ -335,6 +402,30 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
                         {!busy && recs.length === 0 && <p className="sis-meta">No eligible alternatives for this mode. Try Material Master search — standard swap works without AI.</p>}
                       </div>
                     </>
+                  ) : pickMode === "subrecipe" ? (
+                    <div className="sis-search" data-testid="swap-subrecipe-search">
+                      <input
+                        className="sila-input"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search approved batch / sub-recipe code or name"
+                        aria-label="Search batch or sub-recipe"
+                      />
+                      <div className="sis-search__results">
+                        {subHits.map((hit) => (
+                          <button key={hit.id} type="button" onClick={() => chooseSubRecipeHit(hit)}>
+                            <strong>{hit.name}</strong>
+                            <span className="sis-meta">
+                              {hit.recipeCode} · {hit.itemMode}
+                              {` · yield ${formatQty(hit.servingQty)} ${hit.servingUom}`}
+                            </span>
+                          </button>
+                        ))}
+                        {!subHits.length ? (
+                          <p className="sis-meta">No approved batch / recipe components matched.</p>
+                        ) : null}
+                      </div>
+                    </div>
                   ) : (
                     <div className="sis-search">
                       <input
@@ -360,6 +451,52 @@ const SilaSmartIngredientSwap: React.FC<SilaSmartIngredientSwapProps> = ({
                     </div>
                   )}
                 </section>
+              )}
+
+              {step === "review" && selectedSub && (
+                <>
+                  <section className="sis-section">
+                    <h3>B. Replacement batch / sub-recipe</h3>
+                    <div className="sis-line">
+                      <strong>{selectedSub.name}</strong>
+                      <span className="sis-meta">{selectedSub.recipeCode} · {selectedSub.itemMode}</span>
+                      <button
+                        type="button"
+                        className="sila-btn sila-btn--ghost sila-btn--sm"
+                        onClick={() => { setStep("replacement"); setSelectedSub(null); }}
+                      >
+                        Choose another
+                      </button>
+                    </div>
+                  </section>
+                  <section className="sis-section">
+                    <h3>C. Quantity &amp; UOM</h3>
+                    <div className="sis-qty">
+                      <div className="sis-field">
+                        <label htmlFor="sis-sub-qty">Qty</label>
+                        <input id="sis-sub-qty" className="sila-input" value={qty} onChange={(e) => setQty(e.target.value)} />
+                      </div>
+                      <div className="sis-field">
+                        <label htmlFor="sis-sub-uom">UOM</label>
+                        <input id="sis-sub-uom" className="sila-input" value={uom} onChange={(e) => setUom(e.target.value.toUpperCase())} />
+                      </div>
+                    </div>
+                    <p className="sis-meta">
+                      Applies as a Recipe Master `subRecipeId` line (revision when the current version is approved).
+                    </p>
+                  </section>
+                  <section className="sis-section">
+                    <button
+                      type="button"
+                      className="sila-btn sila-btn--primary"
+                      disabled={!canManage || busy}
+                      data-testid="swap-confirm-subrecipe"
+                      onClick={() => { void confirm(); }}
+                    >
+                      {busy ? "Applying…" : "Replace with sub-recipe"}
+                    </button>
+                  </section>
+                </>
               )}
 
               {step === "review" && selected && (

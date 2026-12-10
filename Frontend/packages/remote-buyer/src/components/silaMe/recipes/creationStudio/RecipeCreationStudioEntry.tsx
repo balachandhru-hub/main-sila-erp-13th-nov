@@ -55,7 +55,7 @@ const RecipeCreationStudioEntry: React.FC<RecipeCreationStudioEntryProps> = ({
             </button>
             <div className="cs2-focus-chrome__title">
               <strong>Recipe Creation Studio</strong>
-              <span>Manual draft · same workspace as AI Recipe Builder</span>
+              <span>Manual draft · classic Material Catalog on Ingredients</span>
             </div>
           </div>
         </header>

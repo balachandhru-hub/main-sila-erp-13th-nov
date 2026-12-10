@@ -76,6 +76,8 @@ for (const token of [
   "getEventDashboard",
   "Event Calendar",
   "Event Overview",
+  "Venue Rent",
+  "venueRent",
   "upsertCulinaryEventSession",
   "verifyCulinaryEventDietary",
   "generateCulinaryAiMenu",

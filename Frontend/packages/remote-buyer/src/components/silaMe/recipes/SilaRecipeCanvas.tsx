@@ -20,7 +20,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { SilaIngredientOption } from "../../../api/silaMe/silaRecipeToolsApi";
-import type { SilaRecipeMode } from "../../../api/silaMe/silaRecipeApi";
+import type { SilaRecipeListItem, SilaRecipeMode } from "../../../api/silaMe/silaRecipeApi";
 import type { IngredientLine, IngredientMaterial, LineCost } from "./recipeEditorModel";
 import { formatCost, formatQty, materialUoms, priceStatusBadgeClass, priceStatusLabel, unitPriceText } from "./recipeFormat";
 import { lineLabel } from "./recipeBuilderState";
@@ -28,6 +28,11 @@ import { resolveStudioKind, StudioCover } from "./recipeStudioVisuals";
 
 interface DropConflict {
   material: SilaIngredientOption;
+  targetKey: string;
+}
+
+interface SubDropConflict {
+  recipe: SilaRecipeListItem;
   targetKey: string;
 }
 
@@ -45,6 +50,8 @@ interface SilaRecipeCanvasProps {
   onReplace: (key: string) => void;
   onAddMaterial: (material: SilaIngredientOption) => void;
   onReplaceMaterial: (key: string, material: SilaIngredientOption) => void;
+  onAddSubRecipe?: (recipe: SilaRecipeListItem) => void;
+  onReplaceSubRecipe?: (key: string, recipe: SilaRecipeListItem) => void;
   onUpdatePrice?: (material: IngredientMaterial) => void;
   /** Optional accessible Up/Down reorder (mobile/PWA; drag still works on desktop). */
   onMove?: (key: string, direction: -1 | 1) => void;
@@ -193,12 +200,15 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
   onReplace,
   onAddMaterial,
   onReplaceMaterial,
+  onAddSubRecipe,
+  onReplaceSubRecipe,
   onUpdatePrice,
   onMove,
 }) => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [conflict, setConflict] = useState<DropConflict | null>(null);
+  const [subConflict, setSubConflict] = useState<SubDropConflict | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -227,10 +237,31 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
     }
   };
 
+  const parseSubRecipe = (event: React.DragEvent): SilaRecipeListItem | null => {
+    try {
+      const raw = event.dataTransfer.getData("application/x-sila-sub-recipe");
+      return raw ? (JSON.parse(raw) as SilaRecipeListItem) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const acceptsLibraryDrag = (types: readonly string[]) =>
+    types.includes("application/x-sila-material") || types.includes("application/x-sila-sub-recipe");
+
   const handleLibraryDrop = (event: React.DragEvent, targetKey?: string) => {
     event.preventDefault();
     setDropActive(false);
     if (locked) return;
+    const sub = parseSubRecipe(event);
+    if (sub) {
+      if (targetKey && onReplaceSubRecipe) {
+        setSubConflict({ recipe: sub, targetKey });
+        return;
+      }
+      onAddSubRecipe?.(sub);
+      return;
+    }
     const material = parseMaterial(event);
     if (!material) return;
     if (targetKey) {
@@ -252,7 +283,7 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
       <div
         className={`srec-canvas-drop${dropActive ? " is-active" : ""}`}
         onDragOver={(event) => {
-          if (event.dataTransfer.types.includes("application/x-sila-material")) {
+          if (acceptsLibraryDrag(event.dataTransfer.types)) {
             event.preventDefault();
             setDropActive(true);
           }
@@ -260,7 +291,7 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
         onDragLeave={() => setDropActive(false)}
         onDrop={(event) => handleLibraryDrop(event)}
       >
-        Drag ingredients here or browse the ingredient catalog
+        Drag materials or batch / sub-recipes here, or browse the catalog
       </div>
 
       {conflict && (
@@ -281,8 +312,40 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
         </div>
       )}
 
+      {subConflict && onReplaceSubRecipe && (
+        <div className="sila-alert sila-alert--warning srec-drop-confirm" role="dialog" aria-label="Sub-recipe drop action">
+          <p>
+            Dropped sub-recipe <strong>{subConflict.recipe.recipeCode}</strong> on{" "}
+            <strong>{lineLabel(lines.find((line) => line.key === subConflict.targetKey) ?? { key: "", quantity: "", uom: "" })}</strong>.
+          </p>
+          <div className="srec-actions">
+            <button
+              type="button"
+              className="sila-btn sila-btn--primary sila-btn--sm"
+              onClick={() => {
+                onReplaceSubRecipe(subConflict.targetKey, subConflict.recipe);
+                setSubConflict(null);
+              }}
+            >
+              Replace with sub-recipe
+            </button>
+            <button
+              type="button"
+              className="sila-btn sila-btn--secondary sila-btn--sm"
+              onClick={() => {
+                onAddSubRecipe?.(subConflict.recipe);
+                setSubConflict(null);
+              }}
+            >
+              Add as another
+            </button>
+            <button type="button" className="sila-btn sila-btn--ghost sila-btn--sm" onClick={() => setSubConflict(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
       {lines.length === 0 ? (
-        <div className="srec-canvas-empty">No ingredients yet. Search the library and add, or drop a material here.</div>
+        <div className="srec-canvas-empty">No ingredients yet. Search the library and add a material or batch / sub-recipe.</div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -291,7 +354,7 @@ const SilaRecipeCanvas: React.FC<SilaRecipeCanvasProps> = ({
                 <div
                   key={line.key}
                   onDragOver={(event) => {
-                    if (event.dataTransfer.types.includes("application/x-sila-material")) event.preventDefault();
+                    if (acceptsLibraryDrag(event.dataTransfer.types)) event.preventDefault();
                   }}
                   onDrop={(event) => handleLibraryDrop(event, line.key)}
                 >

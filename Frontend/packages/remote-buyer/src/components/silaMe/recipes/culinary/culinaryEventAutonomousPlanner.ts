@@ -68,8 +68,10 @@ export type AutonomousPlanRequest = {
     propertyId: string;
     description: string;
     brief: string;
+    mealPeriod?: string;
   };
   strategy?: string;
+  mealPeriod?: string;
   baseForm: SilaCulinaryUpsertEventRequest;
   createPlanAlternatives?: boolean;
   requiredCourses?: string[];
@@ -131,19 +133,26 @@ export async function runAutonomousEventPlan(
   if (!d.name.trim()) throw new Error("Event name is required.");
   if (!d.startDate) throw new Error("Choose an event date to prepare the plan.");
 
-  const guests = Math.max(0, d.expectedGuests || 0);
+  const guests = Math.max(1, d.expectedGuests || 100);
   const isInternal =
     d.commercialModel === "INTERNAL"
     || d.commercialModel === "COMPLIMENTARY"
     || d.commercialModel === "RECURRING_STAFF";
+  const mealPeriod = request.mealPeriod || d.mealPeriod || "";
+  const descriptionParts = [
+    d.description || d.brief,
+    mealPeriod ? `Meal period: ${mealPeriod}` : "",
+    d.venueName ? `Venue: ${d.venueName}` : "",
+    d.propertyId ? `Property: ${d.propertyId}` : "",
+  ].filter(Boolean);
 
   push(mark(stages, "context", "running", "Creating event draft"));
   const payload: SilaCulinaryUpsertEventRequest = {
     ...request.baseForm,
     name: d.name.trim(),
-    description: d.description || d.brief,
+    description: descriptionParts.join(" · "),
     eventType: d.eventType,
-    eventCategory: d.cuisine || request.baseForm.eventCategory,
+    eventCategory: mealPeriod || d.cuisine || request.baseForm.eventCategory,
     venueName: d.venueName || null,
     propertyId: d.propertyId || request.baseForm.propertyId || null,
     kitchenLocationId: d.kitchenLocationId || request.baseForm.kitchenLocationId || null,
@@ -159,6 +168,7 @@ export async function runAutonomousEventPlan(
     vipCount: 0,
     staffMealsCount: isInternal && guests > 0 ? Math.max(1, Math.round(guests * 0.02)) : request.baseForm.staffMealsCount,
     netPricePerGuest: isInternal ? 0 : request.baseForm.netPricePerGuest || 0,
+    currency: "AED",
     serviceStyle: d.serviceStyle || "BUFFET",
     additionalAllowancePercent: d.productionBuffer,
     maxCapacity: d.maxGuests && d.maxGuests > 0 ? d.maxGuests : null,
@@ -358,6 +368,9 @@ export async function recalculateEventDependencies(args: {
     netPricePerGuest: netPricePerGuest ?? event.netPricePerGuest ?? 0,
     targetFoodCostPercent: event.targetFoodCostPercent,
     targetBeverageCostPercent: event.targetBeverageCostPercent,
+    combinedMenuBudget: event.combinedMenuBudget,
+    approvedBudget: event.approvedBudget,
+    venueRent: event.venueRent,
     serviceStyle: event.serviceStyle,
     additionalAllowancePercent: productionBuffer,
     billablePolicy: event.billablePolicy,

@@ -53,6 +53,8 @@ class AiExecutionRequest(BaseModel):
     image_mime_type: str | None = None
     output_json_schema: dict | None = None
     repair_hint: str | None = None
+    # When true, Gemini may use Google Search grounding for outside-world culinary research.
+    enable_web_grounding: bool = False
 
 
 class AiProviderResponse(BaseModel):

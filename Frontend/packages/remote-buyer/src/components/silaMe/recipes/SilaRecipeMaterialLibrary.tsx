@@ -1,16 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Loader } from "@vosox/shared-ui";
+import type { SilaRecipeListItem } from "../../../api/silaMe/silaRecipeApi";
 import {
   getIngredientFacets,
   searchIngredients,
   type SilaIngredientFacets,
   type SilaIngredientOption,
 } from "../../../api/silaMe/silaRecipeToolsApi";
-import { conversionSummary, priceStatusBadgeClass, priceStatusLabel, unitPriceText } from "./recipeFormat";
+import { conversionSummary, formatQty, priceStatusBadgeClass, priceStatusLabel, unitPriceText } from "./recipeFormat";
 import { loadRecentMaterials, rememberMaterial } from "./recipeBuilderState";
 import { resolveStudioKind, StudioCover } from "./recipeStudioVisuals";
 
-type CatalogTab = "recommended" | "all" | "recent";
+type CatalogTab = "recommended" | "all" | "recent" | "subrecipes";
 
 interface SilaRecipeMaterialLibraryProps {
   addedIds: string[];
@@ -19,6 +20,16 @@ interface SilaRecipeMaterialLibraryProps {
   /** When set, Add replaces the target line instead of appending. */
   replaceTargetKey?: string | null;
   onReplacePick?: (material: SilaIngredientOption) => void;
+  /** Include approved batch / sub-recipes as ingredient lines (Create Recipe + AI Builder). */
+  allowSubRecipes?: boolean;
+  /** Preloaded active recipes from the parent (avoids duplicate catalog fetches). */
+  subRecipeOptions?: SilaRecipeListItem[];
+  /** Recipes already on the canvas (material or sub-recipe ids). */
+  addedSubRecipeIds?: string[];
+  /** Exclude the recipe currently being edited. */
+  excludeRecipeId?: string | null;
+  onAddSubRecipe?: (recipe: SilaRecipeListItem) => void;
+  onReplaceSubRecipePick?: (recipe: SilaRecipeListItem) => void;
   /** Rule-based / recent recommendations from the editor. */
   recommended?: SilaIngredientOption[];
   recommendReason?: string;
@@ -31,13 +42,29 @@ interface SilaRecipeMaterialLibraryProps {
 const EMPTY_FACETS: SilaIngredientFacets = { materialGroups: [], categories: [], suppliers: [], materialTypes: [], supplierOptions: [] };
 const RESULT_LIMIT = 30;
 
-/** Right-panel Recommended Material Catalog: grocery-style cards with Recommended / All / Recent. */
+const isBatchOrSubCandidate = (recipe: SilaRecipeListItem): boolean => {
+  const mode = (recipe.itemMode || "").toUpperCase();
+  const format = String(recipe.recipeFormat || "").toUpperCase();
+  if (mode === "DIRECT") return false;
+  if (mode === "BATCH") return true;
+  if (format === "BATCH_RECIPE" || format === "SUB_RECIPE" || format === "COMBO") return true;
+  // Standard RECIPE rows can also be reused as batch components.
+  return mode === "RECIPE" || mode === "BATCH";
+};
+
+/** Right-panel Recommended Material Catalog: grocery-style cards with Recommended / All / Recent / Sub-recipes. */
 const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
   addedIds,
   onAdd,
   onAddMany,
   replaceTargetKey,
   onReplacePick,
+  allowSubRecipes = true,
+  subRecipeOptions = [],
+  addedSubRecipeIds = [],
+  excludeRecipeId = null,
+  onAddSubRecipe,
+  onReplaceSubRecipePick,
   recommended = [],
   recommendReason = "Browse Material Master to begin.",
   outletLocationId = null,
@@ -56,10 +83,47 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [recentIds] = useState(() => loadRecentMaterials());
   const [recentItems, setRecentItems] = useState<SilaIngredientOption[]>([]);
+  const [fetchedSubs, setFetchedSubs] = useState<SilaRecipeListItem[]>([]);
+  const [subLoading, setSubLoading] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const [subModeFilter, setSubModeFilter] = useState<"all" | "BATCH" | "RECIPE">("all");
 
   useEffect(() => {
     getIngredientFacets().then(setFacets).catch(() => setFacets(EMPTY_FACETS));
   }, []);
+
+  // Prefer parent-provided options; otherwise fetch once when the tab opens.
+  useEffect(() => {
+    if (!allowSubRecipes || tab !== "subrecipes") return undefined;
+    if (subRecipeOptions.length > 0) {
+      setSubLoading(false);
+      setSubError(null);
+      return undefined;
+    }
+    let alive = true;
+    setSubLoading(true);
+    setSubError(null);
+    void fetch("/api/v1/buyer/sila/recipes?index=0&limit=200&active=true", { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Could not load batch / sub-recipes (${response.status}).`);
+        return (await response.json()) as { items?: SilaRecipeListItem[] };
+      })
+      .then((page) => {
+        if (!alive) return;
+        setFetchedSubs((page.items || []).filter(isBatchOrSubCandidate));
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setFetchedSubs([]);
+        setSubError(err instanceof Error ? err.message : "Could not load batch / sub-recipes.");
+      })
+      .finally(() => {
+        if (alive) setSubLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [allowSubRecipes, tab, subRecipeOptions.length]);
 
   // Resolve recent material IDs via server search (do not invent catalog rows).
   useEffect(() => {
@@ -143,9 +207,26 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
   }, [tab, active, term, materialGroup, category, materialType, outletLocationId]);
 
   const added = useMemo(() => new Set(addedIds.map((id) => id.toLowerCase())), [addedIds]);
+  const addedSubs = useMemo(
+    () => new Set(addedSubRecipeIds.map((id) => id.toLowerCase())),
+    [addedSubRecipeIds],
+  );
 
   const displayItems = tab === "recommended" ? recommended : tab === "recent" ? recentItems : results;
   const selectedItems = displayItems.filter((item) => selected[item.id]);
+
+  const visibleSubRecipes = useMemo(() => {
+    const exclude = (excludeRecipeId || "").toLowerCase();
+    const term = search.trim().toLowerCase();
+    const source = (subRecipeOptions.length > 0 ? subRecipeOptions : fetchedSubs).filter(isBatchOrSubCandidate);
+    return source.filter((recipe) => {
+      if (exclude && recipe.id.toLowerCase() === exclude) return false;
+      if (subModeFilter !== "all" && recipe.itemMode !== subModeFilter) return false;
+      if (!term) return true;
+      const hay = `${recipe.recipeCode} ${recipe.name} ${recipe.category || ""} ${recipe.familyName || ""}`.toLowerCase();
+      return hay.includes(term);
+    });
+  }, [subRecipeOptions, fetchedSubs, excludeRecipeId, subModeFilter, search]);
 
   const pick = (material: SilaIngredientOption) => {
     if (locked) return;
@@ -157,6 +238,15 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
     onAdd(material);
   };
 
+  const pickSubRecipe = (recipe: SilaRecipeListItem) => {
+    if (locked) return;
+    if (replaceTargetKey && onReplaceSubRecipePick) {
+      onReplaceSubRecipePick(recipe);
+      return;
+    }
+    onAddSubRecipe?.(recipe);
+  };
+
   const toggle = (id: string) => setSelected((current) => ({ ...current, [id]: !current[id] }));
 
   const startDrag = (event: React.DragEvent, material: SilaIngredientOption) => {
@@ -165,6 +255,15 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
       return;
     }
     event.dataTransfer.setData("application/x-sila-material", JSON.stringify(material));
+    event.dataTransfer.effectAllowed = "copy";
+  };
+
+  const startSubDrag = (event: React.DragEvent, recipe: SilaRecipeListItem) => {
+    if (locked) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.setData("application/x-sila-sub-recipe", JSON.stringify(recipe));
     event.dataTransfer.effectAllowed = "copy";
   };
 
@@ -237,27 +336,87 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
     );
   };
 
+  const renderSubCard = (recipe: SilaRecipeListItem) => {
+    const isAdded = addedSubs.has(recipe.id.toLowerCase());
+    const modeLabel = recipe.itemMode === "BATCH" ? "Batch" : recipe.recipeFormat === "SUB_RECIPE" ? "Sub-recipe" : "Recipe";
+    return (
+      <article
+        key={recipe.id}
+        className={`srec-lib-card${isAdded ? " is-added" : ""}`}
+        data-testid="recipe-catalog-sub-card"
+      >
+        <span
+          className="srec-lib-drag"
+          title="Drag batch / sub-recipe to canvas"
+          draggable={!locked}
+          onDragStart={(event) => startSubDrag(event, recipe)}
+          aria-label={`Drag ${recipe.recipeCode} to recipe`}
+        >
+          ⠿
+        </span>
+        <StudioCover compact kind="other" title={recipe.name || recipe.recipeCode} />
+        <div className="srec-lib-body">
+          <div className="srec-lib-title">
+            <strong>{recipe.name}</strong>
+            <span className="rstudio-chip">{modeLabel}</span>
+          </div>
+          <div className="srec-lib-desc">{recipe.recipeCode}</div>
+          <div className="srec-lib-chips">
+            <span className="rstudio-chip">{recipe.familyName || "Family —"}</span>
+            <span className="rstudio-chip">{recipe.category || "Category —"}</span>
+          </div>
+          <div className="srec-lib-meta">
+            <span>
+              Yield {formatQty(recipe.servingQty)} {recipe.servingUom}
+            </span>
+            <span>{recipe.status}</span>
+          </div>
+          <div className="srec-sub">Approved active version · usable as batch / sub-recipe component</div>
+        </div>
+        <button
+          type="button"
+          className="sila-btn sila-btn--primary sila-btn--sm"
+          disabled={locked || (!replaceTargetKey && (isAdded || !onAddSubRecipe)) || (Boolean(replaceTargetKey) && !onReplaceSubRecipePick)}
+          data-testid="recipe-catalog-add-sub"
+          onClick={() => pickSubRecipe(recipe)}
+        >
+          {locked
+            ? "Read-only"
+            : replaceTargetKey
+              ? "Use sub-recipe"
+              : isAdded
+                ? "Added"
+                : "Include sub-recipe"}
+        </button>
+      </article>
+    );
+  };
+
+  const tabs: Array<[CatalogTab, string]> = [
+    ["recommended", "Recommended"],
+    ["all", "All Materials"],
+    ["recent", "Recently Used"],
+  ];
+  if (allowSubRecipes) tabs.push(["subrecipes", "Batch / Sub-recipes"]);
+
   return (
     <section className="srec-builder-panel srec-lib rstudio-catalog" aria-label="Recommended Material Catalog">
       <header className="srec-builder-panel__head">
         <div>
           <h2 className="srec-builder-panel__title">Recommended Material Catalog</h2>
-          <p className="sila-help">Drag into My Recipe or multi-select and Add.</p>
+          <p className="sila-help">Drag into My Recipe or multi-select and Add. Use Batch / Sub-recipes to include approved components.</p>
         </div>
       </header>
 
       <div className="rstudio-catalog-tabs" role="tablist" aria-label="Catalog views">
-        {([
-          ["recommended", "Recommended"],
-          ["all", "All Materials"],
-          ["recent", "Recently Used"],
-        ] as const).map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
             className={`rstudio-chip${tab === id ? " is-active" : ""}`}
+            data-testid={`recipe-catalog-tab-${id}`}
             onClick={() => setTab(id)}
           >
             {label}
@@ -267,7 +426,7 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
 
       {tab === "recommended" && <p className="sila-help rstudio-catalog-reason">{recommendReason}</p>}
 
-      {(tab === "all" || tab === "recommended") && (
+      {(tab === "all" || tab === "recommended" || tab === "subrecipes") && (
         <div className="srec-lib-filters">
           <div className="sila-field srec-grow">
             <label className="sila-label" htmlFor="srec-lib-search">Search</label>
@@ -275,63 +434,81 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
               id="srec-lib-search"
               className="sila-input"
               type="search"
-              placeholder="Code or name"
+              placeholder={tab === "subrecipes" ? "Recipe code or name" : "Code or name"}
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                if (tab !== "all") setTab("all");
+                if (tab === "recommended") setTab("all");
               }}
             />
           </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="srec-lib-group">Family</label>
-            <select
-              id="srec-lib-group"
-              className="sila-select"
-              value={materialGroup}
-              onChange={(event) => {
-                setMaterialGroup(event.target.value);
-                setTab("all");
-              }}
-            >
-              <option value="">All</option>
-              {facets.materialGroups.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="srec-lib-category">Category</label>
-            <select
-              id="srec-lib-category"
-              className="sila-select"
-              value={category}
-              onChange={(event) => {
-                setCategory(event.target.value);
-                setTab("all");
-              }}
-            >
-              <option value="">All</option>
-              {facets.categories.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </div>
-          <div className="sila-field">
-            <label className="sila-label" htmlFor="srec-lib-type">Type</label>
-            <select
-              id="srec-lib-type"
-              className="sila-select"
-              value={materialType}
-              onChange={(event) => {
-                setMaterialType(event.target.value);
-                setTab("all");
-              }}
-            >
-              <option value="">All</option>
-              {facets.materialTypes.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </div>
+          {tab === "subrecipes" ? (
+            <div className="sila-field">
+              <label className="sila-label" htmlFor="srec-lib-sub-mode">Type</label>
+              <select
+                id="srec-lib-sub-mode"
+                className="sila-select"
+                value={subModeFilter}
+                onChange={(event) => setSubModeFilter(event.target.value as "all" | "BATCH" | "RECIPE")}
+              >
+                <option value="all">All batch / recipe</option>
+                <option value="BATCH">Batch only</option>
+                <option value="RECIPE">Recipe components</option>
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className="sila-field">
+                <label className="sila-label" htmlFor="srec-lib-group">Family</label>
+                <select
+                  id="srec-lib-group"
+                  className="sila-select"
+                  value={materialGroup}
+                  onChange={(event) => {
+                    setMaterialGroup(event.target.value);
+                    setTab("all");
+                  }}
+                >
+                  <option value="">All</option>
+                  {facets.materialGroups.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+              <div className="sila-field">
+                <label className="sila-label" htmlFor="srec-lib-category">Category</label>
+                <select
+                  id="srec-lib-category"
+                  className="sila-select"
+                  value={category}
+                  onChange={(event) => {
+                    setCategory(event.target.value);
+                    setTab("all");
+                  }}
+                >
+                  <option value="">All</option>
+                  {facets.categories.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+              <div className="sila-field">
+                <label className="sila-label" htmlFor="srec-lib-type">Type</label>
+                <select
+                  id="srec-lib-type"
+                  className="sila-select"
+                  value={materialType}
+                  onChange={(event) => {
+                    setMaterialType(event.target.value);
+                    setTab("all");
+                  }}
+                >
+                  <option value="">All</option>
+                  {facets.materialTypes.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {selectedItems.length > 0 && (
+      {tab !== "subrecipes" && selectedItems.length > 0 && (
         <div className="srec-lib-bulk">
           <span className="sila-help">{selectedItems.length} selected</span>
           <button
@@ -350,7 +527,20 @@ const SilaRecipeMaterialLibrary: React.FC<SilaRecipeMaterialLibraryProps> = ({
         </div>
       )}
 
-      {tab === "all" && searching ? (
+      {tab === "subrecipes" ? (
+        subLoading && subRecipeOptions.length === 0 ? (
+          <Loader size={20} message="Loading batch / sub-recipes..." />
+        ) : subError && visibleSubRecipes.length === 0 ? (
+          <div className="sila-alert sila-alert--danger" role="alert">{subError}</div>
+        ) : visibleSubRecipes.length === 0 ? (
+          <span className="sila-help">No approved batch or sub-recipes matched. Approve a batch recipe first, then include it here.</span>
+        ) : (
+          <div className="srec-lib-list rstudio-catalog-grid" data-testid="recipe-catalog-sub-list">
+            <h3 className="srec-builder-panel__subtitle">Batch / sub-recipes ({visibleSubRecipes.length})</h3>
+            {visibleSubRecipes.map(renderSubCard)}
+          </div>
+        )
+      ) : tab === "all" && searching ? (
         <Loader size={20} message="Searching..." />
       ) : tab === "all" && searchError ? (
         <div className="sila-alert sila-alert--danger" role="alert">{searchError}</div>

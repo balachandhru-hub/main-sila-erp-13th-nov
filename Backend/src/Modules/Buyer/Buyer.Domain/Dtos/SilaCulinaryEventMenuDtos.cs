@@ -187,6 +187,7 @@ namespace Buyer.Domain.Dtos
         public decimal TargetBeverageCostPercent { get; set; } = 22m;
         public decimal? CombinedMenuBudget { get; set; }
         public decimal? ApprovedBudget { get; set; }
+        public decimal? VenueRent { get; set; }
         public decimal? TotalEstimatedMenuCost { get; set; }
         public decimal? MenuCostPercent { get; set; }
         public decimal? RemainingMenuBudget { get; set; }
@@ -258,6 +259,7 @@ namespace Buyer.Domain.Dtos
         public decimal TargetBeverageCostPercent { get; set; } = 22m;
         public decimal? CombinedMenuBudget { get; set; }
         public decimal? ApprovedBudget { get; set; }
+        public decimal? VenueRent { get; set; }
         public string ServiceStyle { get; set; } = "BUFFET";
         public int WizardStepCompleted { get; set; } = 1;
         public List<SilaCulinaryDietaryAllocationDto>? DietaryRequirements { get; set; }
@@ -343,6 +345,13 @@ namespace Buyer.Domain.Dtos
         public string Strategy { get; set; } = "BALANCED";
         public bool AllowMissingRecipeSuggestions { get; set; } = true;
         public bool ApplyToMenu { get; set; } = false;
+        /// <summary>
+        /// When true (Event Studio Option 2), do not recommend Recipe Master / internal catalog dishes.
+        /// Gemini (or other external providers) must return outside-world suggestions as RECIPE_REQUIRED.
+        /// </summary>
+        public bool ExternalOnly { get; set; } = false;
+        /// <summary>LOCAL | GEMINI | CLAUDE — Event Studio Option 1 prefers LOCAL; Option 2 prefers GEMINI.</summary>
+        public string? PreferredProvider { get; set; }
     }
 
     public class SilaCulinaryAiMenuGenerateResultDto

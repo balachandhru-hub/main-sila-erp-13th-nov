@@ -45,8 +45,10 @@ import {
   DEMO_EVENT_PNL_BASE,
   type EventPnlInput,
 } from "./culinarySimulatorsMath";
+import { eventDisplayCurrency, readActiveEventId } from "./culinaryEventMenuHelpers";
 import { CulinaryKpis, CulinaryTabs } from "./CulinaryWorkspaceKit";
 import "./CulinarySuite.css";
+import "./CulinaryEventStudioPanels.css";
 
 type PnlTab =
   | "overview"
@@ -90,7 +92,8 @@ const TAB_ITEMS: Array<{ id: PnlTab; label: string }> = [
 const fmtNum = (val: number | null | undefined, ccy?: string) => {
   if (val === null || val === undefined || Number.isNaN(val)) return "N/A";
   const formatted = val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return ccy ? `${ccy} ${formatted}` : formatted;
+  const currency = eventDisplayCurrency(ccy || "AED");
+  return `${currency} ${formatted}`;
 };
 
 const fmtPct = (val: number | null | undefined) =>
@@ -226,7 +229,26 @@ const CulinaryEventPnlStudioWorkspace: React.FC = () => {
       setConfig(cfg);
       setCatalog(cat);
 
-      const targetId = preferPlanId || selectedPlanId || list[0]?.id || "";
+      const activeEventId = readActiveEventId();
+      if (activeEventId) {
+        setCreateEventId(activeEventId);
+        const linkedEvent = evtList.find((e) => e.id === activeEventId);
+        if (linkedEvent) {
+          setCreateName(linkedEvent.name);
+          setCreateGuests(linkedEvent.expectedGuests || linkedEvent.planningGuests || 100);
+          setCreatePrice(linkedEvent.netPricePerGuest || 0);
+        }
+      }
+
+      const activeEvent = activeEventId ? evtList.find((e) => e.id === activeEventId) : undefined;
+      const linkedPlan = activeEventId
+        ? list.find((p) => p.eventId === activeEventId)
+          || (activeEvent
+            ? list.find((p) => (p.name || "").toLowerCase().includes((activeEvent.name || "").toLowerCase()))
+            : undefined)
+        : undefined;
+
+      const targetId = preferPlanId || selectedPlanId || linkedPlan?.id || list[0]?.id || "";
       if (targetId) {
         setSelectedPlanId(targetId);
         const d = await getEventFinancialPlan(targetId);
@@ -479,6 +501,11 @@ const CulinaryEventPnlStudioWorkspace: React.FC = () => {
             <h2 style={{ margin: "6px 0 4px", fontSize: 20, fontWeight: 700, color: "#123354" }}>
               {summary ? `${summary.eventName || summary.name} — Event P&L & Financial Intelligence` : "Event P&L & Financial Intelligence Studio"}
             </h2>
+            {createEventId ? (
+              <div className="aep-panel__hint" style={{ marginBottom: 4 }}>
+                Linked to working Event Studio event · reporting currency AED · tabs cover procurement, allocation, estimated / forecast / actual P&amp;L, and reports.
+              </div>
+            ) : null}
             {summary ? (
               <div style={{ fontSize: 12.5, color: "#64748b", display: "flex", flexWrap: "wrap", gap: 12 }}>
                 <span>Plan: <strong>{summary.planCode}</strong> (v{summary.versionNumber})</span>
@@ -814,6 +841,7 @@ const CulinaryEventPnlStudioWorkspace: React.FC = () => {
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
                 <select className="cs2-input" value={expCat} onChange={(e) => setExpCat(e.target.value)}>
                   <option value="MANPOWER">Manpower</option>
+                  <option value="VENUE_RENTAL">Venue Rent</option>
                   <option value="DECORATION">Decoration</option>
                   <option value="EQUIPMENT">Equipment</option>
                   <option value="EXTERNAL_SERVICE">External Service</option>

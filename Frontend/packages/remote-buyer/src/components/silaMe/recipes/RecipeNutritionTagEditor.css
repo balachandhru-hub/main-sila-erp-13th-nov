@@ -1,0 +1,129 @@
+.rnte {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(960px, 92vw);
+}
+
+.rnte__intro {
+  margin: 0;
+  font-size: 13px;
+  color: #5b6b7c;
+  line-height: 1.45;
+}
+
+.rnte__layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.05fr);
+  gap: 16px;
+  align-items: stretch;
+  max-height: min(70vh, 720px);
+}
+
+.rnte__edit,
+.rnte__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  border: 1px solid #d7e6f5;
+  border-radius: 10px;
+  background: #f8fbfe;
+  padding: 12px;
+}
+
+.rnte__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rnte__toolbar strong {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0f2744;
+}
+
+.rnte__toolbar .sila-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rnte__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.rnte__grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b6b7c;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rnte__grid label.wide {
+  grid-column: 1 / -1;
+}
+
+.rnte__grid input,
+.rnte__grid select,
+.rnte__grid textarea {
+  width: 100%;
+  border: 1px solid #cfe3f7;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f2744;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  padding: 8px 10px;
+}
+
+.rnte__grid textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+
+.rnte__preview-frame {
+  flex: 1;
+  min-height: 420px;
+  border: 1px solid #cfe3f7;
+  border-radius: 8px;
+  background: #e8f1fa;
+  overflow: hidden;
+}
+
+.rnte__preview-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+@media (max-width: 900px) {
+  .rnte {
+    min-width: 0;
+  }
+
+  .rnte__layout {
+    grid-template-columns: 1fr;
+    max-height: none;
+  }
+
+  .rnte__preview-frame {
+    min-height: 360px;
+  }
+}

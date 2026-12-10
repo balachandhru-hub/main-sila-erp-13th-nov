@@ -332,6 +332,8 @@ namespace Buyer.Application.Features.Shared
                 }
             }
 
+            await SyncLinkedFinancialVenueRentAsync(buyer.Id, ev, cancellationToken);
+
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_EVENT_UPDATED,
                 $"Updated event {ev.EventCode} (Rev {ev.RevisionNumber}, Planning Guests: {ev.PlanningGuests}).", userId);
             await _repository.SaveAsync();
@@ -395,6 +397,8 @@ namespace Buyer.Application.Features.Shared
                 TargetFoodCostPercent = src.TargetFoodCostPercent,
                 TargetBeverageCostPercent = src.TargetBeverageCostPercent,
                 CombinedMenuBudget = src.CombinedMenuBudget,
+                ApprovedBudget = src.ApprovedBudget,
+                VenueRent = src.VenueRent,
                 ServiceStyle = src.ServiceStyle,
                 PrimaryMenuId = newMenuId,
                 DietaryRequirementsJson = src.DietaryRequirementsJson,
@@ -1259,6 +1263,11 @@ namespace Buyer.Application.Features.Shared
                 organizationId, roleId: Common.BUYER_ADMIN_ROLE_ID, query: null, category: null, cuisine: null, dietary: null,
                 excludeAllergens: string.Join(",", request.ExcludedAllergens), maxCost: null, propertyId: ev.PropertyId, cancellationToken);
 
+            // Option 2 (ExternalOnly): never feed Recipe Master into the engine — outside-world suggestions only.
+            List<SilaCulinaryPublishedRecipeSearchItemDto> engineCatalog = request.ExternalOnly
+                ? new List<SilaCulinaryPublishedRecipeSearchItemDto>()
+                : catalog;
+
             List<Guid> lockedIds = new();
             if (ev.PrimaryMenuId.HasValue)
             {
@@ -1269,24 +1278,37 @@ namespace Buyer.Application.Features.Shared
             }
 
             AddWorkflowEvent(buyer.Id, Common.SILA_REF_CULINARY_EVENT, ev.Id, Common.SILA_AUDIT_CULINARY_AI_MENU_REQ,
-                $"Requested AI menu generation for {ev.EventCode} ({ev.PlanningGuests} guests).", userId);
+                $"Requested AI menu generation for {ev.EventCode} ({ev.PlanningGuests} guests){(request.ExternalOnly ? " · external-only" : " · internal catalog")}.", userId);
 
-            SilaCulinaryAiMenuGenerateResultDto? result = await TryCallPythonMenuGenerateAsync(buyer.Id, ev, request, catalog, lockedIds, cancellationToken);
+            SilaCulinaryAiMenuGenerateResultDto? result = await TryCallPythonMenuGenerateAsync(buyer.Id, ev, request, engineCatalog, lockedIds, cancellationToken);
             if (result == null)
             {
-                result = DeterministicFallbackMenuGenerate(ev, request, catalog, lockedIds);
+                result = DeterministicFallbackMenuGenerate(ev, request, engineCatalog, lockedIds);
             }
 
-            // Always verify every returned RecipeId exists in authorized tenant catalog (zero hallucinated IDs)
+            // Always verify every returned RecipeId exists in authorized tenant catalog (zero hallucinated IDs).
+            // ExternalOnly: strip all catalog recipe links so Option 2 never surfaces internal recipes.
             Dictionary<Guid, SilaCulinaryPublishedRecipeSearchItemDto> validMap = catalog.ToDictionary(x => x.RecipeId);
             foreach (SilaCulinaryMenuLineDto line in result.ProposedLines)
             {
+                if (request.ExternalOnly)
+                {
+                    line.RecipeId = null;
+                    line.RecipeCode = null;
+                    line.RecipeVersion = null;
+                    line.LineStatus = "RECIPE_REQUIRED";
+                    continue;
+                }
                 if (line.RecipeId.HasValue && !validMap.ContainsKey(line.RecipeId.Value))
                 {
                     line.RecipeId = null;
                     line.RecipeCode = null;
                     line.LineStatus = "RECIPE_REQUIRED";
                 }
+            }
+            if (request.ExternalOnly)
+            {
+                result.MissingRecipeCount = result.ProposedLines.Count(l => l.LineStatus == "RECIPE_REQUIRED");
             }
 
             if (request.ApplyToMenu && ev.PrimaryMenuId.HasValue)
@@ -2216,6 +2238,86 @@ namespace Buyer.Application.Features.Shared
             return await q.FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundCustomException("Event not found.", "Culinary event not found.");
         }
 
+        /// <summary>
+        /// Upserts EXP-VENUE / VENUE_RENTAL expense lines on linked financial plans so Overview venue rent feeds P&amp;L.
+        /// Does not treat VENUE_RENTAL revenue categories as cost.
+        /// </summary>
+        private async Task SyncLinkedFinancialVenueRentAsync(Guid buyerId, SilaCulinaryEvent ev, CancellationToken cancellationToken)
+        {
+            List<SilaCulinaryEventFinancialPlan> plans = await _repository.SilaCulinaryEventFinancialPlan
+                .FindByConditionTracked(x => x.BuyerId == buyerId && x.EventId == ev.Id && x.IsActive)
+                .ToListAsync(cancellationToken);
+            if (plans.Count == 0) return;
+
+            decimal rent = ev.VenueRent ?? 0m;
+            string ccy = string.IsNullOrWhiteSpace(ev.Currency) ? "AED" : ev.Currency;
+            string venueLabel = string.IsNullOrWhiteSpace(ev.VenueName) ? "Venue" : ev.VenueName.Trim();
+
+            foreach (SilaCulinaryEventFinancialPlan plan in plans)
+            {
+                List<SilaCulinaryEventExpenseLine> venueLines = await _repository.SilaCulinaryEventExpenseLine
+                    .FindByConditionTracked(x =>
+                        x.BuyerId == buyerId
+                        && x.EventFinancialPlanId == plan.Id
+                        && x.IsActive
+                        && (x.ExpenseCode == "EXP-VENUE" || x.Category == "VENUE_RENTAL"))
+                    .ToListAsync(cancellationToken);
+                SilaCulinaryEventExpenseLine? line = venueLines
+                    .OrderByDescending(x => x.DateUpdated)
+                    .FirstOrDefault();
+
+                if (rent <= 0m)
+                {
+                    if (line != null)
+                    {
+                        line.IsActive = false;
+                        line.DateUpdated = DateTime.UtcNow;
+                    }
+                    continue;
+                }
+
+                if (line == null)
+                {
+                    _repository.SilaCulinaryEventExpenseLine.Create(new SilaCulinaryEventExpenseLine
+                    {
+                        Id = Guid.NewGuid(),
+                        BuyerId = buyerId,
+                        EventFinancialPlanId = plan.Id,
+                        ExpenseCode = "EXP-VENUE",
+                        Category = "VENUE_RENTAL",
+                        Description = $"{venueLabel} Rent / Hire",
+                        CostBehavior = "FIXED",
+                        Quantity = 1m,
+                        Uom = "LOT",
+                        UnitRate = rent,
+                        Currency = ccy,
+                        ExchangeRate = 1m,
+                        BudgetAmount = rent,
+                        EstimatedAmount = rent,
+                        Status = "ESTIMATED",
+                        ExpenseDateUtc = DateTime.UtcNow,
+                        DateCreated = DateTime.UtcNow,
+                        DateUpdated = DateTime.UtcNow,
+                        IsActive = true,
+                    });
+                }
+                else
+                {
+                    line.Category = "VENUE_RENTAL";
+                    line.ExpenseCode = "EXP-VENUE";
+                    line.Description = $"{venueLabel} Rent / Hire";
+                    line.CostBehavior = "FIXED";
+                    line.Quantity = 1m;
+                    line.Uom = "LOT";
+                    line.UnitRate = rent;
+                    line.Currency = ccy;
+                    line.BudgetAmount = rent;
+                    line.EstimatedAmount = rent;
+                    line.DateUpdated = DateTime.UtcNow;
+                }
+            }
+        }
+
         private static void ApplyEventFields(SilaCulinaryEvent ev, SilaCulinaryUpsertEventRequestDto req)
         {
             ev.Name = req.Name.Trim();
@@ -2262,6 +2364,7 @@ namespace Buyer.Application.Features.Shared
             ev.TargetBeverageCostPercent = req.TargetBeverageCostPercent > 0 ? req.TargetBeverageCostPercent : 22m;
             ev.CombinedMenuBudget = req.CombinedMenuBudget;
             ev.ApprovedBudget = req.ApprovedBudget;
+            ev.VenueRent = req.VenueRent.HasValue ? Math.Max(0m, Math.Round(req.VenueRent.Value, 2)) : null;
             ev.ServiceStyle = string.IsNullOrWhiteSpace(req.ServiceStyle) ? "BUFFET" : req.ServiceStyle.Trim().ToUpperInvariant();
             ev.WizardStepCompleted = Math.Clamp(req.WizardStepCompleted, 1, 10);
             if (req.DietaryRequirements != null)
@@ -2460,6 +2563,7 @@ namespace Buyer.Application.Features.Shared
                 TargetBeverageCostPercent = ev.TargetBeverageCostPercent,
                 CombinedMenuBudget = costVisible ? ev.CombinedMenuBudget : null,
                 ApprovedBudget = costVisible ? ev.ApprovedBudget : null,
+                VenueRent = costVisible ? ev.VenueRent : null,
                 TotalEstimatedMenuCost = costVisible ? totalMenuCost : null,
                 MenuCostPercent = costVisible ? pct : null,
                 RemainingMenuBudget = costVisible && budget.HasValue && totalMenuCost.HasValue ? budget.Value - totalMenuCost.Value : null,
@@ -2687,6 +2791,29 @@ namespace Buyer.Application.Features.Shared
                     .FirstOrDefaultAsync(cancellationToken);
 
                 HttpClient client = _httpClientFactory.CreateClient(Common.HTTP_CLIENT_CULINARY_ENGINE);
+                string preferred = (request.PreferredProvider ?? "").Trim().ToUpperInvariant();
+                if (request.ExternalOnly && preferred != "CLAUDE")
+                {
+                    preferred = "GEMINI";
+                }
+                bool preferGemini = preferred == "GEMINI";
+                bool preferClaude = preferred == "CLAUDE";
+                string operatingMode = preferGemini || preferClaude
+                    ? "HYBRID"
+                    : (aiCfg?.OperatingMode ?? "LOCAL");
+                Dictionary<string, string> taskRouting = new();
+                if (preferGemini) taskRouting["MENU_GENERATION"] = "GEMINI";
+                else if (preferClaude) taskRouting["MENU_GENERATION"] = "CLAUDE";
+
+                string geminiModel = string.IsNullOrWhiteSpace(aiCfg?.GeminiModel) ? "gemini-2.5-flash" : aiCfg!.GeminiModel!.Trim();
+                if (request.ExternalOnly &&
+                    (geminiModel.Contains("lite", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(geminiModel, "gemini-1.5-flash", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(geminiModel, "gemini-1.5-flash-8b", StringComparison.OrdinalIgnoreCase)))
+                {
+                    geminiModel = "gemini-2.5-flash";
+                }
+
                 object payload = new
                 {
                     event_type = ev.EventType,
@@ -2703,7 +2830,11 @@ namespace Buyer.Application.Features.Shared
                     target_food_cost_percent = ev.TargetFoodCostPercent,
                     strategy = request.Strategy,
                     allow_missing_recipe_suggestions = request.AllowMissingRecipeSuggestions,
-                    locked_recipe_ids = lockedIds.Select(x => x.ToString()),
+                    external_only = request.ExternalOnly,
+                    preferred_provider = string.IsNullOrWhiteSpace(preferred) ? null : preferred,
+                    locked_recipe_ids = request.ExternalOnly
+                        ? Array.Empty<string>()
+                        : lockedIds.Select(x => x.ToString()),
                     catalog = catalog.Select(c => new
                     {
                         recipe_id = c.RecipeId.ToString(),
@@ -2721,20 +2852,22 @@ namespace Buyer.Application.Features.Shared
                         is_published = true,
                         property_eligible = c.PropertyEligible
                     }),
-                    provider_config = aiCfg == null ? null : new
+                    provider_config = new
                     {
                         tenant_id = buyerId.ToString(),
-                        operating_mode = aiCfg.OperatingMode,
-                        tenant_external_ai_allowed = aiCfg.AllowExternalAi,
-                        local_enabled = aiCfg.LocalEnabled,
-                        local_endpoint = aiCfg.LocalEndpoint,
-                        local_model = aiCfg.LocalModel,
-                        gemini_enabled = aiCfg.GeminiEnabled,
-                        gemini_model = aiCfg.GeminiModel,
-                        gemini_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedGeminiApiKey) ? null : SafeUnprotect(aiCfg.ProtectedGeminiApiKey),
-                        claude_enabled = aiCfg.ClaudeEnabled,
-                        claude_model = aiCfg.ClaudeModel,
-                        claude_api_key = string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey)
+                        operating_mode = operatingMode,
+                        tenant_external_ai_allowed = (aiCfg?.AllowExternalAi ?? false) || preferGemini || preferClaude || request.ExternalOnly,
+                        local_enabled = request.ExternalOnly ? false : (aiCfg?.LocalEnabled ?? true),
+                        local_endpoint = aiCfg?.LocalEndpoint,
+                        local_model = aiCfg?.LocalModel,
+                        gemini_enabled = (aiCfg?.GeminiEnabled ?? false) || preferGemini || request.ExternalOnly,
+                        gemini_model = geminiModel,
+                        gemini_api_key = aiCfg == null || string.IsNullOrWhiteSpace(aiCfg.ProtectedGeminiApiKey) ? null : SafeUnprotect(aiCfg.ProtectedGeminiApiKey),
+                        claude_enabled = (aiCfg?.ClaudeEnabled ?? false) || preferClaude,
+                        claude_model = string.IsNullOrWhiteSpace(aiCfg?.ClaudeModel) ? "claude-sonnet-4-20250514" : aiCfg!.ClaudeModel,
+                        claude_api_key = aiCfg == null || string.IsNullOrWhiteSpace(aiCfg.ProtectedClaudeApiKey) ? null : SafeUnprotect(aiCfg.ProtectedClaudeApiKey),
+                        task_routing = taskRouting,
+                        timeout_seconds = request.ExternalOnly ? 120.0 : 90.0
                     }
                 };
 
@@ -2749,33 +2882,49 @@ namespace Buyer.Application.Features.Shared
                     foreach (JsonElement el in linesEl.EnumerateArray())
                     {
                         Guid? rid = el.TryGetProperty("recipe_id", out JsonElement rEl) && rEl.ValueKind == JsonValueKind.String && Guid.TryParse(rEl.GetString(), out Guid parsed) ? parsed : null;
+                        decimal uptake = 60m;
+                        if (el.TryGetProperty("uptake_percent", out JsonElement upEl) && upEl.ValueKind == JsonValueKind.Number)
+                        {
+                            uptake = upEl.GetDecimal();
+                        }
+                        int planned = Math.Max(1, ev.PlanningGuests);
+                        if (el.TryGetProperty("planned_portions", out JsonElement ppEl) && ppEl.TryGetInt32(out int pp))
+                        {
+                            planned = pp;
+                        }
                         proposed.Add(new SilaCulinaryMenuLineDto
                         {
-                            CourseName = el.GetProperty("course_name").GetString() ?? "Main Courses",
-                            DishName = el.GetProperty("dish_name").GetString() ?? "",
+                            CourseName = el.TryGetProperty("course_name", out JsonElement cnEl) ? (cnEl.GetString() ?? "Main Courses") : "Main Courses",
+                            DishName = el.TryGetProperty("dish_name", out JsonElement dnEl) ? (dnEl.GetString() ?? "") : "",
                             RecipeId = rid,
-                            RecipeCode = el.TryGetProperty("recipe_code", out JsonElement rcEl) ? rcEl.GetString() : null,
+                            RecipeCode = el.TryGetProperty("recipe_code", out JsonElement rcEl) && rcEl.ValueKind == JsonValueKind.String ? rcEl.GetString() : null,
                             RecipeVersion = el.TryGetProperty("recipe_version", out JsonElement rvEl) && rvEl.TryGetInt32(out int rv) ? rv : null,
-                            LineStatus = el.GetProperty("line_status").GetString() ?? "PUBLISHED",
-                            UptakePercent = el.GetProperty("uptake_percent").GetDecimal(),
-                            PlannedPortions = el.GetProperty("planned_portions").GetInt32(),
+                            LineStatus = el.TryGetProperty("line_status", out JsonElement lsEl) ? (lsEl.GetString() ?? "PUBLISHED") : "PUBLISHED",
+                            UptakePercent = uptake,
+                            PlannedPortions = planned,
                             UnitCostPerPortion = el.TryGetProperty("unit_cost_per_portion", out JsonElement ucEl) && ucEl.ValueKind == JsonValueKind.Number ? ucEl.GetDecimal() : null,
                             EstimatedLineCost = el.TryGetProperty("estimated_line_cost", out JsonElement lcEl) && lcEl.ValueKind == JsonValueKind.Number ? lcEl.GetDecimal() : null,
-                            Notes = el.TryGetProperty("rationale", out JsonElement raEl) ? raEl.GetString() : null
+                            Notes = el.TryGetProperty("rationale", out JsonElement raEl) && raEl.ValueKind == JsonValueKind.String ? raEl.GetString() : null
                         });
                     }
                 }
+                decimal estimatedTotal = 0m;
+                if (root.TryGetProperty("estimated_total_cost", out JsonElement estEl) && estEl.ValueKind == JsonValueKind.Number)
+                {
+                    estimatedTotal = estEl.GetDecimal();
+                }
+
                 return new SilaCulinaryAiMenuGenerateResultDto
                 {
-                    MenuTitle = root.GetProperty("menu_title").GetString() ?? ev.Name,
-                    MenuDescription = root.GetProperty("menu_description").GetString() ?? "",
-                    PlanningGuests = root.GetProperty("planning_guests").GetInt32(),
-                    EstimatedTotalCost = root.GetProperty("estimated_total_cost").GetDecimal(),
+                    MenuTitle = root.TryGetProperty("menu_title", out JsonElement titleEl) ? (titleEl.GetString() ?? ev.Name) : ev.Name,
+                    MenuDescription = root.TryGetProperty("menu_description", out JsonElement descEl) ? (descEl.GetString() ?? "") : "",
+                    PlanningGuests = root.TryGetProperty("planning_guests", out JsonElement pgEl) && pgEl.TryGetInt32(out int pg) ? pg : Math.Max(1, ev.PlanningGuests),
+                    EstimatedTotalCost = estimatedTotal,
                     Currency = ev.Currency,
-                    ProviderUsed = root.GetProperty("provider_used").GetString() ?? "LOCAL",
-                    ModelUsed = root.GetProperty("model_used").GetString() ?? "sila-menu-planner-v1",
-                    MissingRecipeCount = root.GetProperty("missing_recipe_count").GetInt32(),
-                    Explanation = root.GetProperty("explanation").GetString() ?? "",
+                    ProviderUsed = root.TryGetProperty("provider_used", out JsonElement puEl) ? (puEl.GetString() ?? "LOCAL") : "LOCAL",
+                    ModelUsed = root.TryGetProperty("model_used", out JsonElement muEl) ? (muEl.GetString() ?? "sila-menu-planner-v1") : "sila-menu-planner-v1",
+                    MissingRecipeCount = root.TryGetProperty("missing_recipe_count", out JsonElement missEl) && missEl.TryGetInt32(out int miss) ? miss : proposed.Count(l => l.LineStatus == "RECIPE_REQUIRED"),
+                    Explanation = root.TryGetProperty("explanation", out JsonElement exEl) ? (exEl.GetString() ?? "") : "",
                     ProposedLines = proposed
                 };
             }
@@ -2877,6 +3026,53 @@ namespace Buyer.Application.Features.Shared
             HashSet<Guid> used = new();
             int guests = Math.Max(1, ev.PlanningGuests);
 
+            if (request.ExternalOnly)
+            {
+                Dictionary<string, string[]> bank = ExternalWorldDishBank(request.CuisinePreferences, ev.EventType);
+                foreach (string course in request.RequiredCourses)
+                {
+                    string[] dishes = bank.TryGetValue(course, out string[]? found)
+                        ? found
+                        : bank.GetValueOrDefault("Main Courses", Array.Empty<string>());
+                    int take = string.Equals(course, "Starters", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(course, "Main Courses", StringComparison.OrdinalIgnoreCase)
+                        ? 2
+                        : 1;
+                    foreach (string dish in dishes.Take(take))
+                    {
+                        decimal uptake = course.Contains("Drink", StringComparison.OrdinalIgnoreCase)
+                            || course.Contains("Beverage", StringComparison.OrdinalIgnoreCase)
+                            ? 100m
+                            : 60m;
+                        int portions = (int)Math.Ceiling(guests * (uptake / 100m));
+                        lines.Add(new SilaCulinaryMenuLineDto
+                        {
+                            CourseName = course,
+                            DishName = dish,
+                            LineStatus = "RECIPE_REQUIRED",
+                            UptakePercent = uptake,
+                            PlannedPortions = portions,
+                            AllergenUnknown = true,
+                            Notes = "Outside-world banquet idea (deterministic Google-style culinary bank)."
+                        });
+                    }
+                }
+
+                return new SilaCulinaryAiMenuGenerateResultDto
+                {
+                    MenuTitle = $"{ev.Name} — Outside-world banquet ideas",
+                    MenuDescription = $"External culinary ideas for {guests} planning guests (not Recipe Master).",
+                    PlanningGuests = guests,
+                    EstimatedTotalCost = 0m,
+                    Currency = ev.Currency,
+                    ProviderUsed = "EXTERNAL_CULINARY_BANK",
+                    ModelUsed = "outside-world-v1",
+                    MissingRecipeCount = lines.Count,
+                    Explanation = $"Proposed {lines.Count} outside-world dish ideas; create recipes in Recipe Builder.",
+                    ProposedLines = lines
+                };
+            }
+
             foreach (Guid lid in lockedIds)
             {
                 SilaCulinaryPublishedRecipeSearchItemDto? item = catalog.FirstOrDefault(c => c.RecipeId == lid);
@@ -2964,6 +3160,31 @@ namespace Buyer.Application.Features.Shared
                 Explanation = $"Generated {lines.Count} course items ({missing} pending Phase 1A recipe drafts).",
                 ProposedLines = lines
             };
+        }
+
+        private static Dictionary<string, string[]> ExternalWorldDishBank(IEnumerable<string> cuisinePreferences, string eventType)
+        {
+            string cuisine = string.Join(" ", cuisinePreferences ?? Array.Empty<string>()).ToLowerInvariant();
+            Dictionary<string, string[]> arabic = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Welcome Drinks"] = new[] { "Mint Limonana", "Jallab with Pine Nuts", "Saffron Rose Sherbet" },
+                ["Starters"] = new[] { "Hummus Bil Lahmeh", "Mutabbal", "Kibbeh Nayyeh", "Fattoush" },
+                ["Main Courses"] = new[] { "Lamb Ouzi", "Chicken Machboos", "Samak Mashwi", "Shish Barak" },
+                ["Desserts"] = new[] { "Umm Ali", "Knefeh Nabulseya", "Date Maamoul" },
+                ["Beverages"] = new[] { "Arabic Cardamom Coffee", "Moroccan Mint Tea" },
+            };
+            if (cuisine.Contains("indian"))
+            {
+                return new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Welcome Drinks"] = new[] { "Mango Lassi", "Jal Jeera" },
+                    ["Starters"] = new[] { "Paneer Tikka", "Chicken Seekh Kebab" },
+                    ["Main Courses"] = new[] { "Butter Chicken", "Hyderabadi Dum Biryani" },
+                    ["Desserts"] = new[] { "Gulab Jamun", "Rasmalai" },
+                    ["Beverages"] = new[] { "Masala Chai", "Sweet Lassi" },
+                };
+            }
+            return arabic;
         }
 
         private static SilaCulinaryMenuOptimizeResultDto DeterministicFallbackOptimize(

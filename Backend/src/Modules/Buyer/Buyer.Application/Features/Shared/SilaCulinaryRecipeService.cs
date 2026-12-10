@@ -1046,7 +1046,30 @@ namespace Buyer.Application.Features.Shared
                 .Take(100)
                 .ToListAsync(cancellationToken);
 
-            return rows.Select(MapSummaryDto).ToList();
+            List<Guid> draftIds = rows.Select(r => r.Id).ToList();
+            Dictionary<Guid, SilaCulinaryRecipeLifecycle> lifecycles = new();
+            if (draftIds.Count > 0)
+            {
+                List<SilaCulinaryRecipeLifecycle> lcRows = await _repository.SilaCulinaryRecipeLifecycle
+                    .FindByCondition(x => x.BuyerId == buyer.Id && x.IsActive && draftIds.Contains(x.DraftId))
+                    .ToListAsync(cancellationToken);
+                foreach (SilaCulinaryRecipeLifecycle lc in lcRows)
+                {
+                    lifecycles[lc.DraftId] = lc;
+                }
+            }
+
+            return rows.Select(d =>
+            {
+                CulinaryRecipeDraftSummaryDto summary = MapSummaryDto(d);
+                if (lifecycles.TryGetValue(d.Id, out SilaCulinaryRecipeLifecycle? lc) && lc != null)
+                {
+                    summary.ProductionRecipeId = lc.ProductionRecipeId;
+                    summary.ProductionRecipeCode = lc.ProductionRecipeCode;
+                    summary.LifecycleStatus = lc.LifecycleStatus;
+                }
+                return summary;
+            }).ToList();
         }
 
         public async Task<CulinaryRecipeDraftDetailDto> GetDraftAsync(

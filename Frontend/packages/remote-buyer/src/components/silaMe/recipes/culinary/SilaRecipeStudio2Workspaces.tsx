@@ -214,7 +214,13 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
         );
       case "events":
       case "procurement":
-        return <CulinaryMenuEventWorkspaces mode={route.kind} onOpenWorkspace={onSelectRecipeRoute} />;
+        return (
+          <CulinaryMenuEventWorkspaces
+            mode={route.kind}
+            onOpenWorkspace={onSelectRecipeRoute}
+            onExitStudio={() => onSelectRecipeRoute("overview")}
+          />
+        );
       case "food-cost":
         return (
           <CulinaryFoodCostStudioWorkspace
@@ -242,6 +248,10 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
 
   const showSiblingTabs = (focusMeta?.siblings.length ?? 0) > 1;
   const aiMode = aiStatus?.operatingMode ?? "LOCAL";
+  const isEventFamily =
+    route.kind === "events" || route.kind === "mrp" || route.kind === "procurement";
+  // Event Studio owns its own unified top bar (studio tabs + page icons). Skip the outer chrome there.
+  const showFocusChrome = Boolean(focusMeta) && route.kind !== "events";
 
   return (
     <div className={`cs2-shell${isFocusMode ? " cs2-shell--focus" : ""}`}>
@@ -250,25 +260,24 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
         className={`cs2-workspace-fs${isFocusMode ? " is-fullscreen" : ""}`}
         data-testid={isFocusMode ? "culinary-intelligence-focus" : undefined}
       >
-        {focusMeta ? (
-          <header className="cs2-focus-chrome" data-testid="culinary-focus-chrome">
+        {showFocusChrome && focusMeta ? (
+          <header
+            className={`cs2-focus-chrome${isEventFamily ? " cs2-focus-chrome--lean" : ""}`}
+            data-testid="culinary-focus-chrome"
+          >
             <div className="cs2-focus-chrome__left">
-              <button
-                type="button"
-                className="sila-studio-btn sila-studio-btn--secondary"
-                onClick={handleFocusBack}
-                data-testid="culinary-focus-back"
-              >
-                <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>Back</span>
-              </button>
-              <div className="cs2-focus-chrome__title">
-                <strong>{focusMeta.title}</strong>
-                <span>Culinary Intelligence</span>
-                <span title={`Provider diagnostics: ${aiMode}`}>Workspace</span>
-              </div>
-            </div>
-            <div className="cs2-focus-chrome__right">
+              {!isEventFamily ? (
+                <button
+                  type="button"
+                  className="rcs-icon-btn"
+                  onClick={handleFocusBack}
+                  data-testid="culinary-focus-back"
+                  title="Back"
+                  aria-label="Back"
+                >
+                  <ArrowLeft size={16} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              ) : null}
               {showSiblingTabs ? (
                 <div className="cs2-focus-chrome__tabs" role="tablist" aria-label={`${focusMeta.title} workspaces`}>
                   {focusMeta.siblings.map((sibling) => (
@@ -284,8 +293,18 @@ const SilaRecipeStudio2Workspaces: React.FC<SilaRecipeStudio2WorkspacesProps> = 
                     </button>
                   ))}
                 </div>
+              ) : (
+                <div className="cs2-focus-chrome__title">
+                  <strong>{focusMeta.title}</strong>
+                </div>
+              )}
+            </div>
+            <div className="cs2-focus-chrome__right">
+              {!isEventFamily ? (
+                <span className="cs2-focus-chrome__mode" title={`Provider diagnostics: ${aiMode}`}>
+                  {aiMode}
+                </span>
               ) : null}
-              {null}
             </div>
           </header>
         ) : null}

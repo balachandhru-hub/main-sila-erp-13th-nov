@@ -156,13 +156,9 @@ export const resolveSilaRecipeBackPath = (
 export const withSilaRecipeReturnTo = (
   currentPathname: string,
   currentSearch = "",
-  existingState?: unknown,
+  _existingState?: unknown,
 ): SilaRecipeLocationState => {
-  const existingFrom = (existingState as SilaRecipeLocationState | null | undefined)?.from;
-  // Keep an earlier return target when hopping between focus siblings (AI ↔ Materials, etc.).
-  if (existingFrom && isSilaRecipePath(existingFrom)) {
-    return { from: existingFrom };
-  }
+  // Always remember the immediate previous Recipe Studio screen so Back returns one step.
   const here = `${currentPathname}${currentSearch || ""}`;
   return isSilaRecipePath(here) ? { from: here } : {};
 };

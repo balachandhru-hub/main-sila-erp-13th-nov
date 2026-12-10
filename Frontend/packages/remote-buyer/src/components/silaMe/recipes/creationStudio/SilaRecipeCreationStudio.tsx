@@ -20,8 +20,11 @@ import type {
   SilaCulinaryMaterialWorkspace,
 } from "../../../../api/silaMe/silaCulinaryMaterialsApi";
 import { getProperties, type Property } from "../../../../api/propertyApi";
+import type { SilaRecipeListItem } from "../../../../api/silaMe/silaRecipeApi";
+import type { SilaIngredientOption } from "../../../../api/silaMe/silaRecipeToolsApi";
 import MaterialResolutionDrawer from "./MaterialResolutionDrawer";
 import RecipeCreationCover from "./RecipeCreationCover";
+import ClassicCreationIngredientsPage from "./ClassicCreationIngredientsPage";
 import RecipeCreationIngredientGrid, { mapIngredientStatus } from "./RecipeCreationIngredientGrid";
 import RecipeCreationNutritionPanel from "./RecipeCreationNutritionPanel";
 import {
@@ -38,18 +41,17 @@ export type RecipeCreationStudioTab =
   | "costing"
   | "outlet-pos"
   | "usage"
-  | "nutrition"
-  | "ai";
+  | "nutrition";
 
+/** AI Intelligence tab removed — Culinary Intelligence aside already covers Ask AI. */
 const TABS: Array<{ id: RecipeCreationStudioTab; label: string }> = [
   { id: "ingredients", label: "Ingredients" },
+  { id: "nutrition", label: "Nutrition & Allergens" },
   { id: "prep", label: "Preparation & Cooking" },
   { id: "subrecipes", label: "Sub-recipes" },
   { id: "costing", label: "Costing & Margin" },
   { id: "outlet-pos", label: "Outlet & POS Assignment" },
   { id: "usage", label: "Menu, Buffet & Event Usage" },
-  { id: "nutrition", label: "Nutrition & Allergens" },
-  { id: "ai", label: "AI Intelligence" },
 ];
 
 const QUICK_AI = [
@@ -120,6 +122,11 @@ interface SilaRecipeCreationStudioProps {
   onIngredientRemove: (index: number) => void;
   onIngredientDuplicate: (index: number) => void;
   onAddIngredient: () => void;
+  /** When set (Create Recipe), Ingredients tab uses classic Material Catalog page. */
+  classicIngredientsPage?: boolean;
+  onAddCatalogMaterials?: (materials: SilaIngredientOption[]) => void;
+  onAddCatalogSubRecipe?: (recipe: SilaRecipeListItem) => void;
+  onRemoveCatalogSubRecipe?: (subRecipeRef: string) => void;
   onMenuPriceChange: (value: string) => void;
   onPosCodeChange: (value: string) => void;
   onTargetFoodCostPercentChange: (value: string) => void;
@@ -181,6 +188,10 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   onIngredientRemove,
   onIngredientDuplicate,
   onAddIngredient,
+  classicIngredientsPage = false,
+  onAddCatalogMaterials,
+  onAddCatalogSubRecipe,
+  onRemoveCatalogSubRecipe,
   onMenuPriceChange,
   onPosCodeChange,
   onTargetFoodCostPercentChange,
@@ -218,6 +229,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerIndex, setDrawerIndex] = useState<number | null>(null);
   const [resolveIndex, setResolveIndex] = useState<number | null>(null);
+  const studioTabs = TABS;
   const [resolveIssuesMode, setResolveIssuesMode] = useState(false);
   const [activeOutletLocationId, setActiveOutletLocationId] = useState<string>(
     selectedLocationIds[0] ?? "",
@@ -768,12 +780,13 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
       </section>
 
       <nav className="rcs-tabs" aria-label="Recipe Creation Studio tabs">
-        {TABS.map((item) => (
+        {studioTabs.map((item) => (
           <button
             key={item.id}
             type="button"
             className={tab === item.id ? "is-active" : undefined}
             onClick={() => setTab(item.id)}
+            data-testid={`recipe-creation-tab-${item.id}`}
           >
             {item.label}
           </button>
@@ -782,6 +795,27 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
 
       <main className="rcs-main">
         {tab === "ingredients" ? (
+          classicIngredientsPage && onAddCatalogMaterials ? (
+            <div className="rcs-panel rcs-panel--classic-ingredients">
+              <ClassicCreationIngredientsPage
+                ingredients={payload.ingredients}
+                linkedSubRecipes={payload.sub_recipes || []}
+                lineByTempRef={lineByTempRef}
+                currency={currency}
+                matchingMaterials={matchingMaterials}
+                onChange={onIngredientChange}
+                onRemove={onIngredientRemove}
+                onDuplicate={onIngredientDuplicate}
+                onAddMaterials={onAddCatalogMaterials}
+                onAddSubRecipe={onAddCatalogSubRecipe}
+                onRemoveSubRecipe={onRemoveCatalogSubRecipe}
+                onOpenDetails={setDrawerIndex}
+                onFindMaterial={setResolveIndex}
+                onAiMatchAll={onAiMatchAll}
+                onOpenNutrition={() => setTab("nutrition")}
+              />
+            </div>
+          ) : (
           <div className="rcs-panel">
             <div className="rcs-readiness" data-testid="recipe-readiness-summary">
               <div className="rcs-readiness__metrics">
@@ -878,6 +912,7 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
               }
             />
           </div>
+          )
         ) : null}
 
         {tab === "prep" ? <div className="rcs-panel">{prepSlot}</div> : null}
@@ -1309,28 +1344,6 @@ const SilaRecipeCreationStudio: React.FC<SilaRecipeCreationStudioProps> = ({
           </div>
         ) : null}
 
-        {tab === "ai" ? (
-          <div className="rcs-panel">
-            {refineProposalCard}
-            <div className="rcs-intel__prompt">
-              <textarea
-                value={refineInstruction}
-                placeholder="Ask Culinary Intelligence…"
-                onChange={(e) => onRefineInstructionChange(e.target.value)}
-              />
-              <button type="button" className="rcs-primary" disabled={refining} onClick={() => onRefine()}>
-                {refining ? "Working…" : "Send"}
-              </button>
-              <div className="rcs-intel__chips">
-                {QUICK_AI.map((prompt) => (
-                  <button key={prompt} type="button" onClick={() => onRefine(prompt)}>
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : null}
       </main>
 
       {!intelCollapsed ? (

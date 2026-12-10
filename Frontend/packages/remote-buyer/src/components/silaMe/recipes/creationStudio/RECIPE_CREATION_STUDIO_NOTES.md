@@ -1,9 +1,9 @@
 # Unified Intelligent Recipe Creation Studio
 
 ## Audit summary
-- Manual Create Recipe: `/sila-recipes/new` → `RecipeCreationStudioEntry` → empty culinary draft (`POST .../drafts/manual`) → **`SilaRecipeCreationStudio`**.
-- AI Recipe Builder: `CulinaryRecipePlannerWorkspace` landing → generate → same **`SilaRecipeCreationStudio`**.
-- Existing Recipe Master edit: still `SilaRecipeWorkspaceShell` / `SilaRecipeStudioPresentation` (versioned Recipe Master path preserved).
+- Manual Create Recipe: `/sila-recipes/new` → classic **`SilaRecipeWorkspaceShell`** / **`SilaRecipeStudioPresentation`** only (Material Catalog). **Tag** on the recipe picture opens edit mode + live print preview (`RecipeNutritionTagEditor`). No Culinary Intelligence / AI Intelligence on this route.
+- AI Recipe Builder: `/sila-recipes/ai-planner` → `CulinaryRecipePlannerWorkspace` → **`SilaRecipeCreationStudio`** with Culinary Intelligence aside (no separate AI Intelligence tab).
+- Existing Recipe Master edit: `SilaRecipeWorkspaceShell` / `SilaRecipeStudioPresentation` (versioned Recipe Master path preserved).
 - Costing: reuses `calculateDraftCosting` (lifecycle API). No LLM arithmetic.
 - Material create / PO: reuses culinary material-request + purchase-order APIs.
 - Smart Ingredient Swap / ME Studio / Event P&L remain existing modules (linked from usage tab).
@@ -14,7 +14,7 @@
 3. Live commercial KPI strip (cost, food cost %, contribution).
 4. Outlet & POS assignment tab (multi kitchen + POS code + menu price on draft payload).
 5. Recipe type + operational usage (structure vs usage) with batch / beverage / buffet planners.
-6. Create Recipe and AI Builder open the **same** studio shell.
+6. Create Recipe stays on classic Recipe Studio; AI Builder keeps Creation Studio + Culinary Intelligence aside.
 7. Manual draft API works without external AI (`GenerationMode=MANUAL`).
 8. Removed leftover “New Recipe” compact header / draft banner when studio is open.
 9. Removed “Continue to Material Mapping” as a primary footer CTA (mapping is inline).
