@@ -11,7 +11,7 @@ import { formatEventMoney } from "./culinaryEventMenuHelpers";
 import MaterialThumb from "../../shared/MaterialThumb";
 import SilaRecipePicture from "../SilaRecipePicture";
 import silaLogoUrl from "../../../../../../shared-ui/src/assets/sila-logo.png";
-import fiveLogoUrl from "../../../../../../shared-ui/src/assets/five-wordmark.svg";
+import fiveLogoUrl from "../../../../../../shared-ui/src/assets/five-logo.png";
 import "./CulinaryEventStudioPanels.css";
 
 export type ApprovalStatusTone = "passed" | "warning" | "blocked" | "neutral";
@@ -49,16 +49,6 @@ function statusColor(tone: ApprovalStatusTone): { bg: string; fg: string; label:
   if (tone === "blocked") return { bg: "#fdecea", fg: "#c0392b", label: "BLOCKED" };
   return { bg: "#eef2ff", fg: "#4338ca", label: "INFO" };
 }
-
-const FIVE_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="48" viewBox="0 0 160 48" role="img" aria-label="FIVE">
-  <rect width="160" height="48" rx="2" fill="#000000"/>
-  <g fill="#FFFFFF">
-    <path d="M18 12h22v4.2H22.6v5.1H38v4.1H22.6V36H18V12z"/>
-    <path d="M46 12h4.6l7.2 16.4L65 12h4.6L57.8 36h-4.4L46 12z"/>
-    <path d="M76 12h17.5v4.2H80.6v5.2h11.8v4H80.6v6.4H94V36H76V12z"/>
-    <path d="M102 12h22v4.2h-8.7V36h-4.6V16.2H102V12z"/>
-  </g>
-</svg>`;
 
 function moneyOrDash(
   amount: number | null | undefined,
@@ -101,8 +91,9 @@ export function buildApprovalPackageHtml(args: {
   readiness: SilaCulinaryEventReadiness | null;
   simulation?: SilaCulinaryEventSimulationResult | null;
   logoDataUri?: string | null;
+  fiveLogoDataUri?: string | null;
 }): string {
-  const { event, mealPeriod, materials, readiness, simulation, logoDataUri } = args;
+  const { event, mealPeriod, materials, readiness, simulation, logoDataUri, fiveLogoDataUri } = args;
   const lines = event.primaryMenu?.lines ?? [];
   const courses = groupMenuByCourse(lines);
   const shortfalls = materials.filter(
@@ -190,6 +181,9 @@ export function buildApprovalPackageHtml(args: {
   const logoBlock = logoDataUri
     ? `<img class="brand-logo" src="${logoDataUri}" alt="SILA" />`
     : "";
+  const fiveBlock = fiveLogoDataUri
+    ? `<img class="five-logo" src="${fiveLogoDataUri}" alt="FIVE" />`
+    : `<span class="five-fallback" aria-label="FIVE">FIVE ▶</span>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -201,6 +195,8 @@ export function buildApprovalPackageHtml(args: {
     .mail { max-width: 880px; margin: 24px auto; background: #fff; border: 1px solid #d5e0ea; border-radius: 14px; overflow: hidden; box-shadow: 0 8px 28px rgba(15,23,42,.08); }
     .brand { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 22px; background: linear-gradient(180deg,#0b1f33 0%,#12355b 100%); color: #fff; }
     .brand-left { display: flex; align-items: center; gap: 14px; }
+    .five-logo { height: 34px; width: auto; max-width: 168px; object-fit: contain; background: #fff; border-radius: 6px; padding: 6px 10px; display: block; }
+    .five-fallback { display: inline-flex; align-items: center; height: 34px; padding: 0 10px; background: #fff; color: #000; font-weight: 800; letter-spacing: 0.08em; border-radius: 6px; }
     .brand-logo { height: 36px; width: auto; background: #fff; border-radius: 8px; padding: 4px 8px; }
     .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.02em; }
     .brand p { margin: 4px 0 0; font-size: 12px; opacity: .85; }
@@ -235,7 +231,7 @@ export function buildApprovalPackageHtml(args: {
   <div class="mail">
     <header class="brand">
       <div class="brand-left">
-        ${FIVE_MARK_SVG}
+        ${fiveBlock}
         ${logoBlock}
         <div>
           <h1>Event Approval Package</h1>
@@ -293,20 +289,25 @@ export async function downloadApprovalPackageHtml(args: {
   readiness: SilaCulinaryEventReadiness | null;
   simulation?: SilaCulinaryEventSimulationResult | null;
 }): Promise<void> {
-  let logoDataUri: string | null = null;
-  try {
-    const res = await fetch(silaLogoUrl);
-    const blob = await res.blob();
-    logoDataUri = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    logoDataUri = null;
-  }
-  const html = buildApprovalPackageHtml({ ...args, logoDataUri });
+  const toDataUri = async (url: string): Promise<string | null> => {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  };
+  const [logoDataUri, fiveLogoDataUri] = await Promise.all([
+    toDataUri(silaLogoUrl),
+    toDataUri(fiveLogoUrl),
+  ]);
+  const html = buildApprovalPackageHtml({ ...args, logoDataUri, fiveLogoDataUri });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
