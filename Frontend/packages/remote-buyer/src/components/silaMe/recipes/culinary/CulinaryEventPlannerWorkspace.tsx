@@ -76,10 +76,7 @@ import {
   type SilaCulinaryPublishedRecipeSearchItem,
   type SilaCulinaryUpsertEventRequest,
 } from "../../../../api/silaMe/silaCulinaryEventMenuApi";
-import {
-  createCulinaryManualRecipeDraft,
-  getCulinaryPlannerContext,
-} from "../../../../api/silaMe/silaCulinaryRecipesApi";
+import { getCulinaryPlannerContext } from "../../../../api/silaMe/silaCulinaryRecipesApi";
 import { silaRecipeCulinaryPath, type CulinaryWorkspaceKind } from "../silaRecipeRoutes";
 import CulinaryEventApprovalPackagePanel, {
   downloadApprovalPackageHtml,
@@ -1956,47 +1953,59 @@ const CulinaryEventPlannerWorkspace: React.FC<CulinaryEventPlannerWorkspaceProps
                     toastService.success("Recipe Draft created.");
                   }}
                   onCreateRecipeFromSuggestion={async (line?: SilaCulinaryMenuLine) => {
-                    const dishName = (line?.dishName || "").trim() || "New Recipe";
+                    const dishName = (line?.dishName || "").trim();
+                    // Header sparkles with no dish → open Recipe Creation Studio landing (chef enters a name).
+                    if (!dishName) {
+                      navigate(silaRecipeCulinaryPath("ai-planner"));
+                      return;
+                    }
                     const courseName = (line?.courseName || "").trim() || "Main Courses";
                     const guests = selectedEvent.planningGuests || form.expectedGuests || 10;
+                    const cuisine =
+                      (form.eventCategory || selectedEvent.eventCategory || "")
+                        .split(/[,/|;]/)
+                        .map((x) => x.trim())
+                        .filter(Boolean)[0] || "Arabic";
                     try {
-                      const created = await createCulinaryManualRecipeDraft({
-                        recipeName: dishName,
-                        recipeType: "STANDARD_RECIPE",
-                        servings: Math.max(1, guests),
-                        servingSize: line?.portionSize || 180,
-                        servingUom: line?.portionUom || "G",
-                        category: courseName,
-                        cuisine: (form.eventCategory || selectedEvent.eventCategory || "")
-                          .split(/[,/|;]/)
-                          .map((x) => x.trim())
-                          .filter(Boolean)[0] || "",
-                        operationalUsage: ["EVENT_MENU"],
-                      });
-                      if (selectedEvent.primaryMenuId && line?.dishName) {
+                      if (selectedEvent.primaryMenuId) {
                         try {
                           await upsertCulinaryMenuLine(selectedEvent.primaryMenuId, {
                             courseName,
                             itemRole: "STANDARD",
                             isLocked: false,
                             dishName,
-                            serviceStyle: line.serviceStyle || selectedEvent.serviceStyle || "BUFFET",
-                            uptakePercent: line.uptakePercent ?? 60,
-                            servingFrequency: line.servingFrequency ?? 1,
-                            portionSize: line.portionSize || defaultPortionSize(courseName, !!line.isBeverage),
-                            portionUom: line.portionUom || defaultPortionUom(courseName, !!line.isBeverage),
-                            isBeverage: !!line.isBeverage,
-                            servingsPerGuest: line.servingsPerGuest ?? 1,
-                            notes: line.notes || "Created from SILA outside-world recommendation.",
+                            serviceStyle: line?.serviceStyle || selectedEvent.serviceStyle || "BUFFET",
+                            uptakePercent: line?.uptakePercent ?? 60,
+                            servingFrequency: line?.servingFrequency ?? 1,
+                            portionSize: line?.portionSize || defaultPortionSize(courseName, !!line?.isBeverage),
+                            portionUom: line?.portionUom || defaultPortionUom(courseName, !!line?.isBeverage),
+                            isBeverage: !!line?.isBeverage,
+                            servingsPerGuest: line?.servingsPerGuest ?? 1,
+                            notes: line?.notes || "Created from SILA outside-world recommendation.",
                           });
                           await refreshMenuImpact(selectedEvent.id);
                         } catch {
-                          /* draft open still succeeds even if menu link fails */
+                          /* generation still proceeds if menu link fails */
                         }
                       }
-                      toastService.success(`Recipe draft created for ${dishName}.`);
+                      toastService.success(`Generating ${dishName} with SILA Culinary Intelligence…`);
                       navigate(silaRecipeCulinaryPath("ai-planner"), {
-                        state: { openCulinaryDraftId: created.id },
+                        state: {
+                          autoGenerateDish: {
+                            recipeName: dishName,
+                            category: courseName,
+                            cuisine,
+                            servings: Math.max(1, guests),
+                            servingSize: line?.portionSize && line.portionSize > 1 ? line.portionSize : 180,
+                            servingUom: /ml|l|g|kg|ea|pc|portion/i.test(line?.portionUom || "")
+                              ? (line?.portionUom || "G")
+                              : "G",
+                            recipeDescription: `Professional outside-world banquet recipe for ${dishName} (${courseName}) for a ${selectedEvent.eventType} · ${mealPeriodForm || "Dinner"} service. Include complete ingredients with quantities, prep/cook steps, allergens, and nutrition.`,
+                            additionalInstructions:
+                              line?.notes ||
+                              "Invented via SILA Culinary Intelligence outside-world bank — never copy Recipe Master. Auto-fill ingredients, dish picture, and nutrition.",
+                          },
+                        },
                       });
                     } catch (err: unknown) {
                       toastService.error(err instanceof Error ? err.message : "Unable to create recipe from SILA idea.");
