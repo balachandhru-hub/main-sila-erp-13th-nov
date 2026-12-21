@@ -487,7 +487,7 @@ const CulinaryRecipePlannerWorkspace: React.FC<CulinaryRecipePlannerWorkspacePro
     const notes = (overrides?.additionalInstructions ?? additionalInstructions).trim();
     const portionCount = Math.max(1, overrides?.servings ?? servings);
     const portionSize = Math.max(1, overrides?.servingSize ?? servingSize);
-    const portionUom = (overrides?.servingUom ?? servingUom || "G").trim() || "G";
+    const portionUom = (overrides?.servingUom ?? servingUom ?? "G").trim() || "G";
     const cuisineValue = (overrides?.cuisine ?? cuisine).trim();
     const categoryValue = (overrides?.category ?? category).trim();
     const descriptionValue = (overrides?.recipeDescription ?? recipeDescription).trim();
